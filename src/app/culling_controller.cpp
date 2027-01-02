@@ -1382,7 +1382,7 @@ struct CullingController::Private {
         checkTimer.start();
         emit q->keptChanged();
         photoPool->start([this, link = link, store = store, asked = keptBefore, read = service.reader(), at = link->clock.load(), stop = checkStop.get_token()] {
-            auto answer = kept_marks::check(asked->marks, read, insideNow, stemKeyOf, store->lastLate(), stop);
+            auto answer = kept_marks::check(asked->marks, read, insideNow, stemKeyOf, [&store] { return store->lastLate(); }, stop);
             if (!stop.stop_requested()) post(link, [this, at, asked, answer = std::move(answer)] { lookAtOthers(at, asked, answer); });
         }, 1);
     }
@@ -1403,7 +1403,7 @@ struct CullingController::Private {
         });
     }
     // They go the way of every other mark. What can't be written now stays for the next start.
-    void checked(quint64 at, const std::shared_ptr<const kept_marks::Found>& asked, const kept_marks::Answer& answer, const std::vector<kept_marks::Mark>& others) {
+    void checked(quint64 at, const std::shared_ptr<const kept_marks::Found>& asked, const kept_marks::Answer& answer, const std::optional<std::vector<kept_marks::Mark>>& others) {
         using kept_marks::Verdict;
         checking = false;
         checkTimer.stop();
@@ -1417,8 +1417,9 @@ struct CullingController::Private {
         // the two can have one sidecar. A key here has mostly ended the kept mark of the photo itself, but not where it seemed to be another one.
         const auto ours = unsavedMarks();
         QHash<QString, std::vector<const kept_marks::Mark*>> byStem;
-        for (const auto* marks : {&ours, &others}) for (const auto& mark : *marks) byStem[stemKeyOf(mark.photo)].push_back(&mark);
-        const auto isOpen = [&byStem](const kept_marks::Mark& mark) {
+        for (const auto* marks : {&ours, others ? &*others : nullptr}) if (marks) for (const auto& mark : *marks) byStem[stemKeyOf(mark.photo)].push_back(&mark);
+        const auto isOpen = [&byStem, unknown = !others](const kept_marks::Mark& mark) {
+            if (unknown) return true;           // another window may have a newer one
             const auto open = byStem.constFind(stemKeyOf(mark.photo));
             return open != byStem.constEnd() && std::any_of(open->begin(), open->end(), [&mark](const kept_marks::Mark* one) {
                 return (one->at >= mark.at || !kept_marks::isAfter(mark, *one)) && !isSame(kept_marks::leftOf(mark.edit, one->edit), mark.edit);

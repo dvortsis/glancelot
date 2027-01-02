@@ -62,6 +62,7 @@ SeenFile seenInListing(const QString& path) { // a row that is known only from t
     return row;
 }
 std::optional<int> nothingInside(const QString&, std::stop_token) { return kept_marks::kNoRating; }
+qint64 neverLate() { return -1; }
 xmp::Edit stars(int count) { xmp::Edit edit; edit.stars = count; return edit; }
 xmp::Edit flag(xmp::Flag flag) { xmp::Edit edit; edit.flag = flag; return edit; }
 xmp::Edit label(const QString& text) { xmp::Edit edit; edit.label = text; return edit; }
@@ -390,8 +391,11 @@ private slots:
             else if (now.endsWith("label?")) said.labelInDoubt = true;
             else if (now.contains(' ')) { said.hasLabel = true; said.marks.labelText = now.section(' ', 1); said.marks.label = said.marks.labelText == "Red" ? xmp::Label::Red : xmp::Label::Blue; }
         }
-        const auto answer = kept_marks::check(marks, [&](const QStringList& asked, std::stop_token) { return std::vector<sidecar::PhotoMarks>(std::size_t(asked.size()), said); },
-                                              nothingInside, [](const QString& path) { return path.section('.', 0, 0); }, what == "late after" ? kThen + 1 : what == "late before" ? kThen - 1 : -1, {});
+        qint64 late = -1;                                                // another window notes it while the sidecars are read
+        const auto answer = kept_marks::check(marks, [&](const QStringList& asked, std::stop_token) {
+            late = what == "late after" ? kThen + 1 : what == "late before" ? kThen - 1 : -1;
+            return std::vector<sidecar::PhotoMarks>(std::size_t(asked.size()), said);
+        }, nothingInside, [](const QString& path) { return path.section('.', 0, 0); }, [&late] { return late; }, {});
         QStringList is;
         for (const auto& one : answer.marks) {
             const char* const words[] = {"write", "saved", "overruled", "unsure", "another", "gone", "later"};
@@ -414,7 +418,7 @@ private slots:
         const auto ask = [&](int count) {
             said.marks.stars = count;
             return kept_marks::check(marks, [&](const QStringList& asked, std::stop_token) { return std::vector<sidecar::PhotoMarks>(std::size_t(asked.size()), said); },
-                                     nothingInside, [](const QString& path) { return path.section('.', 0, -2); }, -1, {}).marks;
+                                     nothingInside, [](const QString& path) { return path.section('.', 0, -2); }, neverLate, {}).marks;
         };
         for (const int count : {0, 2}) for (const auto& one : ask(count)) QVERIFY(one.verdict == Verdict::Write);
         const auto done = ask(4);
@@ -434,7 +438,7 @@ private slots:
         said.known = true;
         const auto ask = [&](const std::vector<Mark>& marks) {
             return kept_marks::check(marks, [&](const QStringList& asked, std::stop_token) { return std::vector<sidecar::PhotoMarks>(std::size_t(asked.size()), said); },
-                                     nothingInside, [](const QString& path) { return path.section('.', 0, 0); }, -1, {}).marks;
+                                     nothingInside, [](const QString& path) { return path.section('.', 0, 0); }, neverLate, {}).marks;
         };
         auto answer = ask({old, last});
         QVERIFY(answer[0].verdict == Verdict::Another && answer[1].verdict == Verdict::Write);
@@ -480,7 +484,7 @@ private slots:
         const auto ask = [&] {
             return kept_marks::check({one}, [](const QStringList& paths, std::stop_token) { sidecar::PhotoMarks said{paths.value(0)}; said.known = true; return std::vector<sidecar::PhotoMarks>{said}; },
                                      [&](const QString&, std::stop_token) { ++asked; return now == -9 ? std::optional<int>() : std::optional<int>(now); },
-                                     [](const QString& path) { return path.section('.', 0, 0); }, -1, {}).marks.front().verdict;
+                                     [](const QString& path) { return path.section('.', 0, 0); }, neverLate, {}).marks.front().verdict;
         };
         QVERIFY(ask() == Verdict::Write); QCOMPARE(asked, 0);            // nothing has happened to the photo, so nobody reads it
         QVERIFY(rewrite(photo, photoBytes(), timeStays));
@@ -507,7 +511,7 @@ private slots:
         marks[1].clock += moved;
         QCOMPARE(kept_marks::isAfter(marks[1], marks[0]), written); QVERIFY(!kept_marks::isAfter(marks[0], marks[1]));
         const auto answer = kept_marks::check(marks, [](const QStringList& paths, std::stop_token) { sidecar::PhotoMarks said{paths.value(0)}; said.known = true; return std::vector<sidecar::PhotoMarks>{said}; },
-                                              nothingInside, [](const QString& path) { return path.section('.', 0, 0); }, -1, {});
+                                              nothingInside, [](const QString& path) { return path.section('.', 0, 0); }, neverLate, {});
         for (const auto& one : answer.marks) QCOMPARE(int(one.verdict), int(written ? Verdict::Write : Verdict::Unsure));
     }
 
@@ -846,8 +850,8 @@ private slots:
         Rig rig;
         rig.make(1); if (QTest::currentTestFailed()) return;
         const QString photo = rig.photos[0];
+        rig.keepOne("rate-5", photo); if (QTest::currentTestFailed()) return; // this one knew the file number
         rig.seenBy = seenInListing;
-        rig.keepOne("rate-5", photo); if (QTest::currentTestFailed()) return;
         QVERIFY(rewrite(photo, photoBytes() + "more", false));
         rig.install(works); rig.start(); if (QTest::currentTestFailed()) return;
         QVERIFY(rig.culling->keptOffered());
@@ -878,8 +882,10 @@ private slots:
         QCOMPARE(rig.says(photo), QString("2 none -"));
     }
     // The first window offers five stars that were kept. Meanwhile the person gives two in another one, which can't save them. The first one
-    // sees that, and writes nothing. When both have closed, the two stars are the last mark.
+    // sees that, and writes nothing, also when it can't read the other one's file. When both have closed, the two stars are the last mark.
+    void anotherWindowHasANewerMark_data() { QTest::addColumn<bool>("readable"); QTest::newRow("its file says so") << true; QTest::newRow("its file can't be read") << false; }
     void anotherWindowHasANewerMark() {
+        QFETCH(bool, readable);
         Rig rig;
         std::unique_ptr<SidecarService> service;
         std::unique_ptr<CullingController> second;
@@ -895,6 +901,7 @@ private slots:
         QVERIFY(read.wait(kWait)); QVERIFY(!second->keptOffered());
         QCOMPARE(second->mark("rate-2", {photo}), 1);
         QTRY_COMPARE_WITH_TIMEOUT(keptFiles(rig.config()), QStringList({"marks-to-save-1.json", "marks-to-save-2.json"}), kWait); // at once, and not only at closing
+        if (!readable) QVERIFY(writeBytes(rig.config() + "/marks-to-save-2.json", "nonsense")); // until that window writes it again
         rig.install(true);
         rig.saveAndWait(); if (QTest::currentTestFailed()) return;
         QVERIFY2(rig.notices[0].startsWith("Glancelot can't tell whether p00.jpg has been marked again since."), qPrintable(rig.notices[0]));

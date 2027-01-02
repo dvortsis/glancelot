@@ -66,10 +66,10 @@ The last mark that a person gave a photo wins, wherever it came from. In doubt n
 | 27 | a pick, "no flag" or a label | the size or time of the photo is another one | doubt, because nobody reads these inside a photo | `whatIsInsideThePhotoCounts` |
 | 28 | 5 stars | the photo was changed, and the person gives 2 in a row that is known only from the listing; they are saved, or fail too | the 5 end at the key | `aKeyCountsForAChangedRow` |
 | 29 | 5 stars | the person gives 2, and the grid takes the photo for another file at that moment | doubt while the 2 aren't saved | `anOpenMarkOfTheSamePhotoCounts` |
-| 30 | 5 stars | the person gives 2 in another window, which can't save them | doubt. When both have closed, the next start writes the 2 | `anotherWindowHasANewerMark` |
+| 30 | 5 stars | the person gives 2 in another window, which can't save them | doubt, also if the file of that window can't be read. When both have closed, the next start writes the 2 | `anotherWindowHasANewerMark` |
 | 31 | 2 stars, in a window that couldn't save them | another window saves an older kept mark, so the sidecar looks newer | doubt | `whatMayStillBeWritten`, `aLateMarkIsNoted` |
 | 32 | any mark | the sidecar was changed within 5 s after it | doubt, because that can have been an older mark of another window | `whatMayStillBeWritten` |
-| 33 | two windows marked the same photo, and the clock was set back or forward between the two marks | nothing | doubt, unless more time than that lies between them | `aClockThatWasSetBackIsADoubt` |
+| 33 | two windows marked the same photo, and the clock was set back or forward between the two marks | nothing | doubt, unless more time than that lies between them. A restart of the computer looks the same: two such marks are also in doubt if the later one came sooner after its start than the earlier one did after the start before | `aClockThatWasSetBackIsADoubt` |
 
 Known gaps of the rule:
 
@@ -77,6 +77,7 @@ Known gaps of the rule:
 - Two marks of one photo were kept, 3 and then 4 stars. If another program gives it 3 later, that looks like the first of the two, and 4 is written (R2-5).
 - A pick was kept, the photo is rejected, and then it gets stars, which end the rejection. The kept pick doesn't come back; the notice says that the sidecar was changed since. The same goes for a pick on a photo that was rejected (R2-8).
 - A kept mark that ended at a key leaves the file when the saving ends, or when the app closes. If the app is killed in between, the next start still offers it. Mostly the sidecar shows that it is older; in row 4 it doesn't.
+- A mark was given while the clock was ahead, and nobody had read the photo's sidecar yet. Then the clock is set right, and another program writes the sidecar. That looks older than the mark, so the kept mark is written over it (R2-7). It takes all three.
 - A move to another drive makes a new file, so the kept mark stays as "may be another photo". For 1.1.
 
 ### From the other side: who writes a kept mark, and what it can't see
@@ -86,15 +87,15 @@ Only `checked()` in `src/app/culling_controller.cpp` sends kept marks on. They t
 | Newer mark | Seen by | Not seen |
 | --- | --- | --- |
 | in a sidecar | `check()`, by value, time and the note about late marks | the value from before, set again; the value of a kept mark that isn't the last one (R2-5) |
-| inside the photo | `check()`, by the rating and by size and time | a pick or a label, if the program leaves size and time as they were. A rating in the same case, if nobody knew the rating from before, or it can't be read now. A rating inside the other half of a RAW and JPEG pair |
+| inside the photo | `check()`, by the rating and by size and time | a pick or a label, if the program leaves size and time as they were. A rating in the same case, if nobody knew the rating from before, or it can't be read now. Any rating, if the program leaves size and time as they were and the drive, or the listing that the mark was given in, has no change time: then nothing says that the photo was changed. A rating inside the other half of a RAW and JPEG pair |
 | a key in this window, saved | it ends the kept mark at once (`endOlder()`) | nothing known |
 | a key in this window, waiting or failed | the same, and `isOpen` in `checked()` | nothing known |
 | a key during the check | the answer isn't used | nothing known |
 | a key after the check, while the kept mark is on its way | the order of the line: the later key is written later | nothing known |
-| a failed mark in another window | its file, which `checked()` has read last | one that fails after that reading, or whose file couldn't be written |
+| a failed mark in another window | its file, which `checked()` has read last | one that fails after that reading, whose file couldn't be written, or whose file is from a later version of Glancelot |
 | a mark in another window that is still waiting | not seen, unless that window is closing | **Yes.** It is written soon, and then mostly after the kept one. If it fails, its file has it, and the next start is in doubt (row 31) |
 | another window or program writes the photo's sidecar between the check and the write of the kept mark | the service sees a change only during its own write | **Yes**, for the time that the kept marks wait in the line. Many photos on a slow drive make it longer. Open question 2 |
-| a late mark of another window, just saved | the note, which is written right after the sidecar | the moment between the two |
+| a late mark of another window, just saved | the note, which is written right after the sidecar and read after all sidecars | the moment between the two |
 | a mark on another computer, for a photo on a share | its sidecar | a mark that isn't saved there. Each computer has its own settings folder |
 
 ## Limits
@@ -169,18 +170,18 @@ One patch has all faults. Each `km_fault_<n>` runs one test with one fault, and 
 | `_32`, `_33`, `_34` | another rating inside doesn't count; an unknown one counts as the same; a pick or a label doesn't mind a changed photo | `whatIsInsideThePhotoCounts` (`_32` also `anotherProgramRatesInsideThePhoto`) |
 | `_35` | a row from the listing doesn't end the mark of a changed photo | `aKeyCountsForAChangedRow` |
 | `_36` | an unsaved mark of the same photo doesn't count | `anOpenMarkOfTheSamePhotoCounts` |
-| `_37`, `_38` | other windows' files aren't read; failed marks go to the file only at closing | `anotherWindowHasANewerMark` |
+| `_37`, `_38`, `_47` | other windows' files aren't read; failed marks go to the file only at closing; a file that can't be read counts as empty | `anotherWindowHasANewerMark` |
 | `_39` | a late mark isn't noted | `aLateMarkIsNoted` |
-| `_40`, `_41` | the note doesn't count; a sidecar that was written right after the mark counts as newer | `whatMayStillBeWritten` |
+| `_40`, `_48`, `_41` | the note doesn't count; it is read before the sidecars; a sidecar that was written right after the mark counts as newer | `whatMayStillBeWritten` |
 | `_42` | a clock that was set doesn't count | `aClockThatWasSetBackIsADoubt` |
 | `_43` | each wait for the file has 3 s of its own | `twoSlowSavesShareOneLimit` |
 | `_44` | the rating inside comes from the app's memory, not from the drive | `anotherProgramRatesInsideThePhoto` |
 | `_45`, `_46` | the clock, or the rating inside, isn't kept | `whatIsKeptComesBack`, `theFormatStays` |
 | `kept_marks_ui` | the button saves nothing; closing discards; the damaged file isn't named; one mark has no words of its own; `unsavedKept` is always true | all five tests |
 
-In the run with faults, every `km_fault_<n>` from 01 to 46 and `kept_marks_ui` must be red, each by a failed comparison and not by its time limit. `kept_marks`, which has no fault then, and the three `km_control_…` must be green. The controls only list the tests of the three programs, so they are red if a program wasn't built or doesn't start. In the plain run everything must be green.
+In the run with faults, every `km_fault_<n>` from 01 to 48 and `kept_marks_ui` must be red, each by a failed comparison and not by its time limit. `kept_marks`, which has no fault then, and the three `km_control_…` must be green. The controls only list the tests of the three programs, so they are red if a program wasn't built or doesn't start. In the plain run everything must be green.
 
-**A build error isn't a red test.** The log then has `ninja: build stopped` and `TT EXIT 95`, and no line `Test #`. A program that is missing shows as "Not Run", and its control is red. In both cases the run says nothing about the faults. Fault 19 didn't compile in round 2; it does by reading now, and each of the 46 was read as code in its place.
+**A build error isn't a red test.** The log then has `ninja: build stopped` and `TT EXIT 95`, and no line `Test #`. A program that is missing shows as "Not Run", and its control is red. In both cases the run says nothing about the faults. Fault 19 didn't compile in round 2; it does by reading now, and each of the 48 was read as code in its place.
 
 One assertion of round 1 changed on purpose: in `theFileComesBeforeTheWrites` the key for p01 now ends its kept mark, so the notice is "These marks are saved already." and no longer names p01.
 

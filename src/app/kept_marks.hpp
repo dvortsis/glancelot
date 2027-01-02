@@ -79,8 +79,9 @@ public:
     // Keeps these: what was kept before and is still to be answered (null for all that load() found), and then `now`. With nothing to keep,
     // the file goes. False if the drive refused. Then the file has what it had, or nobody knows which of the two it has after a power cut.
     bool save(const Found* before, const std::vector<Mark>& now);
-    // What the files of other windows say now: those that are open, and those that have closed since load().
-    std::vector<Mark> others() const;
+    // What the files of other windows say now: those that are open, and those that have closed since load(). Nothing if one can't be read,
+    // because it may have a newer mark. One of a later version is left out, or nothing could be saved as long as it is there.
+    std::optional<std::vector<Mark>> others() const;
     // A mark was saved long after its key. Another window can have given a newer one meanwhile that it couldn't save, and then what the
     // sidecar says since is no newer mark. So the time is noted for all windows, and check() takes none that is from before it for overruled.
     void noteLate(qint64 at);
@@ -115,10 +116,11 @@ struct Answer {
 };
 // The rating inside a photo as it is now, as in Before. Nothing if that can't be told. Asked only for photos that aren't as they were seen.
 using Inside = std::function<std::optional<int>(const QString& photo, std::stop_token stop)>;
-// Looks at the photos and their sidecars. `stemOf` gives the same text for photos that can share a sidecar. `late` is Store::lastLate().
+// Looks at the photos and their sidecars. `stemOf` gives the same text for photos that can share a sidecar. `late` is Store::lastLate(),
+// asked when all sidecars have been read: one that was written during that time has its note then.
 // A program can write a mark into the photo itself. So a photo that was changed since must have the rating inside that it had, and for a
 // label or a pick, which nobody here reads inside, any change is a doubt.
-Answer check(const std::vector<Mark>& marks, const SidecarService::Reader& read, const Inside& inside, const std::function<QString(const QString&)>& stemOf, qint64 late,
+Answer check(const std::vector<Mark>& marks, const SidecarService::Reader& read, const Inside& inside, const std::function<QString(const QString&)>& stemOf, const std::function<qint64()>& late,
              std::stop_token stop);
 // Test-only: on the thread that saves, before each save. Set it while no store is there.
 inline std::function<void()> beforeSaveForTesting{};

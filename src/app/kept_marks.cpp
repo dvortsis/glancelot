@@ -195,12 +195,21 @@ std::vector<int> Store::numbers() const {
     std::sort(all.begin(), all.end());
     return all;
 }
-std::vector<Mark> Store::others() const {
+std::optional<std::vector<Mark>> Store::others() const {
     std::vector<Mark> all;
     for (const int number : numbers()) {
+        if (mine_.contains(number)) continue;
         QFile file(pathOf(number));
-        if (mine_.contains(number) || !file.open(QIODevice::ReadOnly) || file.size() > kMostBytes) continue;
-        if (auto found = decode(file.readAll())) std::move(found->marks.begin(), found->marks.end(), std::back_inserter(all));
+        bool open = file.open(QIODevice::ReadOnly);
+        for (int attempt = 1; attempt < 5 && !open && file.exists(); ++attempt) { // its window may be replacing it
+            QThread::msleep(quint32(20 * attempt));
+            open = file.open(QIODevice::ReadOnly);
+        }
+        if (!open && !file.exists()) continue;  // its marks have been saved
+        bool newer = false;
+        auto found = open && file.size() <= kMostBytes ? decode(file.readAll(), &newer) : std::nullopt;
+        if (!found && !newer) return std::nullopt;
+        if (found) std::move(found->marks.begin(), found->marks.end(), std::back_inserter(all));
     }
     return all;
 }
@@ -408,7 +417,7 @@ std::vector<Fields> decide(const sidecar::PhotoMarks& now, const std::vector<Ste
     return all;
 }
 }
-Answer check(const std::vector<Mark>& marks, const SidecarService::Reader& read, const Inside& inside, const std::function<QString(const QString&)>& stemOf, qint64 late,
+Answer check(const std::vector<Mark>& marks, const SidecarService::Reader& read, const Inside& inside, const std::function<QString(const QString&)>& stemOf, const std::function<qint64()>& late,
              std::stop_token stop) {
     Answer answer;
     answer.marks.reserve(marks.size());
@@ -457,6 +466,7 @@ Answer check(const std::vector<Mark>& marks, const SidecarService::Reader& read,
             answer.said.push_back(std::move(said[std::size_t(i)]));
         }
     }
+    const qint64 lastLate = late();
     std::vector<char> isHere(marks.size());         // the others are neither written nor of any weight for those that are
     for (std::size_t i = 0; i < marks.size(); ++i) isHere[i] = answer.marks[i].verdict == Verdict::Write;
     for (const QString& path : std::as_const(there)) {
@@ -475,7 +485,7 @@ Answer check(const std::vector<Mark>& marks, const SidecarService::Reader& read,
                                                                                            [&files](const QString& file) { return files.contains(file); }));
             if (shares && isHere[i]) { steps.push_back({&marks[i], newer[i]}); places.push_back(i); }
         }
-        const std::vector<Fields> decided = decide(now, steps, late);
+        const std::vector<Fields> decided = decide(now, steps, lastLate);
         for (std::size_t step = 0; step < steps.size(); ++step) {
             if (steps[step].mark->photo != path) continue;
             Checked& one = answer.marks[places[step]];
