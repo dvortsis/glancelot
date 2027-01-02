@@ -1,7 +1,7 @@
 # BUILD-ONCE handoff
 
-- **Branch:** `lead/build-once`, base `lead/integrate-24` at `b00fbeb8b96931e3ff33b4dda50512256800ddf2`. The code is `bcadc558278509f79ebc8f32cff0dae2d8cbeeb4`; later commits are documents only.
-- **State:** nothing has been built yet. The CMake code was written and read, not run. Everything below that a machine must show is marked as open.
+- **Branch:** `lead/build-once`, base `lead/integrate-24` at `caf9d0af8127cdd238e8be5c48a686a5b1041ebd`. Review: `docs/verification/BUILD-ONCE-REVIEW.md` on `claude/review-build-once`. Its blocking point is settled: the shared objects have no compiler option of their own any more, because programs with Qt are compiled with `-fPIC` too.
+- **State:** built on both test machines at `b1f6f74c` (Windows: everything from an empty folder in 1092 s). What a machine must still show is marked as open below.
 
 ## What changed
 
@@ -100,7 +100,6 @@ On Windows, a plan for two runs (base and head, whole build, the tests of each k
 - **One pass at the end instead of edits in about 50 files.** It doesn't touch the lines that other packets change, and later tests take part by themselves. The price is that a program's list no longer shows where the object comes from; the head of the new file says it.
 - **Objects go in with `$<TARGET_OBJECTS:…>`, not as linked libraries,** so that a test's own sources see the same include folders and definitions as before.
 - **The product stays apart.** `glancelot` and `glancelot-decoder` compile their own sources with the hardening options. Only programs with a source in `tests/` take part.
-- **`-fno-semantic-interposition` for shared objects on GCC.** Object libraries with Qt are compiled with `-fPIC`, programs with `-fPIE`. Without the option GCC would inline less than in the app, which the time budgets might notice.
 - **8 compile steps, 4 links.** The Windows machine has 8 threads and 16 GB. A compile step with Qt Quick's private headers should take 0.5 to 0.7 GB at most, and a link without link-time optimisation a few hundred MB, so about 7 GB together. Links mostly wait for the disk. These are estimates, to be measured.
 - **No `/FS`, `/Z7` or `/bigobj`.** A Release build here writes no PDB, and the files are the same as before.
 - **No precompiled headers.** Each app source is compiled two to five times now, so there is little left to gain there, and they can hide a missing include.
