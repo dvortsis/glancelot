@@ -153,67 +153,44 @@ Rectangle {
             }
         }
 
-        readonly property string aboutText: root.about.length ? qsTr("Details of %1, which was open before you compared photos.").replace("%1", () => root.about) : ""
-        Fact { text: root.showAll ? column.aboutText : "" } // in the overview it scrolls with the rest
-
-        // META-01-FULL: the overview, or all details with the raw tags
-        GridLayout {
-            objectName: "metadataViews"
-            visible: viewer.fileCount > 0
-            columns: width >= overviewButton.implicitWidth + allButton.implicitWidth + columnSpacing ? 2 : 1 // large text in a narrow panel
-            columnSpacing: Theme.gapXs
-            rowSpacing: Theme.gapXs
-            Layout.fillWidth: true
-            Layout.fillHeight: false
-            ViewButton { id: overviewButton; objectName: "metadataOverview"; text: qsTr("Overview"); selected: !root.showAll; onClicked: root.showAll = false }
-            ViewButton { id: allButton; objectName: "metadataAll"; text: qsTr("All details"); selected: root.showAll; onClicked: root.showAll = true }
-        }
-        Loader {
-            objectName: "metadataInspector"
-            active: root.showAll && root.model !== null
-            visible: active
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            sourceComponent: MetadataInspector {
-                details: root.model.details
-                loading: root.model.loading
-                onCopied: root.showCopied(qsTr("Copied!"))
-            }
-        }
-
-        // The overview. Where it doesn't fit, as with large text in a small window, all of it scrolls, and the list of tags keeps some lines.
+        // All below the header. Where it doesn't fit, as with large text in a small window, it scrolls, and the two lists keep some lines.
         Flickable {
             id: page
             objectName: "metadataPage"
             readonly property bool overflows: sheet.implicitHeight > height + 1
-            visible: !root.showAll
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.minimumHeight: Math.max(Theme.controlHeight, Math.round(Theme.textBody * 1.6)) // a button can always be seen
             contentWidth: width
             contentHeight: sheet.height
             clip: true
             interactive: overflows
             boundsBehavior: Flickable.StopAtBounds
             flickableDirection: Flickable.VerticalFlick
-            activeFocusOnTab: overflows || activeFocus // so that the keys can read it to its end
+            activeFocusOnTab: overflows && !root.showAll || activeFocus // so that the keys can read it to its end. The list of all details has its own
             Accessible.role: Accessible.Pane
             Accessible.name: qsTr("Overview")
-            Accessible.focusable: overflows
+            Accessible.focusable: activeFocusOnTab
             onOverflowsChanged: { if (!overflows) contentY = 0; Qt.callLater(revealFocus) }
             onHeightChanged: Qt.callLater(revealFocus)
             function scrollTo(y) { contentY = Math.max(0, Math.min(contentHeight - height, y)) }
-            // The control in here that has the focus, and its place. It follows every move of the layout (as UiDialog.Body).
+            // The control in here that has the focus, and its place; the list of all details as a whole. It follows every move of the layout (as UiDialog.Body).
             readonly property var focused: {
                 const item = Window.activeFocusItem
                 let top = 0
-                for (let at = item; at !== sheet; at = at.parent) { if (!at || at === tagList) return { item: null }; top += at.y }
-                return { item: item, top: top, height: item.height }
+                let part = item
+                for (let at = item; at !== sheet; at = at.parent) {
+                    if (!at || at === tagList) return { item: null }
+                    if (at === inspector) { part = at; top = 0 }
+                    top += at.y
+                }
+                return { item: item, top: top, height: part.height }
             }
             onFocusedChanged: Qt.callLater(revealFocus)
             function revealFocus() { // not after a click: the control would move away under the pointer
                 if (!overflows || !focused.item || focused.item.focusReason === Qt.MouseFocusReason) return
                 const bottom = focused.top + focused.height
-                if (focused.top < contentY || focused.height > height) scrollTo(focused.height > height ? focused.top : focused.top - Theme.gapSm)
+                if (focused.top < contentY || focused.height > height) scrollTo(focused.height > height ? focused.top : Math.max(focused.top - Theme.gapSm, bottom - height))
                 else if (bottom > contentY + height) scrollTo(Math.min(focused.top, bottom + Theme.gapSm - height))
             }
             // Undefined for a key that isn't its own, or one that a button in it has.
@@ -246,7 +223,45 @@ Rectangle {
             height: Math.max(page.height, implicitHeight)
             spacing: Theme.gapSm
 
-        Fact { objectName: "metadataAbout"; text: column.aboutText }
+        Fact {
+            objectName: "metadataAbout"
+            text: root.about.length ? qsTr("Details of %1, which was open before you compared photos.").replace("%1", () => root.about) : ""
+        }
+
+        // META-01-FULL: the overview, or all details with the raw tags
+        GridLayout {
+            objectName: "metadataViews"
+            visible: viewer.fileCount > 0
+            columns: width >= overviewButton.implicitWidth + allButton.implicitWidth + columnSpacing ? 2 : 1 // large text in a narrow panel
+            columnSpacing: Theme.gapXs
+            rowSpacing: Theme.gapXs
+            Layout.fillWidth: true
+            Layout.fillHeight: false
+            ViewButton { id: overviewButton; objectName: "metadataOverview"; text: qsTr("Overview"); selected: !root.showAll; onClicked: root.showAll = false }
+            ViewButton { id: allButton; objectName: "metadataAll"; text: qsTr("All details"); selected: root.showAll; onClicked: root.showAll = true }
+        }
+        Loader {
+            id: inspector
+            objectName: "metadataInspector"
+            active: root.showAll && root.model !== null
+            visible: active
+            readonly property real least: Math.min(page.height, 12 * Theme.textSmall) // it scrolls by itself, so the page needn't be higher than that
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.minimumHeight: least
+            Layout.preferredHeight: least
+            sourceComponent: MetadataInspector {
+                details: root.model.details
+                loading: root.model.loading
+                onCopied: root.showCopied(qsTr("Copied!"))
+            }
+        }
+
+        ColumnLayout { // the overview
+            visible: !root.showAll
+            spacing: Theme.gapSm
+            Layout.fillWidth: true
+            Layout.fillHeight: true
 
         // Fast Overview / Camera & Exposure Card
         Rectangle {
@@ -647,6 +662,7 @@ Rectangle {
                 }
             }
         }
+        } // overview
         } // sheet
         } // page
     }

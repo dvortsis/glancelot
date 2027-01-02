@@ -144,6 +144,13 @@ class MapLinkUiTests final : public QObject {
         for (int stop = 0; stop < 5 && !item(name)->hasActiveFocus(); ++stop) QTest::keyClick(h->window, Qt::Key_Tab);
         return item(name)->hasActiveFocus();
     }
+    bool back(const char* name) { QTest::keyClick(h->window, Qt::Key_Backtab, Qt::ShiftModifier); return item(name)->hasActiveFocus(); }
+    // The filmstrip, as the app starts, and the bars. Held, because they would hide after a while and give the panel more room.
+    bool holdBars(bool on) {
+        h->viewer.setFilmstripVisible(on);
+        for (const char* bar : {"topbar", "statusbar", "filmstrip"}) h->layout.freeze(bar, on);
+        return !on || QTest::qWaitFor([&] { auto* const strip = item("filmstripList"); return strip && strip->isVisible(); }, kWait);
+    }
     bool inSight(const char* name) const { return QTest::qWaitFor([&] { return hiddenBy(item(name)).isEmpty(); }, kWait); }
     // With the wheel over the panel, half a notch at a time. Each one has come to rest before the next.
     bool wheelTo(const char* name) {
@@ -153,7 +160,7 @@ class MapLinkUiTests final : public QObject {
         for (int turn = 0; turn < 60 && !hiddenBy(item(name)).isEmpty(); ++turn) {
             if (!page || page->property("atYEnd").toBool()) return false;
             const qreal before = page->property("contentY").toReal();
-            sendWheel(*h, at, {}, {0, -60}, {});
+            QTest::wheelEvent(h->window, at, {0, -60}); // with a time, as a mouse sends it: a Flickable drops a second event of the same time
             qreal last = before; int still = 0;
             if (!QTest::qWaitFor([&] {
                     if (frames.isEmpty()) { h->window->update(); return false; }
@@ -395,7 +402,7 @@ private slots:
     // With the keys the overview can be read to its end where it doesn't fit, and the photo stays.
     void theKeysScrollTheOverview() {
         h->viewer.setTextScale(2); h->window->resize(540, 360); QVERIFY(showPanel()); QTRY_VERIFY_WITH_TIMEOUT(scrolls(), kWait);
-        auto* const page = item("metadataPage"); QVERIFY(tabTo("metadataPage"));
+        auto* const page = item("metadataPage"); item("metadataOverview")->forceActiveFocus(Qt::TabFocusReason); QVERIFY(back("metadataPage")); toTop();
         const auto y = [&] { return page->property("contentY").toReal(); };
         const auto end = [&] { return page->property("contentHeight").toReal() - page->height(); };
         QTest::keyClick(h->window, Qt::Key_Down); QVERIFY(y() > 0 && y() < end());
@@ -406,6 +413,20 @@ private slots:
         // In a large window nothing scrolls, and the Tab key goes from button to button as before.
         h->viewer.setTextScale(1); h->window->resize(1180, 780); QTRY_VERIFY_WITH_TIMEOUT(!scrolls(), kWait);
         QCOMPARE(y(), 0.0); item("metadataAll")->forceActiveFocus(Qt::TabFocusReason); QTest::keyClick(h->window, Qt::Key_Tab); QVERIFY(item("metadataShowOnMap")->hasActiveFocus());
+    }
+    // In the lowest panel, too, each of the two views can be reached from the other with the keys, and what has the focus is in sight.
+    void theTwoViewsInALowPanel() {
+        const auto end = qScopeGuard([&] { item("metadataHud")->setProperty("showAll", false); holdBars(false); });
+        h->viewer.setTextScale(2); h->window->resize(540, 360); QVERIFY(holdBars(true)); QVERIFY(showPanel()); QTRY_VERIFY_WITH_TIMEOUT(scrolls(), kWait);
+        item("metadataOverview")->forceActiveFocus(Qt::TabFocusReason); QVERIFY(inSight("metadataOverview"));
+        QTest::keyClick(h->window, Qt::Key_Tab); QVERIFY(item("metadataAll")->hasActiveFocus()); QVERIFY(inSight("metadataAll"));
+        QTest::keyClick(h->window, Qt::Key_Space); QTRY_VERIFY_WITH_TIMEOUT(item("metadataRow") && item("metadataRow")->isVisible(), kWait); QVERIFY(inSight("metadataAll"));
+        auto* const list = item("metadataDetails"); const auto inList = [&] { return list->hasActiveFocus() || list->isAncestorOf(h->window->activeFocusItem()); };
+        QTest::keyClick(h->window, Qt::Key_Tab); QTRY_VERIFY_WITH_TIMEOUT(inList(), kWait); QVERIFY2(inSight("metadataDetails"), qPrintable(hiddenBy(list)));
+        QTest::keyClick(h->window, Qt::Key_Down); QVERIFY(inList()); QVERIFY2(inSight("metadataDetails"), qPrintable(hiddenBy(list)));
+        QVERIFY(back("metadataAll")); QVERIFY(inSight("metadataAll")); QVERIFY(back("metadataOverview")); QVERIFY(inSight("metadataOverview"));
+        QTest::keyClick(h->window, Qt::Key_Space); QTRY_VERIFY_WITH_TIMEOUT(item("metadataPlace")->isVisible(), kWait);
+        QVERIFY(tabTo("metadataCopyCoordinates")); QVERIFY(inSight("metadataCopyCoordinates")); QVERIFY(item("filmstripList")->isVisible());
     }
     // Its own window stays while photos are compared. It is about the photo that was open before, says so, and its buttons are too.
     void thePanelsOwnWindowInAComparison() {
@@ -425,18 +446,23 @@ private slots:
         QVERIFY(click(infoWindow(), "metadataCopyCoordinates")); QCOMPARE(QGuiApplication::clipboard()->text(), kTower);
         QVERIFY(click(infoWindow(), "metadataShowOnMap")); QVERIFY(asking(true)); QVERIFY(item("mapQuestionText")->property("text").toString().contains("a tower.jpg"));
         QVERIFY(click(h->window, "mapQuestionOpen")); QCOMPARE(opened, QStringList{kTowerMap});
+        // The end of a comparison gives the keys to the photo a little later. Not in the middle of the next test.
+        QMetaObject::invokeMethod(h->viewer.property("compare").value<QObject*>(), "end"); QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "comparing") && h->canvas()->hasActiveFocus(), kWait);
     }
     void nothingIsCutOff_data() {
-        QTest::addColumn<QSize>("size"); QTest::addColumn<qreal>("scale"); QTest::addColumn<bool>("rtl");
+        QTest::addColumn<QSize>("size"); QTest::addColumn<qreal>("scale"); QTest::addColumn<bool>("rtl"); QTest::addColumn<bool>("strip");
         for (const QSize size : {QSize(1180, 780), QSize(560, 400), QSize(540, 360)}) for (const qreal scale : {1.0, 2.0})
-            QTest::addRow("%dx%d-%d", size.width(), size.height(), int(scale * 100)) << size << scale << false;
-        QTest::newRow("560x400-200-rtl") << QSize(560, 400) << 2.0 << true;
-        QTest::newRow("540x360-200-rtl") << QSize(540, 360) << 2.0 << true;
+            QTest::addRow("%dx%d-%d", size.width(), size.height(), int(scale * 100)) << size << scale << false << false;
+        QTest::newRow("560x400-200-rtl") << QSize(560, 400) << 2.0 << true << false;
+        QTest::newRow("540x360-200-rtl") << QSize(540, 360) << 2.0 << true << false;
+        QTest::newRow("560x400-200-filmstrip") << QSize(560, 400) << 2.0 << false << true;
+        QTest::newRow("540x360-200-filmstrip-rtl") << QSize(540, 360) << 2.0 << true << true;
     }
     void nothingIsCutOff() {
-        QFETCH(QSize, size); QFETCH(qreal, scale); QFETCH(bool, rtl);
+        QFETCH(QSize, size); QFETCH(qreal, scale); QFETCH(bool, rtl); QFETCH(bool, strip);
         QGuiApplication::setLayoutDirection(rtl ? Qt::RightToLeft : Qt::LeftToRight);
-        h->viewer.setTextScale(scale); h->window->resize(size); QVERIFY(showPanel());
+        const auto end = qScopeGuard([&] { holdBars(false); });
+        h->viewer.setTextScale(scale); h->window->resize(size); QVERIFY(holdBars(strip)); QVERIFY(showPanel());
         QTRY_VERIFY_WITH_TIMEOUT(h->window->contentItem()->size() == QSizeF(size), kWait);
         auto* const spot = item("metadataPlace"); QVERIFY(spot);
         QTRY_VERIFY_WITH_TIMEOUT(spot->isVisible() && item("metadataShowOnMap")->height() >= item("metadataShowOnMap")->property("implicitContentHeight").toReal(), kWait);
@@ -453,6 +479,7 @@ private slots:
         auto* const bar = item("metadataPageBar");
         if (scrolls()) { QVERIFY(bar); QCOMPARE(hiddenBy(bar), QString()); QVERIFY(!place(bar).intersects(place(item("metadataPage")))); }
         else QVERIFY(!bar || !bar->isVisible());
+        QCOMPARE(item("filmstripList") && item("filmstripList")->isVisible(), strip);
         run("show-on-map"); QVERIFY(asking(true));
         auto* const body = item("mapQuestionText")->parentItem();
         QTRY_VERIFY2_WITH_TIMEOUT(cutOff(body).isEmpty(), qPrintable(cutOff(body).join('\n')), kWait);

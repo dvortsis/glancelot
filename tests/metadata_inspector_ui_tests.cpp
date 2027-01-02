@@ -71,7 +71,17 @@ struct App {
     bool press(const char* name) {
         auto* button = item(name);
         if (!button || !button->isVisible()) return false;
-        QTest::mouseClick(h->window, Qt::LeftButton, {}, sceneCenter(button));
+        QSignalSpy frames(h->window, &QQuickWindow::frameSwapped);
+        QPoint at; int still = 0;
+        if (!QTest::qWaitFor([&] { // a panel that has just been shown is laid out with the next frame, and until then the button is elsewhere
+                if (frames.isEmpty()) { h->window->update(); return false; }
+                frames.clear();
+                const QPoint now = sceneCenter(button);
+                still = now == at ? still + 1 : 0;
+                at = now;
+                return still >= 2;
+            }, kWait)) return false;
+        QTest::mouseClick(h->window, Qt::LeftButton, {}, at);
         return true;
     }
     // The panel with the list and a photo's details in it. The button keeps the keyboard.

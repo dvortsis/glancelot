@@ -4,7 +4,7 @@
 | --- | --- |
 | Branch | `claude/f3-gps-handoff`, PR 24, base `lead/integrate-27` |
 | Exact base | `3d44b86c`, merged in `6b9fb498`. Nothing was rebased |
-| To see only this part | `git diff 3d44b86c HEAD`. What changed after the review of `0add5973`: `git diff 0add5973 HEAD -- src include tests ui cmake`, which also has two merges of `lead/integrate-27`; the packet's own part is `60932f9c` and the commit "let the line about the photo scroll too" |
+| To see only this part | `git diff 3d44b86c HEAD`. What changed after the review of `2a32bede`: `git diff 2a32bede HEAD` |
 | Requirement | F072, META-03 |
 | State | The findings of `docs/verification/F3-REVIEW.md` (`claude/review-f3`) are worked in. Not compiled and not run yet: the runs are queued, see "Tests" |
 
@@ -22,13 +22,26 @@
 
 | Point | What was done |
 | --- | --- |
-| B1 | `ui/MetadataHud.qml`: everything below "Overview" and "All details" is in one `Flickable`. Its content is as high as the panel where it fits, so nothing changes there. Otherwise it scrolls with the wheel, by touch, with its own keys (one more stop for the Tab key, only then) and to the control that gets the focus |
+| B1 | `ui/MetadataHud.qml`: everything below the header is in one `Flickable`. Its content is as high as the panel where it fits, so nothing changes there. Otherwise it scrolls with the wheel, by touch, with its own keys (one more stop for the Tab key, only then and only in the overview) and to the control that gets the focus |
 | Note 1 | `openAddress()` refuses everything but https with a host, before it asks anybody |
 | Note 2 | `MapLink::reload()`: after a reset or an import, an agreement that still waits for the settings file is dropped. A waiting wish to be asked again isn't |
 | Note 3 | The same place doesn't open again within the system's double-click time. Another photo does |
 | Note 4 | Two more fault runs, and `aResetTakesNearestAway` first checks that the key is in the file |
 | Note 5 | U+2066 and U+2069 around the coordinates in the question, the notice and the tip. Not in the clipboard |
 | Note 6 | `MetadataModel::copyGps()` is gone, with its two lines in the tests |
+
+## After the runs of `2a32bede`
+
+The pictures showed one fault of the app. The red tests had their causes in the tests; the run `diag` on `2a32bede` logged each step.
+
+| What | Cause | What was done |
+| --- | --- | --- |
+| With the filmstrip, as the app starts, nothing of the overview was left at 540x360 and 200 percent | The app: the two view buttons stood above the page and took all the room | They scroll along with the page, and so does the list of all details as a whole, which keeps some lines. The page is never lower than a button. Two rows in `nothingIsCutOff`, `theTwoViewsInALowPanel` |
+| `nothingIsCutOff` at `wheelTo`, three rows | The test: its wheel events had no time, and a `Flickable` drops a second event of the same time. With a time, as from a mouse, every row scrolled | `QTest::wheelEvent` |
+| `nothingIsCutOff(1180x780-100)` at `tabTo` | The test before it: the end of a comparison gives the keys to the photo by `Qt.callLater`, and that came after the next test's first Tab. In the app it follows the end of the comparison at once | That test waits for it |
+| `metadata_inspector_ui`, three tests at `begin()` | The test: it clicked "All details" before the panel's first frame. Until then the page lay over the button, and where it scrolls it took the click | `press()` waits until the button stays in its place |
+
+Lessons for the list of red runs: send a wheel with `QTest::wheelEvent`; click only what has stayed in its place for two frames; a test that ends a comparison waits until the photo has the keys.
 
 ## How it works
 
@@ -63,7 +76,8 @@ Gone: the address template of one's own with its checks and its settings page, `
 - 0, 0 counts as no position, because cameras write it when they don't know. The panel says so instead of showing the buttons.
 - The panel goes on showing degrees, minutes and seconds. The tip of "Copy coordinates" shows what is copied.
 - `MapLink` is a QML singleton like `AboutLinks`. Programs without it, such as most test programs, have no map and no switch.
-- The whole overview scrolls, not only its card: below the two view buttons about 140 px are left in the smallest window, and the lines, filters and search field under the card need more than that. Alternative: only the card, which would have had no height left.
+- All below the header scrolls, the two view buttons too. In the lowest panel, with the filmstrip, about 80 px are left under the header, and the two buttons alone need more. Alternative: only the card, which would have had no height left.
+- In "All details" the page is no stop for the Tab key: its list has its own keys.
 - During a comparison, the line that says which photo the details are of scrolls with the overview. Above it, it took most of the room in a small window of its own.
 - A control that gets the focus by a click isn't scrolled: it would move away under the pointer before the release.
 - While the next photo is read, the page is short and goes back to its beginning. Each photo starts with its camera and exposure.
@@ -90,16 +104,17 @@ These must be red:
 | | `withoutAPositionItSaysWhy`, `whileTheDetailsAreRead`, `aPhotoWhoseDetailsAreNotRead` | The reasons in `ui/Main.qml` |
 | | `theMenuHasItForAPhotoWithAPosition`, `inTheGridNoPhotoIsMeant` | The row, the scope |
 | | `thePanel`, `thePanelsOwnWindowInAComparison` | The focus goes back to the button, the name in the question |
-| | `nothingIsCutOff`, the five rows with 200 percent | The second line of the texts |
+| | `nothingIsCutOff`, the seven rows with 200 percent | The second line of the texts |
 | | `theSwitch` | The reset |
 | | `persisted_format`: `everySettingIsInTheFile`, `thePreferencesAreRead`, `aResetTakesNearestAway` | The key in the file |
 | | `compare_panes_ui`: `everyCommandHasItsPlace` | The list in `CompareFlow.qml` |
 | | `translation_coverage_ui` | One translation |
-| `faults2` | `nothingIsCutOff`, the four rows with 200 percent at 560x400 and 540x360; `theKeysScrollTheOverview`; `thePanelsOwnWindowInAComparison` | The panel as it was at `dc618a1b` (B1). The other rows are green |
+| `faults2` | `nothingIsCutOff`, the six rows with 200 percent at 560x400 and 540x360; `theKeysScrollTheOverview`; `theTwoViewsInALowPanel`; `thePanelsOwnWindowInAComparison` | The panel as it was at `dc618a1b` (B1). The other rows are green |
 | | `whileTheDetailsAreRead`, `aPhotoWhoseDetailsAreNotRead` | Only the two checks in `problem` of `ui/MapFlow.qml` |
 | | `theSwitch`, at its last line | The switch that goes back when it can't be saved |
 | | `theOpenerTakesOnlyHttps`, `aResetEndsTheAgreementThatWaits`, `aDoubleClickOpensOneTab`, `theTwoNumbersKeepTheirOrder` | Notes 1, 2, 3 and 5 |
-| `faults3` | `persisted_format`: `aResetTakesNearestAway`; `theSwitch`, at the reset | Only the two resets, with the key still in the file |
+| `faults3` | `nothingIsCutOff`, the two rows with the filmstrip; `theTwoViewsInALowPanel`; `theKeysScrollTheOverview` | The panel as it was at `2a32bede`, with the view buttons above the page. The other rows are green |
+| | `persisted_format`: `aResetTakesNearestAway`; `theSwitch`, at the reset | Only the two resets, with the key still in the file |
 
 Failure cases covered: a browser that doesn't open, settings that can't be written, a photo that changes while the question is open, details that are late or missing, damaged or incomplete positions.
 
@@ -107,7 +122,8 @@ Failure cases covered: a browser that doesn't open, settings that can't be writt
 
 - A real browser, on Windows and on Linux. In the container there may be none; the notice then says so.
 - How the panel and the question look. The run `shots` makes the pictures that the review asks for; nobody has looked at them yet.
-- The panel's own window at its smallest size, 360x280, with 200 percent: by reckoning, the window's own title and buttons leave the page less height than one button has. That is the frame of every pane with its own window (`ui/DetachedPaneHost.qml`), not this packet's. At 360x400 the buttons are in sight, and the test looks at that. There are pictures of both.
+- The panel's own window at its smallest size, 360x280, with 200 percent: by reckoning there is now just room for one button. The test looks at 360x400. There are pictures of both.
+- The folder panel open beside the filmstrip at 540x360 and 200 percent: three panels in the smallest window. Left as it is for 1.0, as the lead decided.
 - A screen reader.
 
 ## Known conflicts
