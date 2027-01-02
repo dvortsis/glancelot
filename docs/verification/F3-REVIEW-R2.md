@@ -1,6 +1,6 @@
 # F3 review, round 2: the fixes only
 
-**Verdict: APPROVED,** by reading. It counts once the head has been compiled, the rows under "Runs" are as listed there, and the pictures have been looked at. When this was written, every log of this head was still empty.
+**Verdict: APPROVED,** by reading. It counts once the head has been compiled, the rows under "Runs" are as listed there, and the pictures of the queued run have been looked at. When this was written, every log of this head was still empty.
 
 | | |
 | --- | --- |
@@ -47,7 +47,7 @@ No fixed sleep and no deadline under 10 seconds. No compile error was found by r
 
 ## Not blocking
 
-1. **The case with the filmstrip has no test and no picture.** The test turns the filmstrip off, but it is shown by default. At 540x360 and 200 percent the button then has only about 9 px to spare. One more row in `nothingIsCutOff` with the filmstrip on would hold that. With the folder panel open as well, the information panel is 260 px wide, its two view buttons stand below each other, and about 5 px are left for the page: nothing of the overview can be seen. That is three panels in the smallest window, and it was no better before this packet. If it is to work, the view buttons have to scroll too.
+1. **The case with the filmstrip has no test and no picture.** The test turns the filmstrip off, but it is shown by default. At 540x360 and 200 percent the button then has only about 9 px to spare, by reckoning. This doesn't block: on the base the button ended at 217 or 252 in a panel of 172, so it was out of sight, and now it can be reached. One more row in `nothingIsCutOff` with the filmstrip on would hold that. With the folder panel open as well, the information panel is 260 px wide, its two view buttons stand below each other, and about 5 px are left for the page: nothing of the overview can be seen. That is three panels in the smallest window, and it was no better before this packet. If it is to work, the view buttons have to scroll too.
 2. **Some windows scroll now at 100 percent,** because the list of tags keeps 144 px, where it shrank to nothing before. At 560x400 that is a gain. In the window as it first opens, 1180x780 with the filmstrip, content and room are nearly equal (about 483 of 488 px), so one more line, such as the one about a read-only drive, makes the page scroll around a list that scrolls itself. Look at it once in a picture. If it looks restless, a smaller least height while the text is at 100 percent settles it.
 3. No test shows that a click doesn't scroll. One that clicks a button which is half in sight, and compares `contentY` and the clipboard, would.
 4. The comment in `cmake/TestLabels.cmake:169` still names `copyGps`.
@@ -60,14 +60,17 @@ No fixed sleep and no deadline under 10 seconds. No compile error was found by r
 
 - `map_link_ui`: in `aPosition` "north and east", "south and west", "CR3", "RAF", "on the equator", "zero" and "zero, south and west"; `nothingOpensBeforeTheAnswer`, `theAnswerIsAboutThePhotoThatWasAsked`, `aBrowserThatDoesNotOpen`, `anotherWindowChangesTheAnswer`, `theAnswerStaysOnThisComputer`, `copyingSendsNothing`, `withoutAPositionItSaysWhy` (three rows), `whileTheDetailsAreRead`, `aPhotoWhoseDetailsAreNotRead`, `theMenuHasItForAPhotoWithAPosition`, `inTheGridNoPhotoIsMeant`, `thePanel`, `thePanelsOwnWindowInAComparison`, `theSwitch`, and the five rows of `nothingIsCutOff` with 200 percent
 - `persisted_format`: `everySettingIsInTheFile`, `thePreferencesAreRead`, `aResetTakesNearestAway`; `compare_panes_ui`: `everyCommandHasItsPlace`; `translation_coverage_ui`
+- Everything else in `map_link_ui` is green there: the other seven rows of `aPosition`, the three rows of `nothingIsCutOff` with 100 percent, `theOpenerTakesOnlyHttps`, `aDoubleClickOpensOneTab`, `aResetEndsTheAgreementThatWaits`, `theTwoNumbersKeepTheirOrder`, `theKeysScrollTheOverview`
 
 **Red,** `faults2`, all in `map_link_ui`:
 
 - B1: `nothingIsCutOff` "560x400-200", "540x360-200", "560x400-200-rtl", "540x360-200-rtl", each because a button is outside the window or cut off; `theKeysScrollTheOverview`; `thePanelsOwnWindowInAComparison`
 - `whileTheDetailsAreRead`, `aPhotoWhoseDetailsAreNotRead`; `theSwitch` at its last line; `theOpenerTakesOnlyHttps`, `aResetEndsTheAgreementThatWaits`, `aDoubleClickOpensOneTab`, `theTwoNumbersKeepTheirOrder`
-- Green there: the other four rows of `nothingIsCutOff`. "540x360-100" has about 34 px to spare by reckoning
+- Everything else is green there, also the other four rows of `nothingIsCutOff`. "540x360-100" has about 34 px to spare by reckoning
 
 **Red,** `faults3`: `persisted_format` `aResetTakesNearestAway`, at its last line; `map_link_ui` `theSwitch`, at the line with the reset. Nothing else.
+
+The three lists hold for Linux and for the same three parts of `win-f3`. A red row that isn't listed needs an explanation before the verdict counts.
 
 ## Pictures that the lead must look at
 
@@ -83,7 +86,8 @@ From `f3-2a32bede-shots.log`:
 | `4-question-540x360-200-*` | Both buttons are in sight; in right to left the latitude stands first |
 | `5-own-window-360x400-200-copy`, `5-own-window-360x280-200` | The button is whole at 360x400. At 360x280 the page is lower than a button (about 35 px for 42), so look whether a person can still find it |
 | `6-setting-*` | The switch, and the line that it couldn't be saved |
-| Not made yet | The panel with the filmstrip on, at 1180x780 with 100 percent and at 540x360 with 200 percent (notes 1 and 2) |
+
+Worth adding to `shots.patch` if that run hasn't started, but no condition: the panel with the filmstrip on, at 1180x780 with 100 percent and at 540x360 with 200 percent (notes 1 and 2).
 
 ## Unverified
 
