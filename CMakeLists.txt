@@ -421,6 +421,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/OpenFasterTests.cmake) # NO-NEEDLESS-RESTART, OPEN-BEFORE-THUMBNAILS, GRID-KEEPS-LIST, DECODER-AHEAD
   include(cmake/B9Tests.cmake) # B9 (F057)
   include(cmake/KeptMarksTests.cmake) # MARKS-AT-FORCED-EXIT
+  include(cmake/MarksWaitingTests.cmake) # MARKS-AT-FORCED-EXIT
   include(cmake/PersistedFormatTests.cmake) # F6
   include(cmake/ViewQualityTests.cmake) # VIEW-05-07
   include(cmake/RenderReuseTests.cmake) # D3

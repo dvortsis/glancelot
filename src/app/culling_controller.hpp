@@ -154,8 +154,8 @@ public:
     // no, until the person has closed the notice about them or they are made up for.
     Q_INVOKABLE bool holdSessionEnd();
     // MARKS-AT-FORCED-EXIT. Without the first one, nothing is kept and nothing offered. Marks that fail go to a file in this folder, where
-    // other windows see them. When the app closes, all marks that aren't saved are in it before the last writes begin, and what those have
-    // saved is taken out again. It reads what is there at once.
+    // other windows see them, and so do all open ones once a mark has waited for a second. When the app closes, all marks that aren't saved
+    // are in it before the last writes begin. What is saved is taken out again. It reads what is there at once.
     void keepIn(const QString& folder);
     void setSeen(std::function<SeenFiles()> seen);  // which files the person sees now, by path; asked at each mark
     Q_INVOKABLE void keepUnsaved();                 // now, and not only when the app closes
