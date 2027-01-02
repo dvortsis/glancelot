@@ -894,7 +894,7 @@ Rectangle {
                     Accessible.name: qsTr("Filter by name")
                     onTextEdited: fileGrid.setFilter(text, fileGrid.filterPersistent)
                     Keys.onEscapePressed: {
-                        if (panel.host.stopWaiting()) return // E4: a folder that is waited for goes first
+                        if (panel.host.stopDownload() || panel.host.stopWaiting()) return // E4: a folder that is waited for goes first
                         panel.clearFilter()
                     }
                     Keys.onReturnPressed: panel.focusGrid()
@@ -1062,7 +1062,7 @@ Rectangle {
                 event.accepted = true
                 return
             }
-            if (event.key === Qt.Key_Escape && !panel.chordPending && panel.host.stopWaiting()) { event.accepted = true; return }
+            if (event.key === Qt.Key_Escape && !panel.chordPending && (panel.host.stopDownload() || panel.host.stopWaiting())) { event.accepted = true; return }
             if (event.key === Qt.Key_Escape && fileGrid.hasFilter) {
                 fileGrid.clearFilter()
                 viewer.culling.filter = "" // C2B

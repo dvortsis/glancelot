@@ -139,15 +139,32 @@ private slots:
         h->viewer.cancelDirectoryNavigation();
         VERIFY_SHOWS(files.path(2)); QCOMPARE(files.fetches(), QStringList{"p2.png"});
     }
-    // The app follows a file that gets another name. That is no wish for its content.
-    void aNewNameDownloadsNothing() {
+    // The app follows a file that gets another name. That is no wish for its content, and it takes none away.
+    void aNewNameIsNoWish_data() { QTest::addColumn<bool>("wanted"); QTest::newRow("offered") << false; QTest::newRow("on its way") << true; }
+    void aNewNameIsNoWish() {
+        QFETCH(bool, wanted);
         QVERIFY(goesOnline(2));
-        h->viewer.preview(files.path(2), false); VERIFY_OFFERS(files.path(2));
+        if (wanted) { files.mode("hold"); h->viewer.next(); QTRY_VERIFY2_WITH_TIMEOUT(h->viewer.isCurrentImage(files.path(2)) && files.fetching(), qPrintable(now()), kWait); }
+        else { h->viewer.preview(files.path(2), false); VERIFY_OFFERS(files.path(2)); }
         const QString other = files.media.filePath("p2b.png"); QVERIFY(cloud_test::put(files.control.filePath("p2b.png.online"), "1"));
         QVERIFY(files.media.isValid() && QFile::rename(files.path(2), other));
         const auto back = qScopeGuard([&] { QFile::rename(other, files.path(2)); });
         h->viewer.reconcileRenamedPath(files.path(2), other);
-        VERIFY_OFFERS(other); QCOMPARE(files.fetches(), QStringList());
+        if (wanted) { files.mode({}); VERIFY_SHOWS(other); QCOMPARE(files.fetches(), (QStringList{"p2.png", "p2b.png"})); }
+        else { VERIFY_OFFERS(other); QCOMPARE(files.fetches(), QStringList()); }
+    }
+    // The box of the download says "Press Esc to stop", wherever the keys are.
+    void escapeInTheTreeStopsTheDownload() {
+        QVERIFY(goesOnline(2)); files.mode("hold");
+        h->viewer.setTreeVisible(true);
+        const auto hide = qScopeGuard([&] { h->viewer.setTreeVisible(false); });
+        auto* tree = part("folderTree"); QVERIFY(tree); QTRY_VERIFY_WITH_TIMEOUT(tree->isVisible(), kWait);
+        h->viewer.next(); QTRY_VERIFY2_WITH_TIMEOUT(flag(*h, "fetching") && files.fetching(), qPrintable(now()), kWait);
+        QVERIFY(QMetaObject::invokeMethod(tree, "focusList"));
+        QTRY_COMPARE_WITH_TIMEOUT(h->window->property("focusRegion").toString(), QString("tree"), kWait);
+        press(Qt::Key_Escape);
+        QTRY_VERIFY2_WITH_TIMEOUT(!h->viewer.loading() && h->viewer.status().contains("stopped the download"), qPrintable(now()), kWait);
+        QCOMPARE(h->window->property("focusRegion").toString(), QString("tree")); // and that was all it did
     }
     // While a photo is downloaded, the one before it is covered. A mark is for the photo that the window names.
     void aMarkDuringADownloadIsForThatPhoto() {

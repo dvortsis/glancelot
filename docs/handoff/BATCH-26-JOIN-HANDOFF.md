@@ -43,7 +43,7 @@ The packets have their own reviews. This lists what was written for the join, fo
 | `viewer_controller.cpp`, a step of a held key | `result.step` (E4's moves) | `Wish::Stay`, as for every step |
 | `viewer_controller.cpp`, `reconcileObservation()` | E4's forced look again; a file that changes because its content comes in | The change that a download makes reopens nothing. F5 does |
 | `viewer_controller.cpp`, `preview()` | A pick while E4 waits for a folder | The offered photo that is open is only asked for when no move is open |
-| `viewer_controller.cpp`, `reconcileRenamedPath()` | The app follows a new name by opening it | That is no wish for the content |
+| `viewer_controller.cpp`, `reconcileRenamedPath()` | The app follows a new name by opening it | That is no wish for the content, and a download that runs goes on under the new name |
 | `viewer_controller.cpp`, culling's `shown()` | During a load the marks were for the picture still on screen; a download covers that picture | They are for the photo that is downloaded, which the window names |
 | `src/app/compare_controller.{hpp,cpp}` | C3 reads for its panes itself and didn't know of online photos | What the person puts into a pane is downloaded, one photo at a time. What a pane reads again by itself is offered |
 | `ui/CompareView.qml` | | "Downloading…", and the button "Download" for an offered photo |
@@ -51,7 +51,7 @@ The packets have their own reviews. This lists what was written for the join, fo
 | `ui/CullingBar.qml`, next unreviewed | C2A opens it, as a step would | `preview(path, true)`: downloaded after the short rest |
 | `ui/DeleteFlow.qml` | B1's kept notices; the look into a folder before it goes; the place above a download | All three |
 | `ui/PhotoGrid.qml` | Marks, and "online only", in the name that is spoken and in the preview's state | Both |
-| `ui/Main.qml`, `escapeContent()` and the grid's `onDismissed` | Esc ends the waiting for a folder (E4), or the download | The download first |
+| `ui/Main.qml`, `escapeContent()` and `onDismissed` of the grid and the tree; `ui/PhotoGrid.qml`, its key handler and the field for the filter | Esc ends the waiting for a folder (E4), or the download | The download first, wherever the keys are |
 | `ui/Main.qml`, `cursorPhoto()`, `pickPreview()`, `schedulePreview()` | E4 opens nothing while a folder is waited for; a pick is a wish | The pick is remembered, and counts if the view stays here |
 | `ui/Main.qml`, `progressBox`, `statusToast`, `cullingBar`, navigator | The culling bar, the download, a copy and notices each want the lower edge | From below: the progress of a copy, the culling bar, the download, notices. In a low window the bar goes while the download needs its place |
 | `ui/Main.qml`, `stopDownload()`, `previewLoading` | While photos are compared, neither can be seen | They stand back there |
@@ -60,7 +60,7 @@ The packets have their own reviews. This lists what was written for the join, fo
 
 ## New tests
 
-`tests/batch26_join_tests.cpp` (`cmake/Batch26JoinTests.cmake`): one window of the shipped `Main.qml`, ten functions, thirteen cases. Back, Forward, F5, "Try again", a pick while a folder is waited for and a compared photo each download; a new name doesn't; a mark during a download; a ready decoder with `--opened`; a compared photo that was left out; marks while a photo is held back; closing unseen while marks are written. `nothingLiesOverTheDownload` in `tests/cloud_files_ui_tests.cpp` now looks at the culling bar too.
+`tests/batch26_join_tests.cpp` (`cmake/Batch26JoinTests.cmake`): one window of the shipped `Main.qml`, eleven functions, fifteen cases. Back, Forward, F5, "Try again", a pick while a folder is waited for and a compared photo each download; a new name starts none and ends none; Esc in the tree and a mark during a download; a ready decoder with `--opened`; a compared photo that was left out; marks while a photo is held back; closing unseen while marks are written. `nothingLiesOverTheDownload` in `tests/cloud_files_ui_tests.cpp` now looks at the culling bar too.
 
 ## Decisions taken
 
@@ -74,10 +74,10 @@ The ui-design-skills (application-interface-design, layout-spacing, component-ge
 
 ## Known and left
 
-- In the grid and the tree, Esc during both a wait for a folder and a download ends the wait first. In the photo view it ends the download first.
+- When another program renames a photo while it is downloaded, the photo is offered under its new name. A rename in Glancelot goes on with the download.
 - A sidecar that is only online is downloaded when a mark is written into it. Writing needs its content.
 - `claude/marks-exit`, a later batch, also changes the patience of `SavingMarks.qml`. What it does there has to stay in the handler of the timer, because `mayCloseUnseen()` calls that handler in a window that shows nothing.
 
 ## Runs
 
-Queued for the head of this branch: the full Linux suite, and the new test with ten faults in the joined code, in which each function has to fail. Not known until then: everything here. Only Windows can show the files of a real sync program, the creation times in `file_operations.cpp`, and whether a freed file is another version (`aFreedFileIsAnotherVersion`, and its line "ALLOCATED"). What a real loss of the graphics card does stays with the physical runbook.
+Queued for the head of this branch: the full Linux suite, and a run with thirteen faults in the joined code. In that one each function of the new test has to fail, and so do `nothingLiesOverTheDownload` and `thePreferencesAreRead`. Two things have no fail-before run: `retryHelps` in `aFailureSaysWhatHelps`, and Esc in the grid while both a folder and a download are waited for, which has no test. Not known until then: everything here. Only Windows can show the files of a real sync program, the creation times in `file_operations.cpp`, and whether a freed file is another version (`aFreedFileIsAnotherVersion`, and its line "ALLOCATED"). What a real loss of the graphics card does stays with the physical runbook.
