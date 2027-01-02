@@ -11,7 +11,8 @@
 | A delete with something in the list twice | "It's inside a folder in this list." | "It's already in this list.", or "It's another name of a file in this list, so it stays in place." |
 | A photo with an `.aae`, `.thm`, `.pp3` or `.dop` file beside it | Its `.xmp` stayed for that file | It goes with the photo |
 | A delete of many photos that leaves `.xmp` files | Only the first rows named them | The question says how many stay. A screen reader says it after the delete too |
-| A move with "the files that belong with them", where another file of that name stays | The `.xmp` file went | A copy of it goes, and it also stays. Both files have their ratings. The question says so |
+
+A move with "the files that belong with them" gives an `.xmp` file to both sides when another file in the folder may need it: a copy goes along and the file stays. The question says so.
 
 ## What changed
 
