@@ -262,6 +262,36 @@ private slots:
         closeDialog("deleteConfirmation");
         QVERIFY(QFileInfo::exists(raw) && QFileInfo::exists(jpg));
     }
+    // One reject has a rating that is no number of stars, and the other is of a format in which nobody looks for stars.
+    void theConfirmationSaysWhatNobodyKnows() {
+        Photos media(1);
+        const QString unread = media.dir.filePath("unread.jpg"), raw = media.dir.filePath("raw.cr3");
+        QImage image(kPhoto, QImage::Format_RGB32); image.fill(Qt::darkGreen);
+        QVERIFY(image.save(unread));
+        QByteArray bytes = contentOf(unread);
+        bytes.insert(2, QByteArray::fromHex("ffe10022" "457869660000" "49492a0008000000" "0100" "464703000100000063000000" "00000000")); // EXIF rating 99
+        QVERIFY(writeAll(unread, bytes) && writeAll(raw, QByteArray("\0\0\0\x18" "ftypcrx \0\0\0\1crx isom", 24)));
+        const QByteArray rejection = contentOf(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/tests/fuzz/corpus/xmp/darktable-list-handwritten.xmp"));
+        QVERIFY(writeAll(unread + ".xmp", rejection) && writeAll(raw + ".xmp", rejection));
+        h->viewer.open(media.path(0));
+        QTRY_VERIFY_WITH_TIMEOUT(h->viewer.imageReady() && h->viewer.fileCount() == 3 && shownPath() == media.path(0), kWait);
+        bin->allow(media.dir.path());
+        h->viewer.trigger("grid");
+        QVERIFY(choose("rejected"));
+        QTRY_VERIFY_WITH_TIMEOUT(!culling->filling() && showing() == QStringList({"raw", "unread"}), kWait);
+        h->viewer.trigger("delete-rejected");
+        QVERIFY(asks());
+        QVERIFY(seenPart("deleteNotSearched") && seenPart("deleteNotSearched")->property("text").toString().contains("1 photo"));
+        QCOMPARE(planned(), QStringList("raw"));
+        QVERIFY(seenPart("deleteLeftOut")->property("text").toString().contains("can't read whether it has stars"));
+        QVERIFY(seenPart("deleteWithStars")->property("text").toString().contains("1 rejected photo that may have stars"));
+        clickSeen("deleteWithStars"); if (QTest::currentTestFailed()) return;
+        QTRY_COMPARE_WITH_TIMEOUT(planned(), QStringList({"raw", "unread"}), kWait);
+        QVERIFY(asks());
+        QVERIFY(seenPart("deleteNotSearched") && !seenPart("deleteLeftOut"));
+        closeDialog("deleteConfirmation");
+        QCOMPARE(bin->taken(), QStringList());
+    }
     // Delete keeps its meaning, and the commands for all that shows do nothing beside a selection or without a filter.
     void theWordsSayWhatIsTaken() {
         Photos media(5); QVERIFY(openGrid(media, 5));
@@ -330,6 +360,72 @@ private slots:
         QCOMPARE(inFile(media.path(0)), 3);
         QTRY_VERIFY_WITH_TIMEOUT(h->object(qPrintable(dialog))->property("visible").toBool(), kWait);
         closeDialog(qPrintable(dialog));
+        QVERIFY(allWritten(media)); QVERIFY(media.untouched());
+    }
+    // Cancel while the command waits for a mark. The mark is written, and nothing comes of the command after that.
+    void aCancelledCommandStaysCancelled_data() {
+        QTest::addColumn<QString>("command"); QTest::addColumn<QString>("flow"); QTest::addColumn<QString>("dialog"); QTest::addColumn<QString>("cancel"); QTest::addColumn<QString>("plan");
+        QTest::newRow("delete") << "delete-selection" << "deleteFlow" << "deleteConfirmation" << "deleteCancel" << "planId";
+        QTest::newRow("move") << "cut-selection" << "transferFlow" << "transferConfirmation" << "transferCancel" << "planId";
+        QTest::newRow("rename") << "rename" << "renameFlow" << "renameDialog" << "renameCancel" << "renamePlanId";
+    }
+    void aCancelledCommandStaysCancelled() {
+        QFETCH(QString, command); QFETCH(QString, flow); QFETCH(QString, dialog); QFETCH(QString, cancel); QFETCH(QString, plan);
+        Photos media(2); QVERIFY(openGrid(media, 2));
+        QTemporaryDir there; QVERIFY(there.isValid());
+        bin->allow(media.dir.path());
+        QSemaphore gate;
+        holdWrites(gate);
+        const auto open = qScopeGuard([&gate] { gate.release(100); journal::detail::setHookForTesting({}); });
+        h->fileGrid.select(0);
+        mark(media.path(0), "rate-3"); if (QTest::currentTestFailed()) return;
+        QSignalSpy settled(culling, &CullingController::marksSettled);
+        h->viewer.trigger(command);
+        QObject* at = h->object(qPrintable(flow)); QVERIFY(at);
+        if (command == "cut-selection") QVERIFY(QMetaObject::invokeMethod(at, "paste", Q_ARG(QVariant, there.path())));
+        QTRY_VERIFY_WITH_TIMEOUT(h->object(qPrintable(dialog))->property("opened").toBool(), kWait);
+        clickSeen(cancel); if (QTest::currentTestFailed()) return;
+        QTRY_VERIFY_WITH_TIMEOUT(!h->object(qPrintable(dialog))->property("visible").toBool(), kWait);
+        QVERIFY(settled.isEmpty() && !isWritten(media.path(0)));
+        gate.release(100);
+        QTRY_VERIFY_WITH_TIMEOUT(!settled.isEmpty(), kWait);           // the flow has heard it before this does
+        QCOMPARE(at->property(qPrintable(plan)).toDouble(), 0.0);
+        QVERIFY(!h->object(qPrintable(dialog))->property("visible").toBool());
+        mark(media.path(0), "rate-4"); if (QTest::currentTestFailed()) return; // and nothing holds the photo
+        QVERIFY(allWritten(media));
+        QCOMPARE(inFile(media.path(0)), 4);
+        QCOMPARE(bin->taken(), QStringList());
+        QVERIFY(QDir(there.path()).isEmpty());
+        QVERIFY(media.untouched());
+    }
+    // The same after the person has agreed: the marks are read once more then, and that waits as well.
+    void cancelAfterAgreeingMovesNothing() {
+        Photos media(3); QVERIFY(openGrid(media, 3));
+        bin->allow(media.dir.path());
+        for (const int i : {1, 2}) mark(media.path(i), "flag-reject");
+        if (QTest::currentTestFailed()) return;
+        QVERIFY(allWritten(media));
+        QVERIFY(choose("rejected"));
+        QTRY_VERIFY_WITH_TIMEOUT(!culling->filling() && showing() == QStringList({"p2", "p3"}), kWait);
+        h->viewer.trigger("delete-rejected");
+        QVERIFY(asks());
+        QCOMPARE(planned(), QStringList({"p2", "p3"}));
+        QSemaphore gate;
+        holdWrites(gate);
+        const auto open = qScopeGuard([&gate] { gate.release(100); journal::detail::setHookForTesting({}); });
+        mark(media.path(1), "label-red"); if (QTest::currentTestFailed()) return; // still a reject
+        QSignalSpy settled(culling, &CullingController::marksSettled);
+        clickSeen("deleteConfirm"); if (QTest::currentTestFailed()) return;
+        QTRY_VERIFY_WITH_TIMEOUT(deletion()->property("confirming").toBool(), kWait);
+        clickSeen("deleteCancel"); if (QTest::currentTestFailed()) return;
+        QTRY_VERIFY_WITH_TIMEOUT(!h->object("deleteConfirmation")->property("visible").toBool(), kWait);
+        QVERIFY(settled.isEmpty());
+        gate.release(100);
+        QTRY_VERIFY_WITH_TIMEOUT(!settled.isEmpty(), kWait);
+        QCOMPARE(deletion()->property("planId").toDouble(), 0.0);
+        QCOMPARE(deletion()->property("phase").toString(), QString());
+        QVERIFY(!h->fileOperations.busy());
+        QCOMPARE(bin->taken(), QStringList());
         QVERIFY(allWritten(media)); QVERIFY(media.untouched());
     }
 };

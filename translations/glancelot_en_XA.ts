@@ -454,16 +454,40 @@
         <translation>[Wàîtîñg ûñtîl ýõûr màrks àré sàvéd…]</translation>
     </message>
     <message>
-        <source>Rejected photos that have stars are included</source>
-        <translation>[Réjéçtéd phõtõs thàt hàvé stàrs àré îñçlûdéd]</translation>
-    </message>
-    <message>
         <source>Include 1 rejected photo that has stars</source>
         <translation>[Îñçlûdé 1 réjéçtéd phõtõ thàt hàs stàrs]</translation>
     </message>
     <message>
         <source>Include %1 rejected photos that have stars</source>
         <translation>[Îñçlûdé %1 réjéçtéd phõtõs thàt hàvé stàrs]</translation>
+    </message>
+    <message>
+        <source>1 photo stays, because Glancelot can&apos;t read whether it has stars.</source>
+        <translation>[1 phõtõ stàýs, béçàûsé Glàñçélõt çàñ&apos;t réàd whéthér ît hàs stàrs.]</translation>
+    </message>
+    <message>
+        <source>%1 photos stay, because Glancelot can&apos;t read whether they have stars.</source>
+        <translation>[%1 phõtõs stàý, béçàûsé Glàñçélõt çàñ&apos;t réàd whéthér théý hàvé stàrs.]</translation>
+    </message>
+    <message>
+        <source>For 1 photo, Glancelot doesn&apos;t know about stars given in the camera.</source>
+        <translation>[Fõr 1 phõtõ, Glàñçélõt dõésñ&apos;t kñõw àbõût stàrs gîvéñ îñ thé çàmérà.]</translation>
+    </message>
+    <message>
+        <source>For %1 photos, Glancelot doesn&apos;t know about stars given in the camera.</source>
+        <translation>[Fõr %1 phõtõs, Glàñçélõt dõésñ&apos;t kñõw àbõût stàrs gîvéñ îñ thé çàmérà.]</translation>
+    </message>
+    <message>
+        <source>Rejected photos that have or may have stars are included</source>
+        <translation>[Réjéçtéd phõtõs thàt hàvé õr màý hàvé stàrs àré îñçlûdéd]</translation>
+    </message>
+    <message>
+        <source>Include 1 rejected photo that may have stars</source>
+        <translation>[Îñçlûdé 1 réjéçtéd phõtõ thàt màý hàvé stàrs]</translation>
+    </message>
+    <message>
+        <source>Include %1 rejected photos that have or may have stars</source>
+        <translation>[Îñçlûdé %1 réjéçtéd phõtõs thàt hàvé õr màý hàvé stàrs]</translation>
     </message>
 </context>
 <context>

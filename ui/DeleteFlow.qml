@@ -45,9 +45,18 @@ Item {
         const some = (n, one, many) => n === 0 || n === undefined ? [] : [n === 1 ? one : many.arg(Number(n).toLocaleString(Qt.locale(), "f", 0))]
         return some((leftOut.conflicting || 0) + (leftOut.unread || 0) + unclear, qsTr("1 photo stays, because its marks can't be read or contradict each other."),
                     qsTr("%1 photos stay, because their marks can't be read or contradict each other."))
+            .concat(some(leftOut.starsUnread, qsTr("1 photo stays, because Glancelot can't read whether it has stars."), qsTr("%1 photos stay, because Glancelot can't read whether they have stars.")))
             .concat(some(halves, qsTr("1 photo stays, because the other file of its pair doesn't match the filter."), qsTr("%1 photos stay, because the other files of their pairs don't match the filter.")))
             .concat(some(leftOut.others, qsTr("1 photo stays, because it doesn't match the filter any more."), qsTr("%1 photos stay, because they don't match the filter any more.")))
             .join(" ")
+    }
+    // And of those that go: photos of a format in which Glancelot doesn't look for the stars given in the camera.
+    readonly property string notSearchedText: {
+        const names = {}
+        for (const path of leftOut.notSearched || []) names[path] = true
+        const n = plannedPaths.filter(path => names[path]).length
+        return n === 0 ? "" : n === 1 ? qsTr("For 1 photo, Glancelot doesn't know about stars given in the camera.")
+            : qsTr("For %1 photos, Glancelot doesn't know about stars given in the camera.").arg(n.toLocaleString(Qt.locale(), "f", 0))
     }
     property int done: 0
     property int total: 0
@@ -435,7 +444,7 @@ Item {
         id: confirmDialog
         objectName: "deleteConfirmation"
         title: flow.title
-        message: flow.phase !== "confirm" ? "" : [flow.changedText].concat(flow.targets.length > 0 ? [deleteUnrecorded.said, flow.scopeText(flow.summary) + ".", flow.leftOutText, deleteNote.text] : [flow.leftOutText]).filter(text => text.length > 0).join(" ")
+        message: flow.phase !== "confirm" ? "" : [flow.changedText].concat(flow.targets.length > 0 ? [deleteUnrecorded.said, flow.scopeText(flow.summary) + ".", flow.notSearchedText, flow.leftOutText, deleteNote.text] : [flow.leftOutText]).filter(text => text.length > 0).join(" ")
         initialFocus: secondary
         closePolicy: flow.phase === "executing" ? Popup.NoAutoClose : Popup.CloseOnEscape
         closable: flow.phase !== "executing" // a running batch is stopped with Stop, never dismissed
@@ -537,15 +546,18 @@ Item {
                 Caption { objectName: "deleteMarksChanged"; visible: text.length > 0; text: flow.changedText; color: Theme.text }
                 UiSwitch {
                     objectName: "deleteWithStars"
-                    readonly property int photos: flow.leftOut.stars || 0
+                    readonly property int unread: flow.leftOut.starsUnread || 0
+                    readonly property int photos: (flow.leftOut.stars || 0) + unread
                     visible: photos > 0 || flow.withStars
                     checked: flow.withStars
                     enabled: !flow.replanning
-                    text: flow.withStars ? qsTr("Rejected photos that have stars are included")
+                    text: flow.withStars ? qsTr("Rejected photos that have or may have stars are included")
+                        : unread > 0 ? (photos === 1 ? qsTr("Include 1 rejected photo that may have stars") : qsTr("Include %1 rejected photos that have or may have stars").arg(photos.toLocaleString(Qt.locale(), "f", 0)))
                         : photos === 1 ? qsTr("Include 1 rejected photo that has stars") : qsTr("Include %1 rejected photos that have stars").arg(photos.toLocaleString(Qt.locale(), "f", 0))
                     onToggled: { flow.setWithStars(checked); checked = Qt.binding(() => flow.withStars) }
                     Layout.fillWidth: true
                 }
+                Caption { objectName: "deleteNotSearched"; visible: text.length > 0; text: flow.notSearchedText; color: Theme.text }
                 Caption { objectName: "deleteLeftOut"; visible: text.length > 0; text: flow.leftOutText }
             }
             AssetCompanions {

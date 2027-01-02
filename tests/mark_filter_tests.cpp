@@ -307,6 +307,7 @@ private slots:
         const QString both = rig.photo("both.jpg"); rig.sidecar("both.jpg.xmp", sample("darktable-list")); rig.sidecar("both.xmp", sample("lightroom-attributes"));
         const QString cutShort = rig.photo("cut-short.jpg"); rig.sidecar("cut-short.xmp", {});
         rig.start();
+        rig.culling->installOverlay();                                 // as in the app: then a sidecar's rejection hides the stars inside
         rig.open(plain);
         QCOMPARE(rig.culling->mark("rate-4", {starred}), 1);
         QCOMPARE(rig.culling->mark("flag-reject", {starred}), 1);      // its stars are hidden now, not gone
@@ -326,6 +327,51 @@ private slots:
         QCOMPARE(now["others"].toInt(), 1);
         rig.culling->mark("toggle-tag", {both});
         QCOMPARE(rig.settled({plain, both}, "tagged", true)["paths"].toStringList(), QStringList(both));
+    }
+    // Stars that can't be read, a format in which nobody looks for them, and a photo in which nothing points to any.
+    void whatNobodyKnowsAboutStars_data() {
+        QTest::addColumn<QString>("suffix"); QTest::addColumn<QByteArray>("bytes"); QTest::addColumn<int>("stars");
+        const auto row = [](const char* name, const char* suffix, const QByteArray& bytes, OwnStars stars) { QTest::newRow(name) << QString(suffix) << bytes << int(stars); };
+        const QByteArray large(50 * 1024, 'x'), profile = segment(0xE2, large);
+        row("no such rating", "jpg", photoBytes(99), OwnStars::Unreadable);
+        row("another form", "jpg", jpeg(QSize(9, 9), xmpSegment("<x xap:Rating=\"5\"/>")), OwnStars::Unreadable);
+        row("metadata past the read limit", "jpg", jpeg(QSize(9, 9), profile + profile), OwnStars::Unreadable);
+        row("damaged", "jpg", QByteArray("\xFF\xD8\xFF\xD9", 4), OwnStars::Unreadable);
+        row("CR3", "cr3", QByteArray("\0\0\0\x18" "ftypcrx \0\0\0\1crx isom", 24), OwnStars::NotSearched);
+        row("RAF", "raf", QByteArray("FUJIFILMCCD-RAW 0201").leftJustified(92, '\0'), OwnStars::NotSearched);
+        row("ORF", "orf", QByteArray("IIRO\x08").leftJustified(14, '\0'), OwnStars::NotSearched);
+        row("RW2", "rw2", QByteArray("IIU\0\x08", 5).leftJustified(14, '\0'), OwnStars::NotSearched);
+        const auto chunk = [](const QByteArray& type, const QByteArray& data) { Writer w{false, {}}; w.number(quint32(data.size()), 4); return w.out + type + data + QByteArray(4, '\0'); };
+        row("a large PNG", "png", QByteArray("\x89PNG\r\n\x1A\n", 8) + chunk("IHDR", QByteArray("\0\0\0\x09\0\0\0\x09\x08\2\0\0\0", 13)) + chunk("IDAT", large + large) + chunk("IEND", {}), OwnStars::None);
+    }
+    void whatNobodyKnowsAboutStars() {
+        QFETCH(QString, suffix); QFETCH(QByteArray, bytes); QFETCH(int, stars);
+        const bool unreadable = stars == int(OwnStars::Unreadable);
+        Rig rig;
+        const QString plain = rig.photo("plain." + suffix, bytes), rejected = rig.photo("rejected." + suffix, bytes);
+        rig.sidecar("rejected.xmp", sample("darktable-list"));
+        rig.start();
+        rig.culling->installOverlay();
+        rig.open(plain);
+        QVariantMap now = rig.settled({rejected}, "rejected", false);
+        QCOMPARE(now["paths"].toStringList(), unreadable ? QStringList() : QStringList(rejected));
+        QCOMPARE(now["starsUnread"].toInt(), unreadable ? 1 : 0);
+        QCOMPARE(now["stars"].toInt(), 0);
+        QCOMPARE(now["notSearched"].toStringList(), stars == int(OwnStars::NotSearched) ? QStringList(rejected) : QStringList());
+        now = rig.settled({rejected}, "rejected", true);
+        QCOMPARE(now["paths"].toStringList(), QStringList(rejected));
+        QCOMPARE(now["starsUnread"].toInt(), 0);
+        rig.culling->setFilter("unmarked");
+        QVERIFY(rig.filled());
+        QCOMPARE(rig.shows().contains("plain"), !unreadable);
+        QCOMPARE(rig.culling->unclear(), unreadable ? 1 : 0);
+        rig.culling->setFilter("stars-1");
+        QVERIFY(rig.filled());
+        QCOMPARE(rig.shows(), QStringList());
+        QCOMPARE(rig.culling->unclear(), unreadable ? 1 : 0);
+        rig.culling->setFilter("rejected");
+        QVERIFY(rig.filled());
+        QCOMPARE(rig.shows(), QStringList("rejected"));
     }
     // A command for a photo, or for the folder around it, goes on when the sidecar is there. Others don't wait.
     void aFileCommandWaitsForTheMark() {

@@ -87,8 +87,8 @@ public:
     // For whoever is about to move, rename, copy or delete these files, which may be folders. Marks that still have to be written go first,
     // so that a plan sees every sidecar. With a filter, what these photos have is then read from the files again, and only those that match
     // now are left. 0: there is nothing to wait for and nothing to read, so go on. Else marksSettled() brings the answer, with that number.
-    // Rejected photos that have stars too, or that can't be opened to look, are left out unless `withStars`. A rating inside that the
-    // details reader doesn't find, because it is of an unusual form or behind the part that is read, counts as none, as on the tile.
+    // Rejected photos that have stars too, or whose stars can't be read (OwnStars::Unreadable), are left out unless `withStars`. Those of a
+    // format in which nobody looks for stars are taken, and the answer names them in `notSearched`.
     Q_INVOKABLE int settle(const QStringList& paths, const QString& filter, bool withStars);
     // While these files are being moved, renamed or deleted, they take no mark: it would end up beside a photo that isn't there any more.
     // Each owner has one list, and an empty one ends it.

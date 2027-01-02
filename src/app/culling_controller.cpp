@@ -230,7 +230,7 @@ struct Folder {
     std::shared_ptr<const Listing> listing;
     std::vector<char> insideDone;       // also set where the sidecar decides
 };
-struct InsideRow { QString key; std::optional<std::int8_t> rating; bool read{true}; }; // `read`: the file could be
+struct InsideRow { QString key; std::optional<std::int8_t> rating; OwnStars own{OwnStars::Unreadable}; }; // `own`: whatever a sidecar says
 
 // The next rows that aren't done, from where the user is and around.
 std::vector<int> takeRows(Folder& folder, std::vector<char>& done, int most, int& at) {
@@ -245,7 +245,7 @@ std::vector<int> takeRows(Folder& folder, std::vector<char>& done, int most, int
     }
     return rows;
 }
-// The ratings inside these photos, for those that have one. A photo that can't be read has none.
+// The ratings inside these photos, for those that have one.
 std::vector<InsideRow> readInside(const std::vector<std::pair<QString, QString>>& photos, MetaPass pass, std::stop_token stop) {
     std::vector<InsideRow> found;
     std::vector<MetaFile> files;
@@ -254,13 +254,13 @@ std::vector<InsideRow> readInside(const std::vector<std::pair<QString, QString>>
         const fs::directory_entry entry(detail::systemPath(assets::detail::nativePath(path)), error);
         const auto size = error ? std::uintmax_t(0) : entry.file_size(error);
         const auto modified = error ? fs::file_time_type() : entry.last_write_time(error);
-        if (error) found.push_back({key, std::nullopt, false});
+        if (error) found.push_back({key, std::nullopt});
         else files.push_back({path, key, size, std::int64_t(modified.time_since_epoch().count())});
     }
     loadMetaKeys(files, pass, stop, [](const QString&) {});
     for (const MetaFile& file : files) {
         const auto keys = knownMetaKeys(file.key, file.size, file.modified);
-        found.push_back({file.key, keys ? keys->rating : std::nullopt, keys && keys->state != MetaState::Failed});
+        found.push_back({file.key, keys ? keys->rating : std::nullopt, keys ? keys->ownStars : OwnStars::Unreadable});
     }
     return found;
 }
@@ -275,7 +275,7 @@ struct CullingController::Private {
         bool looked{}, asked{};         // the sidecars have been read, or are being read for this photo alone
         bool unreadable{};              // C2B: the last time, one of them couldn't be read, so what stands here may not be all
         bool insideKnown{};
-        bool insideSeen{}, insideFailed{}; // C2B: it was known once, and a refresh changes nothing about that; and the file couldn't be read
+        bool insideSeen{}, insideFailed{}; // C2B: it was known once, and a refresh changes nothing about that; and what is there can't be read
         std::optional<std::int8_t> inside{};
         bool filesKnown{};              // what its sidecars are:
         bool own{}, shared{};           // IMG.CR2.xmp, and IMG.xmp
@@ -659,7 +659,7 @@ struct CullingController::Private {
             const auto photo = photos.find(row.key);
             if (photo == photos.end()) continue;
             photo->insideKnown = photo->insideSeen = true;
-            photo->insideFailed = !row.read;
+            photo->insideFailed = row.own == OwnStars::Unreadable;
             const bool decided = photo->hasStars || (photo->hasFlag && photo->marks.flag == xmp::Flag::Reject);
             photo->inside = decided ? std::nullopt : row.rating;
             recount(row.key, *photo);
@@ -1215,8 +1215,8 @@ struct CullingController::Private {
         if (!waitingAmong(one.files).isEmpty()) { at->second.looking = false; return goOnSettling(id); }
         QHash<QString, const sidecar::PhotoMarks*> said;
         for (const auto& photo : marks) if (photo.known) said.insert(keyFor(photo.photo), &photo);
-        QStringList left;
-        int stars = 0, conflicting = 0, unread = 0, others = 0;
+        QStringList left, notSearched;
+        int stars = 0, starsUnread = 0, conflicting = 0, unread = 0, others = 0;
         for (const QString& path : one.paths) {
             const QString key = keyFor(path);
             if (one.filter == QLatin1String("tagged")) { if (tags.contains(key)) left << path; else ++others; continue; }
@@ -1229,17 +1229,22 @@ struct CullingController::Private {
             photo.hasStars = now->hasStars; photo.hasFlag = now->hasFlag; photo.hasLabel = now->hasLabel;
             photo.starsInDoubt = now->starsInDoubt; photo.flagInDoubt = now->flagInDoubt; photo.labelInDoubt = now->labelInDoubt;
             photo.looked = photo.insideKnown = photo.insideSeen = true;
-            photo.insideFailed = !in->read;
+            photo.insideFailed = in->own == OwnStars::Unreadable;
             if (!photo.hasStars && photo.marks.flag != xmp::Flag::Reject) photo.inside = in->rating;
             const bool rejects = one.filter == QLatin1String("rejected");
             const Verdict verdict = verdictOf(one.filter, key, photo);
             if (verdict == Verdict::No) ++others;
             else if (photo.starsInDoubt || photo.flagInDoubt || (rejects && photo.labelInDoubt)) ++conflicting;
             else if (verdict != Verdict::Yes) ++unread;
-            else if (rejects && !one.withStars && (photo.marks.stars > 0 || photo.marks.starsBeforeReject > 0 || in->rating.value_or(0) > 0 || !in->read)) ++stars;
-            else left << path;
+            else if (const bool inSidecar = photo.marks.stars > 0 || photo.marks.starsBeforeReject > 0; rejects && !one.withStars && (inSidecar || in->own == OwnStars::Some)) ++stars;
+            else if (rejects && !one.withStars && in->own == OwnStars::Unreadable) ++starsUnread;
+            else {
+                left << path;
+                if (rejects && !inSidecar && in->own == OwnStars::NotSearched) notSearched << path;
+            }
         }
-        settled(id, {{QStringLiteral("paths"), left}, {QStringLiteral("stars"), stars}, {QStringLiteral("conflicting"), conflicting},
+        settled(id, {{QStringLiteral("paths"), left}, {QStringLiteral("stars"), stars}, {QStringLiteral("starsUnread"), starsUnread},
+                     {QStringLiteral("notSearched"), notSearched}, {QStringLiteral("conflicting"), conflicting},
                      {QStringLiteral("unread"), unread}, {QStringLiteral("others"), others}});
     }
 
@@ -1258,7 +1263,7 @@ struct CullingController::Private {
         const xmp::Marks marks = effective(photo);
         const bool flagDoubt = photo.flagInDoubt && !(edit && edit->flag), starsDoubt = photo.starsInDoubt && !(edit && edit->stars);
         // Where neither a sidecar nor a key has a say, it is the rating inside the photo that counts. A format that Glancelot doesn't search
-        // for one has none, as everywhere else.
+        // for one has none, as everywhere else. One that is there and can't be read is unclear.
         const bool inside = !photo.hasStars && marks.flag != xmp::Flag::Reject && !(edit && edit->stars);
         const Verdict none = !inside ? Verdict::No : !photo.insideSeen && !insideDone ? Verdict::Open : photo.insideFailed ? Verdict::Unclear : Verdict::No;
         if (wanted == QLatin1String("picked")) return marks.flag == xmp::Flag::Pick ? Verdict::Yes : flagDoubt ? Verdict::Unclear : Verdict::No;

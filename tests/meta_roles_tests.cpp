@@ -215,7 +215,11 @@ private slots:
     // Whether "no rating" means that there is none. Whoever writes a rating beside the photo relies on it.
     void whetherTheRatingIsKnown_data() {
         QTest::addColumn<QByteArray>("bytes"); QTest::addColumn<bool>("known"); QTest::addColumn<int>("rating"); // -100: none
-        const auto row = [](const char* name, const QByteArray& bytes, bool known, int rating = -100) { QTest::newRow(name) << bytes << known << rating; };
+        QTest::addColumn<int>("stars");         // OwnStars: what the file says about them, C2B
+        const auto row = [](const char* name, const QByteArray& bytes, bool known, int rating = -100, std::optional<OwnStars> stars = {}) {
+            QTest::newRow(name) << bytes << known << rating << int(stars.value_or(rating > 0 ? OwnStars::Some : OwnStars::None));
+        };
+        constexpr auto unreadable = OwnStars::Unreadable, notSearched = OwnStars::NotSearched;
         const QSize size(400, 300);
         Exif rated, odd, dated;
         rated.rating = 3; odd.rating = 99; dated.date = "2026:03:01 10:00:00";
@@ -236,36 +240,56 @@ private slots:
         row("WebP, none", webp(part("VP8L", "12345")), true);
         row("WebP, XMP behind the pixels", webp(part("VP8L", "12345") + part("XMP ", five)), true, 5);
 
-        row("CR3", QByteArray("\0\0\0\x18" "ftypcrx \0\0\0\1crx isom", 24) + five, false);
-        row("RAF", "FUJIFILMCCD-RAW " + five, false);
-        row("ORF", QByteArray("IIRO\x08\0\0\0", 8) + five, false);
+        row("CR3, a damaged one", QByteArray("\0\0\0\x18" "ftypcrx \0\0\0\1crx isom", 24) + five, false, -100, unreadable);
+        row("RAF, a damaged one", "FUJIFILMCCD-RAW " + five, false, -100, unreadable);
+        row("ORF, a damaged one", QByteArray("IIRO\x08\0\0\0", 8) + five, false, -100, unreadable);
         row("GIF", QByteArray("GIF89a\x90\1\x2C\1\0\0\0", 13) + five, false);
-        row("no picture", "hello, world", false);
+        row("no picture", "hello, world", false, -100, notSearched);
         row("JPEG, XMP behind the limit", jpeg(size, exifSegment(rated) + filler + filler + xmpSegment(five)), false, 3);
-        row("JPEG, the frame past the limit", jpeg(size, filler + filler), false);
-        row("JPEG, a long XMP packet in two parts", jpeg(size, xmpSegment("<x/>") + segment(0xE1, QByteArray("http://ns.adobe.com/xmp/extension/\0", 35) + five)), false);
-        row("JPEG, another prefix", jpeg(size, xmpSegment("<x xap:Rating=\"5\"/>")), false);
-        row("JPEG, no whole number", jpeg(size, xmpSegment("<x xmp:Rating=\"3.5\"/>")), false);
+        row("JPEG, the frame past the limit", jpeg(size, filler + filler), false, -100, unreadable);
+        row("JPEG, a long XMP packet in two parts", jpeg(size, xmpSegment("<x/>") + segment(0xE1, QByteArray("http://ns.adobe.com/xmp/extension/\0", 35) + five)), false, -100, unreadable);
+        row("JPEG, another prefix", jpeg(size, xmpSegment("<x xap:Rating=\"5\"/>")), false, -100, unreadable);
+        row("JPEG, no whole number", jpeg(size, xmpSegment("<x xmp:Rating=\"3.5\"/>")), false, -100, unreadable);
         QByteArray wide;
         for (const char c : five) wide += QByteArray(1, c) + '\0';
-        row("TIFF, XMP as UTF-16", directory({{0x0100, 400}, {0x02BC, 0}}, five).replace(five, wide.left(five.size())), false);
-        row("JPEG, EXIF 99", jpeg(size, exifSegment(odd)), false);
-        row("JPEG, a damaged one", QByteArray("\xFF\xD8\xFF\xD9", 4), false);
-        row("TIFF, only a percentage", directory({{0x0100, 400}, {0x4749, 80}}, {}), false);
-        row("TIFF, its directory behind the limit", QByteArray("II*\0\x70\x11\1\0", 8).leftJustified(80000, '\0'), false); // at 70000
+        row("TIFF, XMP as UTF-16", directory({{0x0100, 400}, {0x02BC, 0}}, five).replace(five, wide.left(five.size())), false, -100, unreadable);
+        row("JPEG, EXIF 99", jpeg(size, exifSegment(odd)), false, -100, unreadable);
+        row("JPEG, a damaged one", QByteArray("\xFF\xD8\xFF\xD9", 4), false, -100, unreadable);
+        row("TIFF, only a percentage", directory({{0x0100, 400}, {0x4749, 80}}, {}), false, -100, unreadable);
+        row("TIFF, its directory behind the limit", QByteArray("II*\0\x70\x11\1\0", 8).leftJustified(80000, '\0'), false, -100, unreadable); // at 70000
         row("PNG, XMP past the limit", png(chunk("IDAT", QByteArray(70 * 1024, 'x')) + chunk("iTXt", text(five))), false);
-        row("PNG, compressed XMP", png(chunk("iTXt", QByteArray("XML:com.adobe.xmp\0\1\0\0\0", 22) + "zzz")), false);
-        row("PNG, as ImageMagick's text", png(chunk("zTXt", QByteArray("Raw profile type xmp\0\0", 22) + "zzz")), false);
+        row("PNG, compressed XMP", png(chunk("iTXt", QByteArray("XML:com.adobe.xmp\0\1\0\0\0", 22) + "zzz")), false, -100, unreadable);
+        row("PNG, as ImageMagick's text", png(chunk("zTXt", QByteArray("Raw profile type xmp\0\0", 22) + "zzz")), false, -100, unreadable);
         row("WebP, XMP past the limit", webp(part("VP8L", QByteArray(70 * 1024, 'x')) + part("XMP ", five)), false);
+
+        // C2B: whether it has stars that can't be read, or nobody looked, or nothing points to any.
+        const auto header = [&](const char* start, int length) { return QByteArray(start).leftJustified(length, '\0') + five; };
+        row("CR3", QByteArray("\0\0\0\x18" "ftypcrx \0\0\0\1crx isom\0\0\0\x1B" "free", 32) + five, false, -100, notSearched);
+        row("RAF", header("FUJIFILMCCD-RAW 0201", 92), false, -100, notSearched);
+        row("ORF", header("IIRO\x08", 14), false, -100, notSearched);
+        row("RW2", header("IIU", 4).first(4) + header("\x08", 10), false, -100, notSearched);
+        Exif none, rejected;
+        none.rating = 0; rejected.rating = -1;
+        row("JPEG, EXIF 0", jpeg(size, exifSegment(none)), true, 0);
+        row("JPEG, EXIF 0 and an XMP rating that is no whole number", jpeg(size, exifSegment(none) + xmpSegment("<x xmp:Rating=\"3.5\"/>")), false, 0, unreadable);
+        row("JPEG, a rejection", jpeg(size, exifSegment(rejected)), true, -1);
+        const QByteArray wideProfile(70 * 1024, 'x');
+        row("PNG, the pixels past the limit", png(chunk("iCCP", wideProfile) + chunk("IDAT", "x")), false, -100, unreadable);
+        row("PNG, a text across the limit", png(chunk("IDAT", "x") + chunk("iTXt", text(wideProfile + five))), false, -100, unreadable);
+        const auto announces = [&](char what) { return part("VP8X", QByteArray(1, what) + QByteArray("\0\0\0\x8F\1\0\x2B\1\0", 9)) + part("VP8L", wideProfile); };
+        row("WebP, its XMP announced and past the limit", webp(announces(4) + part("XMP ", five)), false, -100, unreadable);
+        row("WebP, its EXIF announced and past the limit", webp(announces(8) + part("EXIF", tiffBlock(rated))), false, -100, unreadable);
+        row("WebP, nothing announced", webp(announces(16)), false);
     }
     void whetherTheRatingIsKnown() {
-        QFETCH(QByteArray, bytes); QFETCH(bool, known); QFETCH(int, rating);
+        QFETCH(QByteArray, bytes); QFETCH(bool, known); QFETCH(int, rating); QFETCH(int, stars);
         QTemporaryDir dir;
         const QString path = dir.filePath("photo.jpg");
         QVERIFY(writeFile(path, bytes));
         const auto keys = readMetaKeys(path, {});
         QCOMPARE(keys.ratingKnown, known);
         QCOMPARE(int(keys.rating.value_or(-100)), rating);
+        QCOMPARE(int(keys.ownStars), stars);
     }
     void everyCutOfAHeaderIsSafe() {
         Exif exif; exif.date = "2026:03:01 10:00:00"; exif.offset = "+01:00"; exif.subsecond = "123"; exif.rating = 3; exif.orientation = 6;
@@ -291,7 +315,7 @@ private slots:
         }
         gate.onRead({});
     }
-    void aMissingFileFails() { const auto keys = readMetaKeys("/no/such/photo.jpg", {}); QCOMPARE(int(keys.state), int(MetaState::Failed)); QVERIFY(!keys.ratingKnown); }
+    void aMissingFileFails() { const auto keys = readMetaKeys("/no/such/photo.jpg", {}); QCOMPARE(int(keys.state), int(MetaState::Failed)); QVERIFY(!keys.ratingKnown); QCOMPARE(int(keys.ownStars), int(OwnStars::Unreadable)); }
 
     // ---- The cache
     void theCacheIsBoundedAndKnowsItsRevision() {
