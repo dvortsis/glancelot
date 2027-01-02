@@ -3,19 +3,32 @@
 | | |
 | --- | --- |
 | Branch | `claude/f3-gps-handoff`, PR 24, base `lead/integrate-27` |
-| Exact base | `5952c9a4`, merged in `eb07af97` (first `545f5959` in `d7f77792`). Nothing was rebased |
-| To see only this part | `git diff 5952c9a4 HEAD` |
+| Exact base | `5d9762aa`, merged in `2d57ec5c`. Nothing was rebased |
+| To see only this part | `git diff 5d9762aa HEAD`. What changed after the review of `0add5973`: `git show 60932f9c` |
 | Requirement | F072, META-03 |
-| State | Written anew on today's code. Not compiled and not run yet: the runs are queued, see "Tests" |
+| State | The findings of `docs/verification/F3-REVIEW.md` (`claude/review-f3`) are worked in. Not compiled and not run yet: the runs are queued, see "Tests" |
 
 ## What a person notices
 
 - The information panel shows the position, and below it two buttons: "Show on map" and "Copy coordinates". In a narrow panel or with large text they stand below each other, and a long text takes a second line.
+- Where the overview doesn't fit, as with large text in a small window, it scrolls as a whole, and a bar beside it says that there is more. With the Tab key each button comes into sight. The list of tags keeps a few lines there; before, it had no room at all.
 - "Show on map" opens OpenStreetMap in the default browser. Before the first time a question names the website, the photo and the coordinates. Cancel has the focus, opens nothing and isn't remembered. After "Open in browser" the app doesn't ask again.
 - "Copy coordinates" copies degrees such as `48.858370, 2.294481`, with a point in every language. Nothing leaves the computer.
 - Both are commands without a key: "Show location on map" and "Copy location coordinates". The menu of the photo has the first one when the photo has a position.
 - When it doesn't work, the command list says why: no location, an incomplete one, 0, 0, still being read, or not read (such as a photo that is only online, which isn't downloaded for this).
 - Settings > Viewing has "Ask before a map opens". "Reset viewing" turns the question on again.
+
+## After the review
+
+| Point | What was done |
+| --- | --- |
+| B1 | `ui/MetadataHud.qml`: everything below "Overview" and "All details" is in one `Flickable`. Its content is as high as the panel where it fits, so nothing changes there. Otherwise it scrolls with the wheel, by touch, with its own keys (one more stop for the Tab key, only then) and to the control that gets the focus |
+| Note 1 | `openAddress()` refuses everything but https with a host, before it asks anybody |
+| Note 2 | `MapLink::reload()`: after a reset or an import, an agreement that still waits for the settings file is dropped. A waiting wish to be asked again isn't |
+| Note 3 | The same place doesn't open again within the system's double-click time. Another photo does |
+| Note 4 | Two more fault runs, and `aResetTakesNearestAway` first checks that the key is in the file |
+| Note 5 | U+2066 and U+2069 around the coordinates in the question, the notice and the tip. Not in the clipboard |
+| Note 6 | `MetadataModel::copyGps()` is gone, with its two lines in the tests |
 
 ## How it works
 
@@ -40,6 +53,7 @@ Gone: the address template of one's own with its checks and its settings page, `
 | `ui/CompareFlow.qml`, `ui/MetadataHud.qml`, `ui/SettingsDialog.qml` | The list of commands in a comparison, the buttons, the switch |
 | `translations/glancelot_en_XA.ts` | The new texts, by hand with `pseudolocalize.py`'s function; the old ones are out |
 | `docs/SUPPORTED-CAPABILITIES.md` | One line |
+| `include/glancelot/metadata_model.hpp`, `src/app/metadata_model.cpp`, `tests/metadata_tests.cpp`, `tests/metadata_inspector_tests.cpp` | `copyGps()` is removed, as the lead's list of fixes allows. A shared header |
 
 ## Decisions taken
 
@@ -49,45 +63,55 @@ Gone: the address template of one's own with its checks and its settings page, `
 - 0, 0 counts as no position, because cameras write it when they don't know. The panel says so instead of showing the buttons.
 - The panel goes on showing degrees, minutes and seconds. The tip of "Copy coordinates" shows what is copied.
 - `MapLink` is a QML singleton like `AboutLinks`. Programs without it, such as most test programs, have no map and no switch.
+- The whole overview scrolls, not only its card: below the two view buttons about 140 px are left in the smallest window, and the lines, filters and search field under the card need more than that. Alternative: only the card, which would have had no height left.
+- A control that gets the focus by a click isn't scrolled: it would move away under the pointer before the release.
+- While the next photo is read, the page is short and goes back to its beginning. Each photo starts with its camera and exposure.
+- The blocks inside the `Flickable` keep their indentation, as in the top bar in `ui/Main.qml`, so that the change stays small and PR 193 still merges.
 - If the browser doesn't open, the answer is kept all the same, and the notice points to the coordinates.
 
-UI skills read: application-interface-design, layout-spacing, component-geometry.
+UI skills read: application-interface-design, responsive-layout, layout-spacing, component-geometry.
 
 ## Tests
 
 `tests/map_link_ui_tests.cpp` (CTest `map_link_ui`), one window for all tests, a fake opener instead of a browser. `persisted_format` has the new key.
 
-Queued on the Linux machine, results not known here: a normal run with everything that compiles a changed file, and a run with faults. All tests of the normal run must be green. Read the logs before the review counts.
+Queued on the Linux machine, results not known here: a normal run with everything that compiles a changed file, three runs with faults, and one that makes pictures. All tests of the normal run must be green. Read the logs before the review counts.
 
-The fault run takes the parts back in one patch. These must be red:
+These must be red:
 
-| Test | What was taken back |
-| --- | --- |
-| `aPosition`, the rows with coordinates and the two "zero" rows | The point in every language, 0, 0 |
-| `nothingOpensBeforeTheAnswer` | The answer counts only when it is given |
-| `theAnswerIsAboutThePhotoThatWasAsked` | The question closes with the photo |
-| `aBrowserThatDoesNotOpen`, `anotherWindowChangesTheAnswer`, `theAnswerStaysOnThisComputer` | The warning, the new look at the settings, the key that isn't exported |
-| `copyingSendsNothing` | The point in German |
-| `withoutAPositionItSaysWhy`, `whileTheDetailsAreRead`, `aPhotoWhoseDetailsAreNotRead` | The reasons, and the comparison of the paths |
-| `theMenuHasItForAPhotoWithAPosition`, `inTheGridNoPhotoIsMeant` | The row, the scope |
-| `thePanel`, `thePanelsOwnWindowInAComparison` | The focus goes back to the button, the name in the question |
-| `nothingIsCutOff`, at least the rows with 200 percent at 560x400 | The second line of the texts |
-| `theSwitch` | The reset, and the switch that goes back when it can't be saved |
-| `persisted_format`: `everySettingIsInTheFile`, `thePreferencesAreRead` | The key in the file |
-| `compare_panes_ui`: `everyCommandHasItsPlace` | The list in `CompareFlow.qml` |
-| `translation_coverage_ui` | One translation |
+| Run | Test | What was taken back |
+| --- | --- | --- |
+| `faults` | `aPosition`, the rows with coordinates and the two "zero" rows | The point in every language, 0, 0 |
+| | `nothingOpensBeforeTheAnswer` | The answer counts only when it is given |
+| | `theAnswerIsAboutThePhotoThatWasAsked` | The question closes with the photo |
+| | `aBrowserThatDoesNotOpen`, `anotherWindowChangesTheAnswer`, `theAnswerStaysOnThisComputer` | The warning, the new look at the settings, the key that isn't exported |
+| | `copyingSendsNothing` | The point in German |
+| | `withoutAPositionItSaysWhy`, `whileTheDetailsAreRead`, `aPhotoWhoseDetailsAreNotRead` | The reasons in `ui/Main.qml` |
+| | `theMenuHasItForAPhotoWithAPosition`, `inTheGridNoPhotoIsMeant` | The row, the scope |
+| | `thePanel`, `thePanelsOwnWindowInAComparison` | The focus goes back to the button, the name in the question |
+| | `nothingIsCutOff`, the five rows with 200 percent | The second line of the texts |
+| | `theSwitch` | The reset |
+| | `persisted_format`: `everySettingIsInTheFile`, `thePreferencesAreRead`, `aResetTakesNearestAway` | The key in the file |
+| | `compare_panes_ui`: `everyCommandHasItsPlace` | The list in `CompareFlow.qml` |
+| | `translation_coverage_ui` | One translation |
+| `faults2` | `nothingIsCutOff`, the four rows with 200 percent at 560x400 and 540x360; `theKeysScrollTheOverview` | The panel as it was at `dc618a1b` (B1). The other rows are green |
+| | `whileTheDetailsAreRead`, `aPhotoWhoseDetailsAreNotRead` | Only the two checks in `problem` of `ui/MapFlow.qml` |
+| | `theSwitch`, at its last line | The switch that goes back when it can't be saved |
+| | `theOpenerTakesOnlyHttps`, `aResetEndsTheAgreementThatWaits`, `aDoubleClickOpensOneTab`, `theTwoNumbersKeepTheirOrder` | Notes 1, 2, 3 and 5 |
+| `faults3` | `persisted_format`: `aResetTakesNearestAway`; `theSwitch`, at the reset | Only the two resets, with the key still in the file |
 
 Failure cases covered: a browser that doesn't open, settings that can't be written, a photo that changes while the question is open, details that are late or missing, damaged or incomplete positions.
 
 ## Unverified
 
 - A real browser, on Windows and on Linux. In the container there may be none; the notice then says so.
-- How the panel and the question look. No picture has been made.
+- How the panel and the question look. The run `shots` makes the pictures that the review asks for; nobody has looked at them yet.
+- The panel's own window at its smallest size (360x280) with 200 percent during a comparison: the line with the photo's name stands above the page and leaves it little room. There is a picture of it.
 - A screen reader.
 
 ## Known conflicts
 
-Other open pull requests touch `translations/glancelot_en_XA.ts`, the include lines of `CMakeLists.txt`, `ui/SettingsDialog.qml` and `ui/Main.qml`. The changes here are separate blocks. A new command in another packet and the last line of `notNow` in `ui/CompareFlow.qml` meet.
+Other open pull requests touch `translations/glancelot_en_XA.ts`, the include lines of `CMakeLists.txt`, `ui/SettingsDialog.qml` and `ui/Main.qml`. The changes here are separate blocks. PR 193 (`claude/text`) changes single lines of `ui/MetadataHud.qml` and `src/app/metadata_model.cpp`, next to this one's. A new command in another packet and the last line of `notNow` in `ui/CompareFlow.qml` meet.
 
 ## Open questions for the lead
 
