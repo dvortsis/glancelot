@@ -9,7 +9,7 @@ namespace { const QString kLongName = QStringLiteral("Holiday in the mountains w
 
 class RestoreUiTests final : public QObject, private CullingWindow {
     Q_OBJECT
-    std::unique_ptr<Photos> here, there;
+    std::unique_ptr<Photos> here, there, unrated; // nobody rates a photo in the last one, so no sidecar is counted there
     QTemporaryDir other; // empty/, broken/bad.png
     QObject* flow{};
     RestoreOffer* offer{};
@@ -58,7 +58,7 @@ class RestoreUiTests final : public QObject, private CullingWindow {
 private slots:
     void initTestCase() {
         openWindow(); if (QTest::currentTestFailed()) return;
-        here = std::make_unique<Photos>(3); there = std::make_unique<Photos>(1);
+        here = std::make_unique<Photos>(3); there = std::make_unique<Photos>(1); unrated = std::make_unique<Photos>(3);
         QVERIFY(other.isValid() && QDir(other.path()).mkdir("empty") && QDir(other.path()).mkdir("broken") && writeAll(other.filePath("broken/bad.png"), "this is no photo"));
         flow = h->object("deleteFlow"); offer = qobject_cast<RestoreOffer*>(h->viewer.workspaceRestore()); QVERIFY(flow && offer);
     }
@@ -186,7 +186,7 @@ private slots:
     }
     void itStaysOffTheHeaderAndTheFilter() {
         QFETCH(QSize, size); QFETCH(qreal, scale); QFETCH(bool, hasToShow);
-        look(size, scale); if (QTest::currentTestFailed()) return;
+        QVERIFY(openPhotos(*unrated)); look(size, scale); if (QTest::currentTestFailed()) return;
         recover({{other.filePath(kLongName), {}}}, 0); QTRY_VERIFY_WITH_TIMEOUT(shown("deleteNotice"), kWait);
         h->viewer.trigger("view-grid"); QTRY_VERIFY_WITH_TIMEOUT(shown("photoGridView") && h->fileGrid.count() == 3 && !h->fileGrid.loading(), kWait);
         h->fileGrid.setFilter("p", false); // every photo has it in its name, so the tiles stay
