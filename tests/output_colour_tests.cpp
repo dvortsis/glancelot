@@ -227,6 +227,7 @@ private slots:
     }
     // One window for all of it: the main canvas, a profile that changes, the reference window, the panes of a comparison and the presentation.
     void everyWindowWithAPhoto() {
+        NEED_A_DESKTOP;
         const MadeUpDisplay first = plainGamma(), second = wide();
         GeneratedDisplays displays("the app's", first.profile());
         QTemporaryDir config; QVERIFY(config.isValid()); qputenv("GLANCELOT_CONFIG_DIR", config.path().toUtf8());

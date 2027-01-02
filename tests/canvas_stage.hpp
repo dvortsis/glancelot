@@ -16,6 +16,15 @@
 #include <cstdlib>
 #include <map>
 #include <memory>
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
 
 namespace {
 constexpr int kWait = 20000;
@@ -122,3 +131,17 @@ QImage middle(QQuickWindow& window, ImageCanvas& canvas) {
     return frame.copy(at.x() - 60, at.y() - 40, 120, 80);
 }
 }
+
+// Windows shows a window only in the session of somebody who is signed in at its desktop. A program that is started over SSH or by a
+// service can make windows, but they never show, and nothing is ever drawn in them. It asks for the session and not whether something
+// was drawn, so that on a desktop, where the gate runs, a window that stays empty is a failure.
+[[maybe_unused]] static bool hasDesktop() {
+#ifdef Q_OS_WIN
+    DWORD session = 0; USEROBJECTFLAGS station{};
+    return ProcessIdToSessionId(GetCurrentProcessId(), &session) && session != 0
+        && GetUserObjectInformationW(GetProcessWindowStation(), UOI_FLAGS, &station, sizeof(station), nullptr) && (station.dwFlags & WSF_VISIBLE);
+#else
+    return true; // it has an X server of its own
+#endif
+}
+#define NEED_A_DESKTOP if (!hasDesktop()) QSKIP("No window can be shown in this session. Run it on the desktop of the machine, as the gate does.")

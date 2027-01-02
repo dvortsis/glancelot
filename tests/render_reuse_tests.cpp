@@ -28,15 +28,6 @@
 #include "presentation_window.hpp"
 #include "glancelot/copy_move_service.hpp"
 #include "glancelot/resource_ledger.hpp"
-#ifdef Q_OS_WIN
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-#endif
 #ifdef Q_OS_LINUX
 #include <csignal>
 #include <sys/prctl.h>
@@ -136,20 +127,6 @@ int messages() {
     return int(std::count_if(all.begin(), all.end(), [](const QWindow* window) { return window->objectName() == "graphicsMessage" && window->isVisible(); }));
 }
 }
-
-// Windows shows a window only in the session of somebody who is signed in at its desktop. A program that is started over SSH or by a
-// service can make windows, but they never show, and nothing is ever drawn in them. It asks for the session and not whether something
-// was drawn, so that on a desktop, where the gate runs, a window that stays empty is a failure.
-static bool hasDesktop() {
-#ifdef Q_OS_WIN
-    DWORD session = 0; USEROBJECTFLAGS station{};
-    return ProcessIdToSessionId(GetCurrentProcessId(), &session) && session != 0
-        && GetUserObjectInformationW(GetProcessWindowStation(), UOI_FLAGS, &station, sizeof(station), nullptr) && (station.dwFlags & WSF_VISIBLE);
-#else
-    return true; // it has an X server of its own
-#endif
-}
-#define NEED_A_DESKTOP if (!hasDesktop()) QSKIP("No window can be shown in this session. Run it on the desktop of the machine, as the gate does.")
 
 static void setUp() {
     Stage stage; QVERIFY2(stage.ready, "No graphics device for drawing off screen.");
