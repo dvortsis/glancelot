@@ -4,7 +4,7 @@
 | --- | --- |
 | Branch | `claude/f5b-runbooks`, draft PR 208 |
 | Base | `4a725da367c93af14c92f0afdc03f6c8c6a788e9`, the tip of `lead/integrate-27` |
-| Code | `8522e7354d72848ef1d7bb3a5bc90be7525dea5f` |
+| Code | `2784810c` |
 | Kind | Documents only. No program code, no script, no strings |
 
 ## What is there
@@ -74,7 +74,7 @@ Every expected result comes from reading the code and handoffs. Above all: wheth
 
 ## Decisions taken
 
-- The release candidate's installer, not a build on the user's PC.
+- The release candidate's installer, not a build on the user's PC. It uses the real settings folder, so `README.md` now has the user copy that folder first and put it back at the end.
 - A result box per check, not per step.
 - "Must" is what can lose or change photos, stop the app from being used, or is named by a 1.0 row's acceptance.
 - New checks went into the runbook whose set-up they share.
@@ -87,4 +87,4 @@ Every expected result comes from reading the code and handoffs. Above all: wheth
 
 ## Grant check
 
-`git diff --name-only 4a725da3..8522e735`: only files under `docs/runbooks/`, plus this handoff. The rows name `docs/runbooks/`.
+`git diff --name-only 4a725da3..2784810c`: only files under `docs/runbooks/`, plus this handoff. The rows name `docs/runbooks/`.
