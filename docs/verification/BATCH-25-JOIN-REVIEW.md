@@ -22,21 +22,21 @@ At 540x360 the Both view stays side by side and the grid gets its minimum of 280
 
 | Text | "3 stars or more" | "Unreviewed" |
 |---|---|---|
-| 100 % | 62 px | 80 px |
-| 125 % | 40 px | 63 px |
-| 150 % | 11 px | 41 px |
-| 200 % | none, 35 px are missing | 8 px |
+| 100 % | 50 px | 68 px |
+| 125 % | 28 px | 51 px |
+| 150 % | none | 29 px |
+| 200 % | none, 47 px are missing | none |
 
-With the sign for photos whose marks are unclear it is 26 px less. Two things follow at 200 %:
+With the sign for photos whose marks are unclear it is 26 px less. Two things follow:
 
-- The button that leads into the filter puts the cursor into a field that nobody can see. That is how C2B and the new button work together.
-- The row is wider than the line, and the button that clears the filter lies mostly outside the pane.
+- From 150 % on, with a filter by stars, the button that leads into the filter puts the cursor into a field that nobody can see. That is how C2B and the new button work together.
+- At 200 % the row is wider than the line. With "3 stars or more" the button that clears the filter lies outside the pane.
 
-It doesn't block: Escape still clears the filter, the marks menu still opens and has "All photos and files", and the grid alone has the full 360 px, where at least 43 px are left.
+It doesn't block: Escape still clears the filter, the marks menu still opens and has "All photos and files", and the grid alone has the full 360 px, where at least about 30 px are left.
 
-No test sees it. `theFilterIsInReach` (`tests/mark_filter_ui_tests.cpp:208-210`) says that the longest names have to fit, but it takes "Rejected", at 100 %, in the grid alone. There the check can't fail.
+No test sees it. `theFilterIsInReach` (`tests/mark_filter_ui_tests.cpp:208-210`) says that the longest names have to fit, but it takes "Rejected", at 100 %, in the grid alone. There it always fits.
 
-Possible fix: a minimum width for the field, and a name that gets shorter with "…". The label of a `UiButton` only does that when its `alignment` isn't centred. And a row of that test in the Both view at 540x360 and 200 %, with "3 stars or more".
+Possible fix: a minimum width for the field, and a name that gets shorter with "…". The label of a `UiButton` only does that when its `alignment` isn't centred. And a test in the Both view at 540x360 and 200 %, with "3 stars or more", that `gridFilterClearButton` lies inside the line and `gridFilterInput` keeps its minimum. Where the name lies doesn't tell: it is inside the line even now.
 
 ### 2. Minor: the command list no longer says why a drive can't be moved
 
