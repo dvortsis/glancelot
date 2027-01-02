@@ -3,6 +3,7 @@
 #include "settings_package.hpp"
 #include "settings_policy.hpp"
 #include "settings_diff.hpp"
+#include "settings_nesting.hpp"
 #include "settings_transaction.hpp"
 #include "window_claim_guard.hpp"
 #include <QCryptographicHash>
@@ -135,7 +136,7 @@ PreviewResult preview(const Context& input,const QString& packageDirectory,Scope
     }
     // Use the writer's exact serialization, including indentation. Two bounded
     // inputs can merge into an oversized output; never offer such a plan.
-    if(QJsonDocument(*merged.replacement).toJson(QJsonDocument::Indented).size()>MaxMemberBytes)
+    if(!settings_detail::fileText(*merged.replacement,MaxMemberBytes))
         return fail(status(Code::LimitExceeded,options,"Merged settings exceed the settings-file limit."));
     const auto report=diff::build(base,sourceObject,*merged.replacement,merged.ownedPaths,options);
     result.rows=report.rows;result.truncated=report.truncated;
