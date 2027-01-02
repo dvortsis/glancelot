@@ -31,6 +31,7 @@
 #include <memory>
 #ifdef Q_OS_WIN
 #include "cloud_files_shell_delete.hpp"
+#include "desktop_session.hpp"
 #endif
 
 using namespace glancelot;
@@ -172,7 +173,8 @@ class CloudFilesTests : public QObject {
     std::unique_ptr<SyncedFolder> synced; // for all cases that need one; each has photos of its own
     QString syncRefused, syncBroken; // what came of the first download, if it isn't the content
     // Without a desktop, as over SSH, Windows lets a sync program register its folder and then refuses every download from it. So this
-    // process reads one small file first. Only a refusal by Windows skips the cases. Anything else that goes wrong is a fault.
+    // process reads one small file first. Without a desktop a refusal, or a folder that can't be made, skips the cases. On a desktop both
+    // are red, or a gate could pass without having downloaded anything. Anything else that goes wrong is a fault in either place.
     void readOne() {
         const QString name = "probe.png", path = synced->path(name);
         const auto wanted = cloud_test::contentsOf(synced->content.filePath(name));
@@ -183,7 +185,7 @@ class CloudFilesTests : public QObject {
         switch (error) {
         case 0: break;
         case ERROR_CLOUD_FILE_ACCESS_DENIED: case ERROR_CLOUD_FILE_REQUEST_CANCELED: case ERROR_CLOUD_FILE_REQUEST_ABORTED: case ERROR_ACCESS_DENIED: // as the worker's "refused"
-            syncRefused = QString("SYNC-ROOT-REFUSED: Windows refuses to download from the test's own sync folder (error %1), as it does without a desktop. Run this on the desktop.").arg(error);
+            syncRefused = QString("SYNC-ROOT-REFUSED: Windows refuses to download from the test's own sync folder (error %1).").arg(error);
             return;
         default: syncBroken = QString("The test's sync program didn't bring the first file: error %1").arg(error); return;
         }
@@ -198,8 +200,9 @@ class CloudFilesTests : public QObject {
         return synced->problem.isEmpty();
     }
 #define NEED_SYNC_ROOT do { \
-    if (!sync()) QSKIP(qPrintable("SYNC-ROOT-MISSING: This system doesn't let a test manage a folder as a sync program: " + synced->problem)); \
-    if (!syncRefused.isEmpty()) QSKIP(qPrintable(syncRefused)); \
+    const QString without = sync() ? syncRefused : QString("SYNC-ROOT-MISSING: The test couldn't manage a folder as a sync program: " + synced->problem); \
+    if (!without.isEmpty() && !hasDesktop()) QSKIP(qPrintable(without + " There is no desktop in this session. Run it on the desktop of the machine, as the gate does.")); \
+    QVERIFY2(without.isEmpty(), qPrintable(without)); \
     QVERIFY2(syncBroken.isEmpty(), qPrintable(syncBroken)); \
 } while (false)
 #endif
