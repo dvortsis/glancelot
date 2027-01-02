@@ -1,6 +1,6 @@
 # SIDECARS: .xmp files out of sight, and with each file that needs them
 
-- Branch `claude/sidecars`, PR 195. Base: `lead/integrate-25` at `070c72c807096fe3ffb755d35f324178ce032317`, then merged with `2bdb234c704e4905715cd68b8cc782abfac5a185` and `b872b1673b189890bdb9622d48b5c4414a9a50ae`, and for the fixes of the review with `9274a7a47` and `1ea9efbf` (no conflict). The one conflict of the first was in `tests/asset_group_tests.cpp`: the new tests now write `assets::detail::` in full as well.
+- Branch `claude/sidecars`, PR 195. Base: `lead/integrate-25` at `070c72c807096fe3ffb755d35f324178ce032317`, then merged with `2bdb234c704e4905715cd68b8cc782abfac5a185` and `b872b1673b189890bdb9622d48b5c4414a9a50ae`, and for the fixes of the review with `9274a7a4bbb328d2139c788395e054c0c07e5065` and `1ea9efbf77ce40c12835baf662f9ed8a2be4c896` (no conflict). The one conflict of the first was in `tests/asset_group_tests.cpp`: the new tests now write `assets::detail::` in full as well.
 - Nothing was built or run when this was written. The results of the Linux runs belong in the review.
 
 ## What a person notices
@@ -19,8 +19,8 @@
 A move gives an `.xmp` file to both sides when another file in the folder may need it: a copy goes along and the file stays. The question says so, or a notice afterwards when there was no question.
 
 | A photo and its `.xmp` file come to a folder where another photo has the same name | | It asks: the same photo, different photos, or skip |
-| A rename to a name that another photo or `.xmp` file has | The two shared one `.xmp` file without a word | The dialog says so in one line, and the rename stays possible |
-| A rename or a move that was interrupted between a photo and its `.xmp` file | "A change to your files was cut short. Done: 1. Not done: 1." | The notice names both files and where they are, and "Show" opens the folder |
+| A rename to a name that another photo or `.xmp` file has | | The dialog says so in one line, and the rename stays possible |
+| A rename or a move that was interrupted between a photo and its `.xmp` file | | The notice names both files and where they are, and "Show" opens the folder |
 
 The titles and the results count what was selected. The question of a delete says "1 file and 1 .xmp file".
 
@@ -144,7 +144,7 @@ The second fault run takes back single parts:
 
 In the second run `aRenameTakesThem` stays green for "no .xmp file", "both styles", "another ending", "only other letters", "a file that never has one" and "a video alone" in `sidecar_move`, and for "no .xmp file", "its .xmp file", "both styles", "without it", "a RAW file with its JPEG, no .xmp file" and "only other letters" in `sidecar_default_ui`.
 
-**The review (January 2).** New tests: `aPhotoOfTheSameNameIsThere`, `aPhotoOfTheSameNameComesLater`, `twoFilesThatShareOneGoTogether`, `aRenameSaysWhoSharesTheRatings`, `aRenameStaysWhenTheyWouldShareUnsaid`, `aRenameTakesOneThatCameLater`, `aCopyThatStaysIsNamed` (`sidecar_move`), `aPhotoOfTheSameNameIsThere`, `aRenameSaysWhoSharesTheRatings` (`sidecar_default_ui`), `aPhotoWithoutItsRatingsIsNamed` (`restart_report`), `ratingsThatStayedBehind` (`restart_report_ui`), `theReportNamesRatingsThatStayedBehind` (`operation_journal_service`, with a program that is really stopped). `aRenameTakesThem` in `sidecar_move` now expects two reads of the folder in each row, and `shown_file_identity_ui` the new word.
+**The review (January 2).** New tests: `aPhotoOfTheSameNameIsThere`, `aPhotoOfTheSameNameComesLater`, `twoFilesThatShareOneGoTogether`, `aRenameSaysWhoSharesTheRatings`, `aRenameStaysWhenTheyWouldShareUnsaid`, `aRenameTakesOneThatCameLater`, `aCopyThatStaysIsNamed` (`sidecar_move`), `aPhotoOfTheSameNameIsThere`, `aRenameSaysWhoSharesTheRatings` (`sidecar_default_ui`), `aPhotoWithoutItsRatingsIsNamed` (`restart_report`), `ratingsThatStayedBehind` (`restart_report_ui`), `theReportNamesRatingsThatStayedBehind` (`operation_journal_service`, with a program that is really stopped). `aRenameTakesThem` in `sidecar_move` now expects two reads of the folder in each row, and `shown_file_identity_ui` the new word. In `aSidecarStaysWithAPhotoThatCantGo` (`asset_group`) a folder now takes the second name, because a photo there would take that number from the other photo too.
 
 The third fault run takes back these parts:
 
@@ -177,7 +177,7 @@ The question as a whole, the line of a rename and the names in the notice are ta
 | --- | --- |
 | The question | `sidecar_move`, `aPhotoOfTheSameNameIsThere`: the seven rows from "the same photo" to "one name is taken as well"; `aPhotoOfTheSameNameComesLater`, every row; `sidecar_default_ui`: `aPhotoOfTheSameNameIsThere`, every row |
 | The line of a rename | `sidecar_move`, `aRenameSaysWhoSharesTheRatings`: the five rows that expect a text; `sidecar_default_ui`: "another photo", "another photo's ratings" |
-| The names in the notice | `restart_report`: the five rows that expect one; `operation_journal_service`, `theReportNamesRatingsThatStayedBehind`: every row but "a rename, only other letters"; `restart_report_ui`: `ratingsThatStayedBehind`, every row |
+| The names in the notice | `restart_report`: the five rows that expect one; `operation_journal_service`, `theReportNamesRatingsThatStayedBehind`: every row (only "a move" by this fault alone, the others also because that run has no such rename); `restart_report_ui`: `ratingsThatStayedBehind`, every row |
 
 And in the second run:
 
@@ -195,7 +195,7 @@ Of the tests that came with the review, only the rows named here count in the fi
 - Note 2: two choices that do the same, where the whole set would take nothing more than the first choice.
 - Note 3: the two halves of a pair moved one after the other. The second one's `.xmp` file finds the name taken.
 - Note 4: a stop between a photo and its `.xmp` file leaves them apart, and says so.
-- Links aren't followed to a photo of the same name elsewhere.
+- Links: nothing changes, as the lead decided.
 
 ## Files and grant
 
@@ -205,6 +205,7 @@ Inside the brief, except: `CollisionPolicy::KeepNames` in `include/glancelot/cop
 
 - Windows, as a whole. The plan for that machine is with the lead.
 - The wait of the window while 20,000 `.xmp` files stay: `manyThatStay` logs it and sets no limit.
+- How long the preview of a rename takes in a very large folder on a slow network drive: it lists the folder once more to say whose ratings are shared, also for a photo without an `.xmp` file and for "Rename only this file". It runs on a worker, and right before the rename a photo without an `.xmp` file asks for four names only.
 - How a rename with an `.xmp` copy feels on a slow network drive: it reads the folder once more right before the rename, and saves the copy to the drive. Nothing of that runs for a photo without an `.xmp` file.
 - No test covers the timing flag in the performance log (an `.xmp` file that stays is no cancelled delete).
 - A real drive that can't confirm that files are saved, with an `.xmp` copied in a move on one drive.

@@ -2108,7 +2108,10 @@ private slots:
         touch(source, "IMG.xmp");
         const auto back = qScopeGuard([] { copy_safety::targetLimitForTesting = 0; });
         if (tooLong) copy_safety::targetLimitForTesting = target.filePath("IMG.tiff").size(); // one character more than the others have
-        else for (const char* name : {"IMG.tiff", "IMG (2).tiff", "IMG.xmp"}) touch(target, name, "there");
+        else {
+            for (const char* name : {"IMG.tiff", "IMG.xmp"}) touch(target, name, "there");
+            QVERIFY(QDir(target.path()).mkdir("IMG (2).tiff")); // a folder takes the name too, and no photo would share "IMG (2).xmp"
+        }
         NumberLimitScope limit(3); // only (2) may be tried
         CopyMoveService service;
         for (const auto mode : {CopyMoveService::TransferMode::Copy, CopyMoveService::TransferMode::Move}) {

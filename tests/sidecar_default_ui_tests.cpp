@@ -255,7 +255,8 @@ private slots:
         QSignalSpy pasted(h->viewer.copyMoveService(), &CopyMoveService::batchFinished);
         QVERIFY(QMetaObject::invokeMethod(flow, move ? "markCut" : "markCopy", Q_ARG(QVariant, QStringList{from + "/a.jpg"})));
         QVERIFY(QMetaObject::invokeMethod(flow, "paste", Q_ARG(QVariant, to)));
-        QTRY_VERIFY_WITH_TIMEOUT(dialog->property("opened").toBool() && flow->property("phase").toString() == "confirm", kWait);
+        QTRY_VERIFY_WITH_TIMEOUT((dialog->property("opened").toBool() && flow->property("phase").toString() == "confirm") || !pasted.isEmpty(), kWait);
+        QVERIFY2(pasted.isEmpty(), "it didn't ask");
         QCOMPARE(seen("transferCollisionText")->property("text").toString(), QStringLiteral("“a.CR2” is already in this folder."));
         const QMap<QString, QString> choices{{"transferShare", "Same photo: share the ratings"}, {"transferKeepBoth", "Different photos: give new names"}, {"transferSkip", "Skip"}};
         for (auto one = choices.begin(); one != choices.end(); ++one) {

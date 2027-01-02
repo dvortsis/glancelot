@@ -754,6 +754,8 @@ Item {
                     checked: flow.sharing && flow.answered
                     tabStop: checked || flow.unanswered
                     onClicked: flow.answer(true, true)
+                    Keys.onReturnPressed: event => event.accepted = true // on some desktops Enter presses a button; this one takes a decision
+                    Keys.onEnterPressed: event => event.accepted = true
                 }
                 UiRadioButton {
                     objectName: "transferKeepBoth"
