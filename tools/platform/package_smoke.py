@@ -137,7 +137,7 @@ def expose_test_window(process):
     return any(shown)
 
 
-def run(package, output, image, missing=False, dimensions=(1024, 768), color_oracle=True):
+def run(package, output, image, missing=False, dimensions=(1024, 768), color_oracle=True, foreign=None):
     output.mkdir()
     env = os.environ.copy()
     for name in ("QTDIR", "QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH", "QML_IMPORT_PATH", "QML2_IMPORT_PATH",
@@ -153,6 +153,8 @@ def run(package, output, image, missing=False, dimensions=(1024, 768), color_ora
         env.update(QT_QPA_PLATFORM="xcb", LIBGL_ALWAYS_SOFTWARE="1", QSG_RHI_BACKEND="opengl")
         program = package / "Glancelot.sh"
     env["GLANCELOT_CONFIG_DIR"] = str(output / "config")
+    if foreign:  # as on a machine where another Qt program has set it for everyone
+        env["QT_PLUGIN_PATH"] = str(foreign)
     report, screenshot = output / "report.json", output / "screenshot.png"
     with (output / "viewer.log").open("wb") as log:
         process = subprocess.Popen([str(program), "--no-resume", "--quit-after", "6000", "--report", str(report),
@@ -196,6 +198,31 @@ def run(package, output, image, missing=False, dimensions=(1024, 768), color_ora
     return summary
 
 
+def foreign_plugins(package, folder):
+    """Plugin files with the names of ours that no program can load, as from another Qt version."""
+    source = next(path for path in (package / "plugins", package / "qt/plugins") if path.is_dir())
+    count = 0
+    for path in source.rglob("*"):
+        if path.is_file():
+            target = folder / path.relative_to(source)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(path.read_bytes()[:4096])
+            count += 1
+    require(count > 0, "package has no plugins")
+    return folder
+
+
+def check_version(package, manifest):
+    """What --version prints is what the provenance says."""
+    program = package / ("bin/glancelot.exe" if os.name == "nt" else "Glancelot.sh")
+    lines = subprocess.run([str(program), "--version"], stdout=subprocess.PIPE, timeout=30, check=True).stdout.decode("utf-8").splitlines()
+    fields = dict(line.split(": ", 1) for line in lines[1:])
+    require(lines[0].split()[1] == manifest["build"]["app_version"], "binary version differs from provenance")
+    require(fields["commit"] == manifest["source"]["commit"] or (fields["kind"] == "local" and fields["commit"] == "unknown"), "binary commit differs from provenance")
+    require(not (fields["kind"] in ("release", "rc") and manifest["source"]["dirty"]), "a release comes from a clean source tree")
+    return fields
+
+
 def smoke(package, output):
     package, output = Path(package).resolve(), Path(output).resolve()
     require(not output.exists() and not output.is_relative_to(package), "smoke output must be new and outside package")
@@ -206,6 +233,8 @@ def smoke(package, output):
     original = digest_file(image)
     positive = run(package, output / "positive", image)
     require(positive["version"] == manifest["build"]["app_version"], "binary version differs from provenance")
+    version = check_version(package, manifest)
+    foreign = run(package, output / "foreign-plugins", image, foreign=foreign_plugins(package, output / "another-qt"))
     jpeg = output / "generated-smoke.jpg"
     shutil.copyfile(Path(__file__).parent / "fixtures/smoke.jpg", jpeg)
     jpeg_original = digest_file(jpeg)
@@ -224,7 +253,7 @@ def smoke(package, output):
               "executable_hashes": {row["path"]: row["sha256"] for row in manifest["files"] if row["executable"]},
               "source_media_sha256_unchanged": original, "package_inventory_unchanged": True,
               "generated_jpeg_sha256_unchanged": jpeg_original,
-              "positive": positive, "jpeg": jpeg_result, "negative": negative,
+              "version": version, "positive": positive, "foreign_plugin_folder": foreign, "jpeg": jpeg_result, "negative": negative,
               "physical_color_dpi_refresh_qualification": "unverified"}
     result["environment"] = {"os": platform.system(), "release": platform.release(), "version": platform.version(),
         "machine": platform.machine(), "python": platform.python_version(), "logical_cpu_count_visible": os.cpu_count(),

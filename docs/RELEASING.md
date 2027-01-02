@@ -91,10 +91,47 @@ Publishing is outward, so only the lead prepares a release, and only after the u
 3. Raise the version in `CMakeLists.txt` in a `chore(release): X.Y.Z` PR through the normal merge gate, with the release notes, grouped by `feat`, `fix` and `perf` and naming every breaking change, in `docs/releases/X.Y.Z.md`.
 4. Fuzz the metadata parser for 60 minutes on the merged commit: `gh workflow run build.yml --ref main -f minutes=60`. This is the `fuzz-smoke` job with `-max_len=262144`. It must pass, and the run's head SHA must be the commit you tag. The public log withholds the details of a failure: reproduce it as `tests/fuzz/corpus/README.md` says, keep the input private, and don't tag until it is fixed. On the same commit, run the full gate with Docker, whatever changed: `gh workflow run windows-gate.yml --ref main -f docker=always`. Both parts must pass before the tag.
 5. Tag the merged commit `vX.Y.Z` (annotated). Tags are immutable: never move or delete a published tag, and fix a bad release with a new patch.
-6. Build once from that tag with provenance injected, and ship the same artifacts under every name. Docker images get both `X.Y.Z` and `sha-<full SHA>` tags, plus the OCI `version`, `revision` and `created` labels. `latest`, if used at all, is only a convenience alias.
+6. Build once from that tag with provenance injected (see [Packages and the installer](#packages-and-the-installer)), and ship the same artifacts under every name. Docker images get both `X.Y.Z` and `sha-<full SHA>` tags, plus the OCI `version`, `revision` and `created` labels. `latest`, if used at all, is only a convenience alias.
 7. Check the built app's About and `--version` show the version and short SHA, and record the artifacts' digests as the rollback target.
 
+8. Run [the install runbook](runbooks/INSTALL.md) with the files of step 6 before anyone else gets them.
+
 Before step 5, finish the [dependency security review](#dependency-security-review) for the commit to be tagged. A row that is unknown or needs a fix stops the release.
+
+## Packages and the installer
+
+A release has four files: `Glancelot-windows-x86_64-setup.exe`, `Glancelot-windows-x86_64.zip`, `Glancelot-linux-x86_64.tar.gz` and `SHA256SUMS`. All come from one clean checkout of the tag on machines that are made for the job. [`F6-RELEASE-JOB.md`](handoff/F6-RELEASE-JOB.md) has the proposed job.
+
+```powershell
+$epoch = [long](git show -s --format=%ct HEAD)
+./tools/platform/windows_package.ps1 -Output <new folder> -Epoch $epoch -Kind release
+./tools/platform/windows_installer.ps1 -Package <that folder>/Glancelot -Output <that folder>
+```
+
+```sh
+docker build --target qt -t glancelot-qt:6.8.3 .
+GLANCELOT_QT_IMAGE=glancelot-qt:6.8.3 tools/platform/linux_package.sh --output <new folder> --epoch "$(git show -s --format=%ct HEAD)" --kind release
+python3 tools/platform/artifacts.py checksums <folder>/SHA256SUMS <folder>/*.exe <folder>/*.zip <folder>/*.tar.gz
+```
+
+For a release candidate, use `-Suffix -rc.1` in place of `-Kind release`, and `--suffix=-rc.1` for Linux.
+
+- **Installer.** It is made with Inno Setup, from the same sealed folder as the zip. Take the version and checksum from the proposed job, and compare the checksum before you start the download. The installer is for one person and never asks for an administrator. `tools/platform/windows_installer_check.ps1` tries install, upgrade and uninstall, on a machine that is thrown away.
+- **Notices.** `tools/platform/notices.py` writes the folder `licenses` of each package. It fails for a program file that it doesn't know. With `-Kind release` it also fails while the text of a licence is missing from `tools/platform/licenses`, so the first release can't be made before they are all there.
+- **Sources.** THIRD_PARTY_NOTICES.md names the exact source archives of Qt and libtiff. Before each release, check that every address still answers. If one doesn't, attach the archive to the release.
+- **Not signed.** The Windows files have no signature. Put this on the download page:
+
+> Glancelot isn't signed yet, so Windows may show "Windows protected your PC" when you start it. Select **More info**, then **Run anyway**, if you downloaded it from this page. You can check your download against `SHA256SUMS` first. On a PC with Smart App Control on, Windows may block Glancelot completely, the portable version too, and there is no way to allow a single app.
+
+## Files that a later version reads
+
+Glancelot keeps four kinds of files in its settings folder: `settings.json`, `sessions.json` (the window slots), the recovery checkpoints inside `settings.json`, and the `journal` folder of file operations. Every 1.x version reads what an earlier 1.x version wrote.
+
+- **Only add.** A new key is fine, and a file without it must still work. Never rename or remove a key, give it another meaning or another kind of value, or change the order of an enumeration whose number is stored. Something that can't be done this way is a breaking change.
+- **Keep what you don't know.** A version leaves keys that it doesn't know as they are, because a newer version may have written them.
+- `tests/persisted_format_tests.cpp` reads the files in `tests/fixtures/persisted/1.0` and writes the journal's lines again, byte for byte. It fails when a key is renamed.
+- **A new key in `settings.json`** also goes into `src/app/settings_keys.hpp` and, with a value that isn't the default, into the newest fixture. Until 1.0.0 is out that is the folder `1.0`. After that, a released folder never changes: copy it to one for the version you work on, add the key there, and let the test read both.
+- The names and paths in the fixtures are made up. Never commit files from a real settings folder. `.gitattributes` keeps their line ends, because each journal line has a checksum.
 
 ## Dependency security review
 
@@ -142,7 +179,7 @@ REL-01 implements this in `cmake/Provenance.cmake` and `src/app/build_info.*`.
 **Rules, checked at configure time:**
 - `release` and `local` take no suffix; `rc` needs `-rc.N` and `dev` needs `-dev.N`.
 - `release` and `rc` fail when no SHA can be determined: no Git, not a checkout, or a source tree that is only a subdirectory of another repository (its host's SHA is never used).
-- `release` and `rc` also fail when the tree differs from `HEAD`, because the SHA would not describe what is built. `dev` warns and `local` says nothing. These count: changed tracked files, and untracked files that can end up in the build, which are those under `app`, `assets`, `cmake`, `include`, `src` and `ui`, and catalogs matching `translations/glancelot_*.ts`. Files that Git ignores count there too. Untracked files anywhere else don't. The build step repeats the check, and `scripts/docker_build_args.py` applies the same rule.
+- `release` and `rc` also fail when the tree differs from `HEAD`, because the SHA would not describe what is built. `dev` warns and `local` says nothing. These count: changed tracked files, and untracked files that can end up in the build, which are those under `app`, `assets`, `cmake`, `include`, `src` and `ui`, and catalogs matching `translations/glancelot_*.ts`. Files that Git ignores count there too. Untracked files anywhere else don't. A file that Git was told not to check (`assume-unchanged`, `skip-worktree`) counts as changed. The build step repeats the check, and `scripts/docker_build_args.py` applies the same rule.
 - `GLANCELOT_GIT_SHA` is taken as given only where Git can't answer: no Git, no `.git`, or a tree inside another repository. In a Git checkout it is compared with `HEAD`, because CMake keeps the value in its cache after new commits. If they differ, `release` and `rc` fail, and `dev` and `local` record `HEAD` and warn. `release` and `rc` also fail when there is a `.git` but Git can't read it. `-UGLANCELOT_GIT_SHA` clears it.
 - `dev` without a SHA warns and records `unknown`; `local` records `unknown` quietly.
 - `SOURCE_DATE_EPOCH`, when set, fixes the build time, for reproducible builds. Set it for both the configure and the build command; if only one has it, the build step writes the time again.

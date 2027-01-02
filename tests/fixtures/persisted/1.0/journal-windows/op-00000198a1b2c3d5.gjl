@@ -1,0 +1,6 @@
+{"id":"00000198a1b2c3d5","items":1,"kind":5,"origin":"command","pathBytes":"0000000000000100","scope":"file","t":1780000000010,"type":"header","v":1,"crc":"429735ee57e86ddb"}
+{"state":1,"t":1780000000011,"type":"state","crc":"f2273760b5034ace"}
+{"backup":"C:/made-up/Trip/.~gb0000ffff.tmp","folderVol":"00000000000000cd","i":0,"kind":5,"partial":"C:/made-up/Trip/.~gl4567cdef.tmp","preimage":"C:/made-up/settings/journal/pre-00000198a1b2c3d5-0.bin","source":{"bytes":27,"file":"0000000000004004","kind":0,"modified":1779999994000,"path":"C:/made-up/Trip/harbour.xmp","vol":"00000000000000cd"},"target":"C:/made-up/Trip/harbour.xmp","type":"intent","crc":"7e9623bc43f0433a"}
+{"bytes":27,"i":0,"result":"0fbed458a83e7a0bfaaebabf027c78c9d4f9dbecad5c2d17978729899f8ca0ca","sha256":"5e0fcfb2f475b45e0911802cd82827d5d75039f67ddd7852f74e8ad109e05a14","type":"preimage","crc":"87a23d1ceb4c2f18"}
+{"final":true,"held":1,"i":0,"outcome":11,"result":{"file":"0000000000000000","vol":"0000000000000000"},"t":1780000000015,"type":"outcome","undo":0,"crc":"2f419f588d016d3e"}
+{"reconciled":true,"t":1780000000016,"type":"state","waiting":"0","crc":"aad9918d6a26a25c"}

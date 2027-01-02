@@ -1,0 +1,8 @@
+{"destination":"C:/made-up/Trip","id":"00000198a1b2c3d4","items":2,"kind":2,"origin":"grid","pathBytes":"0000000000000200","permanentReplaceConsented":true,"scope":"asset","t":1780000000000,"type":"header","undoOf":"0000000000000077","v":1,"crc":"d5ded650dee8c30e"}
+{"state":1,"t":1780000000001,"type":"state","crc":"ee84447686e56cc5"}
+{"reserve":4096,"t":1780000000002,"type":"state","crc":"dbb138cd7e20d1cf"}
+{"backup":"C:/made-up/Trip/.~gb89abcdef.tmp","folderVol":"00000000000000cd","i":0,"kind":2,"overwritten":{"bytes":654321,"file":"0000000000002002","kind":0,"modified":1779999992000,"path":"C:/made-up/Trip/Grüße.jpg","vol":"00000000000000cd"},"partial":"C:/made-up/Trip/.~gl0123abcd.tmp","replaced":"C:/made-up/Trip/Grüße (replaced).jpg","requestedBy":"D:/made-up card/Grüße.cr2","source":{"bytes":123456,"file":"0000000000001001","kind":0,"link":true,"modified":1779999991000,"path":"D:/made-up card/Grüße.jpg","vol":"00000000000000ab"},"target":"C:/made-up/Trip/Grüße.jpg","type":"intent","crc":"c1bc7b42c1294542"}
+{"folderVol":"00000000000000cd","i":1,"kind":2,"source":{"bytes":99,"file":"0000000000001003","kind":0,"modified":1779999993000,"path":"D:/made-up card/gate.jpg","vol":"00000000000000ab"},"target":"C:/made-up/Trip/gate.jpg","type":"intent","crc":"6bf3fad9708b629c"}
+{"i":0,"outcome":1,"overwrittenTrashToken":"made-up replaced token","result":{"file":"0000000000003003","vol":"00000000000000cd"},"t":1780000000005,"trashToken":"made-up token","type":"outcome","undo":5,"crc":"a308c18d0191385a"}
+{"i":1,"message":"a made-up message","outcome":8,"result":{"file":"0000000000000000","vol":"0000000000000000"},"t":1780000000006,"type":"outcome","undo":0,"crc":"e7bc573535637602"}
+{"state":4,"t":1780000000007,"type":"state","crc":"8d1064e547acebb0"}

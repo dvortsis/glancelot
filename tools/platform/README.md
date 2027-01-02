@@ -1,8 +1,8 @@
 # Offline package tools
 
-PLATFORM-01 candidate c35ec60 is independently approved by Claude (cfba419);
-serial integration checks are pending. See docs/PLATFORM-01-PLAN.md and
-docs/verification/PLATFORM-01.md for scope and measured results.
+These tools turn a finished build into the files that people download. How a
+release uses them is in docs/RELEASING.md, "Packages and the installer".
+docs/verification/PLATFORM-01.md has the measured results of October 2026.
 
 artifacts.py uses Python's standard library. It seals
 a newly generated staging directory, writes deterministic ZIP or tar.gz artifacts,
@@ -56,6 +56,12 @@ New manifests sort exact relative path components consistently across hosts.
 Verification compares complete inventories independently of array ordering, so
 valid older manifests remain portable; all paths, sizes, hashes, modes, duplicates
 and extra/missing-entry checks still apply.
+
+`artifacts.py checksums FOLDER/SHA256SUMS FILE...` writes the list that `sha256sum -c`
+reads. notices.py writes the folder `licenses` of a package from its program files
+and Qt's SBOM documents, and stops at a program file that it doesn't know.
+windows_installer.ps1 makes the installer from a sealed folder (installer.iss), and
+windows_installer_check.ps1 tries it on a machine that is thrown away.
 
 ## Build, smoke and compare
 

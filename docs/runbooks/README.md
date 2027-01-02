@@ -16,6 +16,7 @@ Start at the top. Each runbook puts its most valuable check first, so you can st
 | [Text size](text-size.md) | Any Windows PC | 10 min | UX-11 |
 | [Trackpad and wheel](trackpad.md) | A laptop trackpad; a mouse with a wheel | 10 min | IN-03 |
 | [Keyboards and input methods](keyboards.md) | Any Windows PC; you add keyboard layouts in Windows | 20 min | IN-01 |
+| [Install, upgrade and uninstall](INSTALL.md) | A clean Windows 11 virtual machine | 20 min | SYS-04, SYS-01 |
 | [Screen reader](screen-reader.md) | A PC with NVDA; a Linux desktop with Orca if you have one | 15 min | UX-11 |
 
 All of them also count towards SYS-05, which asks for checks on physical hardware. The requirements are in [REQUIREMENTS.md](../REQUIREMENTS.md).
@@ -126,4 +127,4 @@ Do this when you've finished all runbooks.
 
 ## What comes later
 
-These have no runbook yet, because the feature isn't finished: smoothness at 60 and 144 Hz, sleep and wake, loss of the graphics card, and colours for each monitor (packet F5B). Installing on a clean PC belongs to F6.
+These have no runbook yet, because the feature isn't finished: smoothness at 60 and 144 Hz, sleep and wake, loss of the graphics card, and colours for each monitor (packet F5B).

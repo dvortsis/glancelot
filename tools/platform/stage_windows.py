@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 from artifacts import MARKER, MAX_MANIFEST, archive, digest_file, encoded, read_limited, require, seal, verify_tree
 from collect_build import cache_values, collect, tiff_sources
+import notices
 import qt_sbom
 
 
@@ -38,11 +39,14 @@ def stage(repo, build, qt, deployed, output, epoch, source_identity=None):
     subprocess.run([cmake, "--install", str(build), "--prefix", str(root)], env=env, check=True, timeout=300)
     for name in ("glancelot.exe", "glancelot-decoder.exe"):
         require(digest_file(build / name) == digest_file(root / "bin" / name), "fresh deployment executable differs from this build")
+    for name in ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"):
+        require((root / "bin" / name).is_file(), "C++ runtime absent: a clean Windows could not start the program")
     for name in ("LICENSE", "README.md", "THIRD_PARTY_NOTICES.md"):
         shutil.copy2(repo / name, root / name)
     shutil.copy2(repo / "assets/fonts/geist/OFL.txt", root / "Geist-OFL.txt")
     qt_sbom.write(qt / "sbom", root / "plugins/imageformats/qtiff.dll", tiff_sources(build), root / "qt-sbom")
     require(any((root / "qt-sbom").glob("*.spdx.json")), "Qt SBOM absent")
+    notices.write(root, complete=cache_values(build / "CMakeCache.txt").get("GLANCELOT_BUILD_KIND") == "release")
     (root / MARKER).write_bytes(b"1\n")
     (output / "build-info.json").write_bytes(encoded(info))
     manifest = seal(root, None if identity else repo, info, "windows-x86_64", epoch,

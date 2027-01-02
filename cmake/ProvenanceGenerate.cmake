@@ -130,6 +130,12 @@ function(glancelot_provenance_check_clean kind git source_dir)
   execute_process(COMMAND "${git}" -C "${source_dir}" ls-files --others -- ${GLANCELOT_PROVENANCE_SHIPPED_PATHS}
     RESULT_VARIABLE others_result OUTPUT_VARIABLE others ERROR_VARIABLE others_error
     OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_STRIP_TRAILING_WHITESPACE)
+  # Git reports no change in a file that is marked assume-unchanged (a small letter) or skip-worktree (S).
+  execute_process(COMMAND "${git}" -C "${source_dir}" ls-files -v
+    RESULT_VARIABLE marked_result OUTPUT_VARIABLE marked ERROR_VARIABLE marked_error
+    OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_STRIP_TRAILING_WHITESPACE)
+  string(REGEX MATCHALL "\n[a-zS] [^\n]*" marked "\n${marked}")
+  string(CONCAT marked ${marked})
   set(problem "")
   if(NOT status_result STREQUAL "0")
     string(APPEND problem "git status failed (${status_result}: ${status_error}), so the tree can't be shown to match HEAD. ")
@@ -140,6 +146,11 @@ function(glancelot_provenance_check_clean kind git source_dir)
     string(APPEND problem "git ls-files failed (${others_result}: ${others_error}), so untracked files can't be ruled out. ")
   elseif(NOT others STREQUAL "")
     string(APPEND problem "untracked files that can end up in the build are not in HEAD:\n${others}\n")
+  endif()
+  if(NOT marked_result STREQUAL "0")
+    string(APPEND problem "git ls-files -v failed (${marked_result}: ${marked_error}), so files that Git doesn't check can't be ruled out. ")
+  elseif(NOT marked STREQUAL "")
+    string(APPEND problem "Git was told not to check files (git update-index --no-assume-unchanged or --no-skip-worktree ends that):${marked}\n")
   endif()
   if(problem STREQUAL "")
     return()
