@@ -176,11 +176,11 @@ public:
     // For a few photos, whose answers the caller checks.
     bool knows(const QString& folder, quint64 replaced) const {
         const auto pass = pass_.lock();
-        return has(folder, replaced) && (Clock::now() - listedAt_ < std::chrono::milliseconds(listingMs_) || (pass && pass->covers(began_)));
+        return has(folder, replaced) && (Clock::now() - listedAt_ < std::chrono::milliseconds(listingMs_) || (pass && passFolder_ == folder && pass->covers(began_)));
     }
     // For a portion of this pass.
     bool knows(const QString& folder, quint64 replaced, const FolderPass& pass) const { return has(folder, replaced) && pass.covers(began_); }
-    void follow(const std::shared_ptr<const FolderPass>& pass) { pass_ = pass; }
+    void follow(const std::shared_ptr<const FolderPass>& pass, const QString& folder) { pass_ = pass; passFolder_ = folder; }
 
 private:
     bool has(const QString& folder, quint64 replaced) const { return process_ && folder_ == folder && replaced_ == replaced; }
@@ -210,7 +210,8 @@ private:
     QString folder_;
     quint64 replaced_{};
     Clock::time_point began_{}, listedAt_{};
-    std::weak_ptr<const FolderPass> pass_;          // the last one that was read for
+    std::weak_ptr<const FolderPass> pass_;          // the last one that was read for, and its folder
+    QString passFolder_;
 };
 
 // What this app has replaced. Reads run beside writes, so what was read may be old by the time it is delivered. Every replace is added
@@ -361,9 +362,7 @@ class Session {
 public:
     // `cancel`: whoever asked doesn't want to know any more. Nothing more is sent then, and the worker process stays. Only for a read.
     Session(Worker& worker, const Options& options, Replaced& replaced, std::stop_token stop, std::stop_token cancel = {}, std::shared_ptr<const FolderPass> pass = {})
-        : worker_(worker), options_(options), replaced_(replaced), stop_(std::move(stop)), cancel_(std::move(cancel)), pass_(std::move(pass)) {
-        if (pass_) worker_.follow(pass_);
-    }
+        : worker_(worker), options_(options), replaced_(replaced), stop_(std::move(stop)), cancel_(std::move(cancel)), pass_(std::move(pass)) {}
     std::optional<QJsonObject> ask(const QJsonObject& request, const QByteArray& document, QByteArray* body, int ms) {
         if (failures_ >= kMaxFailures || stop_.stop_requested() || cancelled()) return std::nullopt;
         auto answer = worker_.ask(request, document, body, ms, stop_);
@@ -392,6 +391,7 @@ public:
         }
         for (const QString& folder : std::as_const(folders)) {
             const std::vector<int> photos = byFolder.value(folder);
+            if (pass_) worker_.follow(pass_, folder);
             const quint64 replaced = replaced_.count(); // before the listing, so one that a write overlaps counts as out of date
             const bool reused = (reuse == Reuse::ForFew && worker_.knows(folder, replaced)) || (reuse == Reuse::ForPass && pass_ && worker_.knows(folder, replaced, *pass_));
             const auto began = Clock::now();

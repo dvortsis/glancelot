@@ -2232,7 +2232,7 @@ void CullingController::follow() {
     const auto& files = d->viewer.files();
     if (!files.empty() && !d->folderTimer.isActive() && !d->listedOrderHolds(files)) d->folderTimer.start();
 }
-void CullingController::folderChanged() { d->folderTimer.start(); }
+void CullingController::folderChanged() { if (d->folder) d->folder->pass->changed(); d->folderTimer.start(); }
 void CullingController::sidecarsChanged(const QStringList& sidecars) {
     // First of all: a later portion of the folder would go by the old listing, and take back what is read below.
     if (d->folder) d->folder->pass->changed();

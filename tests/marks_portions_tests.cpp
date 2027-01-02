@@ -186,6 +186,22 @@ private slots:
         QCOMPARE(int(marks[10].rating().value_or(-1)), stars);
         QCOMPARE(rig.count("list"), listings);
     }
+    // Nobody watches another folder, so a listing of it gets old there, also while a pass goes on here.
+    void aPassIsAboutItsOwnFolder() {
+        Rig rig(20);
+        rig.put("p0003.xmp", fourStars());
+        QVERIFY(QDir().mkpath(rig.temp.filePath("other")));
+        const QString other = rig.temp.filePath("other/a.jpg");
+        QVERIFY(writeBytes(other, "x") && writeBytes(rig.temp.filePath("other/a.xmp"), fourStars()));
+        const auto read = rig.service->reader(std::make_shared<FolderPass>()), single = rig.service->reader();
+        const auto stars = [&](const QString& photo) { const auto marks = single({photo}, {}); return marks.size() == 1 ? int(marks[0].rating().value_or(-1)) : -9; };
+        QCOMPARE(read(rig.photos(0, 20), {}).size(), std::size_t(20));
+        QCOMPARE(stars(rig.photo(3)), 4);
+        QCOMPARE(rig.count("list"), 1);
+        QCOMPARE(stars(other), 4);
+        QCOMPARE(stars(other), 4);
+        QCOMPARE(rig.count("list"), 3);
+    }
     // The watcher tells of a file while the first portion is being read, and its photo is in the second one. The first look at it, by itself,
     // doesn't know every spelling; a listing does.
     void theWatcherIsHeardDuringThePass_data() {
