@@ -1,5 +1,6 @@
 #include "operation_journal_internal.hpp"
 #include "copy_safety.hpp"
+#include "make_folder.hpp"
 #include "name_guard.hpp"
 #include "platform_trash.hpp"
 #include <QCryptographicHash>
@@ -547,7 +548,7 @@ OperationJournal::~OperationJournal() = default;
 std::unique_ptr<OperationJournal> OperationJournal::open(const QString& directory, Status* status, TrashBackend* trash) {
     const QString dir = QDir::cleanPath(QDir::fromNativeSeparators(directory));
     const bool existed = QFileInfo(dir).isDir();
-    if (directory.isEmpty() || !QDir::isAbsolutePath(dir) || (!existed && !QDir().mkpath(dir)) || !QDir(dir).isReadable()) {
+    if (directory.isEmpty() || !QDir::isAbsolutePath(dir) || (!existed && !makeFolder(dir)) || !QDir(dir).isReadable()) {
         give(status, {Code::Unwritable, QStringLiteral("the journal folder can't be used")});
         return nullptr;
     }

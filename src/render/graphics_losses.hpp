@@ -1,4 +1,5 @@
 #pragma once
+#include "../app/make_folder.hpp"
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -37,7 +38,7 @@ inline std::vector<Loss> readLosses(const QString& path,size_t most) {
     return found;
 }
 inline void writeLosses(const QString& path,const std::vector<Loss>& losses) { // a failure changes nothing
-    if (path.isEmpty() || !QDir().mkpath(QFileInfo(path).path())) return;
+    if (path.isEmpty() || !makeFolder(QFileInfo(path).path())) return;
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly)) return;
     for (const auto& loss : losses) file.write(QByteArray::number(loss.steady)+' '+QByteArray::number(loss.wall)+'\n');

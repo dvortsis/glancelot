@@ -394,6 +394,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/FormatGapsTests.cmake) # FORMAT-GAPS
   include(cmake/OpenFilterTests.cmake) # OPEN-FILTER-STRINGS
   include(cmake/CommandListTests.cmake) # COMMAND-LIST-ENTER
+  include(cmake/CommandFromListTests.cmake) # SMALL-JAN4
   include(cmake/ShortcutsHelpUiTests.cmake) # CHEATSHEET-LABELS
   include(cmake/GifClearPixelsTests.cmake) # GIF-CLEAR-PIXELS
   include(cmake/AnimationStreamTests.cmake) # ANIMATION-STREAM

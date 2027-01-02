@@ -4,6 +4,7 @@
 #include "../src/core/read_target.hpp"
 #include "../src/core/same_file.hpp"
 #include "kept_marks.hpp"
+#include "main_thread_warnings.hpp"
 
 class KeptMarksUiTests final : public QObject, private CullingWindow {
     Q_OBJECT
@@ -46,7 +47,7 @@ class KeptMarksUiTests final : public QObject, private CullingWindow {
 private slots:
     void initTestCase() { openWindow(); if (QTest::currentTestFailed()) return; media = std::make_unique<Photos>(3); QVERIFY(folders.isValid()); }
     void init() {
-        QTest::failOnWarning(QRegularExpression("\\.qml:\\d+.*(TypeError|ReferenceError|Unable to assign)|(KeptMarks|SavingMarks|DeleteFlow)\\.qml:.*[Bb]inding loop"));
+        failOnMainThreadWarning(QRegularExpression("\\.qml:\\d+.*(TypeError|ReferenceError|Unable to assign)|(KeptMarks|SavingMarks|DeleteFlow)\\.qml:.*[Bb]inding loop"));
         folder = folders.filePath(QString("settings-%1").arg(++number)); QVERIFY(QDir().mkpath(folder));
         h->window->show(); QVERIFY(openPhotos(*media)); clearNotices(); QCOMPARE(text(), QString());
     }

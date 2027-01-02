@@ -111,7 +111,7 @@ Item {
             else if (id === "new-folder") {
                 let folder = ""
                 const treeFolder = root.treePane.currentSelectedFolder()
-                if (root.host.focusRegion === "tree" && treeFolder.length > 0) {
+                if (root.host.actionPane === "tree" && treeFolder.length > 0) {
                     folder = treeFolder
                 } else {
                     folder = viewer.directory.length > 0 ? viewer.directory : fileGrid.directory

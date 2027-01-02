@@ -541,8 +541,10 @@ UiDialog {
             iconName: "keyboard"
             tip: "Open full shortcut customization table in Settings (Ctrl+,)"
             onClicked: {
+                const pane = host ? host.listPane : "" // closing ends it
                 dialog.close()
                 if (host && host.openSettings) {
+                    host.listPane = pane
                     host.openSettings("controls", true)
                 } else if (host && host.handleViewCommand) {
                     host.handleViewCommand("settings")

@@ -4,6 +4,7 @@
 #include "copy_safety.hpp"
 #include "directory_scan.hpp"
 #include "file_lock.hpp"
+#include "make_folder.hpp"
 #include "name_guard.hpp"
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -273,7 +274,7 @@ bool Store::save(const Found* before, const std::vector<Mark>& now) {
     };
     if (all.marks.empty()) return removeFrom(mine_.begin());
     if (mine_.empty()) {
-        QDir().mkpath(folder_);
+        makeFolder(folder_);
         for (int number = 1; number <= kMostFiles && mine_.empty(); ++number) {
             if (QFileInfo::exists(pathOf(number))) continue; // another window's, or one for its next start
             auto lock = lockOf(number);

@@ -221,8 +221,9 @@ UiDialog {
         if (!commandRunnable(id)) return
         if (id === "palette") { openSection("controls", true); return }
         if (id === "about") { openSection("about", false); return }
+        const pane = host.listPane // closing ends it
         close()
-        host.invoke(id)
+        host.invokeListed(pane, id)
     }
     // ---- The command list. One command is highlighted, and it is the one Enter runs. Everything is computed from the
     // current text at once, so Enter right after a quick query never runs a match of the older text.
