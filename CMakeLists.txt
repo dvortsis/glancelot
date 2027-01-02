@@ -422,6 +422,8 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/RenderReuseTests.cmake) # D3
   include(cmake/CloudFilesTests.cmake) # CLOUD-FILES
   include(cmake/Batch26JoinTests.cmake) # batch 26
+  include(cmake/QmlMemoryStartTests.cmake) # QML-GC-CRASH
+  include(cmake/WindowStartTests.cmake) # WINDOW-START-COST
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   if(NOT GLANCELOT_FUZZ) # the fuzz target opens no images

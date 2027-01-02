@@ -157,6 +157,17 @@ struct ViewerController::Private {
     glancelot::FilterSpec filter;
     QJsonObject bindings;
     QJsonObject confirmedBindings;
+    // commands() is made once for each state of the shortcuts and each language. A loop in QML over a list property reads the whole
+    // property again for each element, and making the list for each read was the largest single cost of opening a window.
+    struct Language final:QObject {
+        bool changed{};
+        bool eventFilter(QObject* watched,QEvent* event) override {
+            if(event->type()==QEvent::LanguageChange&&watched==QCoreApplication::instance())changed=true;
+            return false;
+        }
+    } language;
+    QVariantList commandRows;
+    QJsonObject commandRowsFor;
     // INPUT-02: explicit modifier -> action entries. "none" lives in `wheel`; an unset "alt" follows it.
     QJsonObject wheelModifiers{{"ctrl","zoom"},{"shift","pan-horizontal"}};
     glancelot::detail::DecoderAhead decoderAhead; // DECODER-AHEAD: before the client that takes from it
@@ -3155,6 +3166,12 @@ bool ViewerController::closeTab(int index) {
     if(closingActive)d->goToTarget();
     return true;
 }QVariantList ViewerController::commands() const{
+    if(!d->language.changed&&!d->commandRows.isEmpty()&&d->commandRowsFor==d->bindings){
+        d->commandRowsFor=d->bindings; // the same object again, which the next read compares at once
+        return d->commandRows;
+    }
+    if(auto* app=QCoreApplication::instance())app->installEventFilter(&d->language);
+    d->language.changed=false;
     QVariantList rows;
     for(const auto& cmd:registry){
         const QString id=QString::fromStdString(cmd.id),binding=d->bindings.value(id).toString();
@@ -3165,6 +3182,8 @@ bool ViewerController::closeTab(int index) {
         rows.append(QVariantMap{{"id",id},{"label",QCoreApplication::translate("Commands",cmd.label.c_str())},{"binding",binding},
             {"scope",QString::fromStdString(cmd.scope)},{"hold",cmd.hold},{"repeat",cmd.repeat},{"steps",steps}});
     }
+    d->commandRowsFor=d->bindings;
+    d->commandRows=rows;
     return rows;
 }
 QString ViewerController::boundaryMode() const{return d->boundary;}
