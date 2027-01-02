@@ -1,5 +1,7 @@
 # Review of the joining work of batch 26
 
+**The fixes up to `ae5d83d2` are confirmed, on condition of their runs: see "Second look" at the end.** What stands before that is about `536ea72e`.
+
 **No run shows yet that this head compiles.** The logs of both runs were still empty when this was written. This review was done by reading only.
 
 - **Verdict: APPROVED, on condition of the rows under "What the lead checks".** Nothing blocking was found.
@@ -122,3 +124,48 @@ The lines are those of `tests/batch26_join_tests.cpp` at `536ea72e`, where no ot
 - Everything that only a run can show. Nothing was built or run for this review.
 - A real sync program, a real loss of the graphics card, and a screen reader.
 - How anything looks: no picture of the window was seen.
+
+## Second look: the fixes at `ae5d83d2`
+
+**APPROVED, on condition of the runs named below.** Nothing blocking was found. Nothing shows yet that this head compiles: the logs of both new runs were empty when this was written.
+
+- **Reviewed:** `git diff 536ea72e ae5d83d2`, by the same reviewer, by reading only.
+- **Left out:** what came with `fc7753f8`, the merge of `lead/integrate-25`. It had no conflict and brought `1ea9efbf`, reviewed above, and longer limits for two tests.
+
+### The findings
+
+| Finding | Result |
+|---|---|
+| 1. A compared photo is downloaded again | Fixed. `fetchEnded()` takes the photo out of `m_asked` whatever came of the download. No wish gets lost by it: the job goes on by itself and reads the photo that has come in |
+| 2. A double press on a drive that doesn't answer | Fixed. `stalled` counts when the warning was never said in a window that shows nothing, or was said at least a second ago. So closing again also works once the card is back |
+| 3. The same second for the other questions | Fixed, in `onClosing`. That is the right place: `TransferFlow.mayClose()` runs first, and lets the second press through by itself when its question is open or a rename has failed |
+
+Notes 4 to 8 are left for 1.1, and so are the two points that the author found. That is fine.
+
+### Can a window that shows nothing now stay open for ever?
+
+No.
+
+- **Presses in quick succession.** `saidAt` is set when something is said for the first time, and not by a press. So a press within the second doesn't make it longer, and the first press after it gets through.
+- **A question that comes again.** `saidAt` starts anew only when `asked`, `toRead` or `marksProblem` changes, which means that there is something else to read. That can happen one after the other: a rename is waited for, it fails, the marks are being written, one couldn't be saved. Each step takes one second and one press at most, and none of them starts again by itself.
+- **The window closes by itself.** `TransferFlow` sets `closePhase` back before it closes the window, and that takes back `asked` at once. So its own closing isn't refused. A mark that was lost less than a second ago does refuse it. That is right, because the message has just come, and the next press counts.
+- **A clock that is set back or forward** can end the second early, or make it last a moment longer, but never hold the window.
+- **A key that is held** closes nothing for a second. Held longer, it closes the window, if the system repeats the key. Marks had that before this fix too. Minor: the comments in `UnseenClosing.qml` and `SavingMarks.qml` promise more than that.
+
+### Does a window that shows everything close as before?
+
+Yes. `tooSoon()` is only asked when the window is blind, and the rest of the line is unchanged. `askedUnseen` is 0 there, so a drive that doesn't answer lets the window close at once, as before. One case is new, and meant: the card comes back within a second of the warning. The dialog can be seen then, and "Close anyway" works at once.
+
+### The tests
+
+- **`closingWhileFilesAreMoved`** still proves what it was for. The first message and the warning are compared as before, and so are the files. For the row "to the trash, which refuses", `problem` is read before the first new press, and the test fails if it stays empty or if the window closes by itself before. What it no longer shows is that one press is enough. That isn't true any more within the second, and `closingUnseenCanBeReadFirst` has both sides of it.
+- **`closingUnseenCanBeReadFirst`** presses again and again, in short steps, until the window is gone. So it would also see a second that each press makes longer.
+- **The three faults** are each aimed at the changed line. With them the new function for finding 1, all five rows of `closingUnseenCanBeReadFirst`, and three rows of `closingUnseenWaitsForTheMarks` have to fail ("they fail" and the two with "no answer").
+- No fixed sleep and no deadline under 10 s was added. No compile error was found by reading.
+
+### What the lead checks for this head
+
+1. **The plain run:** `batch26_join` is green with all its rows, within its limit of 240 s.
+2. **The run with the faults:** exactly the rows above are red, each at its second press or, for finding 1, where the photo should be offered.
+3. **The whole suite** on this head, above all `render_reuse_app`, `culling_ui` (`aDriveThatDoesntAnswerLetsTheWindowClose`), `b1_followup_ui`, `operation_journal_ui` and `compare_panes_ui`.
+4. What is listed above for Windows and for the thirteen faults.
