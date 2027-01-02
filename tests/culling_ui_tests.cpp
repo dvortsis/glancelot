@@ -435,6 +435,43 @@ private slots:
         QVERIFY(!toast->isVisible() || place(toast).top() >= place(part("topBar")).bottom()); // no room, no note
         QVERIFY(allWritten(media));
     }
+    // With large text a low window has no room above the bar. What a key did is then said inside it, and no panel and no button is under it.
+    void theAnswerToAMarkHasItsPlace() {
+        Photos media(3); QVERIFY(openPhotos(media));
+        auto* timer = h->object("cullingFeedbackTimer"); auto* said = part("cullingFeedback"); auto* bar = part("cullingBar"); QVERIFY(timer && said && bar);
+        const QVariant before = timer->property("interval");
+        const auto back = qScopeGuard([&] {
+            QMetaObject::invokeMethod(timer, "stop"); timer->setProperty("interval", before);
+            h->viewer.setMetadataVisible(false); h->viewer.setFilmstripVisible(false);
+        });
+        timer->setProperty("interval", 10 * kWait); // one answer for all sizes
+        h->viewer.setTextScale(2); h->viewer.setFilmstripVisible(true);
+        QVERIFY(culling->mark("rate-3", {media.path(2)})); // not the photo on the canvas, so the bar alone can't say it
+        QTRY_VERIFY_WITH_TIMEOUT(said->isVisible(), kWait);
+        QStringList wrong; int inside = 0, above = 0;
+        for (const bool details : {false, true}) for (int height = 360; height <= 520; height += 20) {
+            h->viewer.setMetadataVisible(details); h->window->resize(540, height);
+            QTRY_VERIFY_WITH_TIMEOUT(h->window->size() == QSize(540, height) && part("metadataHud")->isVisible() == details, kWait);
+            QMetaObject::invokeMethod(h->window, "wakeHud");
+            for (int i = 0; i < 3; ++i) { QCoreApplication::processEvents(); h->window->grabWindow(); }
+            const QRectF box = place(said);
+            const QString when = QString("540x%1%2: ").arg(height).arg(details ? " with the details" : "");
+            if (!said->isVisible()) { wrong << when + "nothing is said"; continue; }
+            if (bar->isVisible()) ++(place(bar).contains(box.center()) ? inside : above);
+            QStringList others{"topBar", "filmstrip"}; if (details) others << "metadataHud";
+            for (const QString& name : others) if (const QRectF shared = box.intersected(place(part(name.toLatin1().constData()))); shared.width() > 1 && shared.height() > 1) wrong << when + "over " + name;
+            if (!bar->isVisible()) continue;
+            for (const char* name : {"cullingStar1", "cullingStar5", "cullingTag", "cullingLabel-red", "cullingLabel-blue", "cullingNextUnreviewed", "cullingAdvanceButton"}) {
+                if (!part(name)->isVisible()) continue;
+                const QRectF button = place(part(name)), shared = box.intersected(button).adjusted(2, 2, -2, -2); // the text is a little higher than a row, and may reach into the gap
+                if (shared.width() > 0 && shared.height() > 0) wrong << when + "over " + name;
+                if (!place(bar).contains(button)) wrong << when + name + " isn't inside the bar";
+            }
+        }
+        QVERIFY2(wrong.isEmpty(), qPrintable(wrong.join("; ")));
+        QVERIFY2(inside > 0 && above > 0, qPrintable(QString("%1 inside, %2 above").arg(inside).arg(above))); // or it looked at one place only
+        QVERIFY(allWritten(media));
+    }
     // The shown mark goes back, and the notice names the photo.
     void aMarkThatCantBeRecordedIsTakenBack() {
         Photos media(2); QVERIFY(openPhotos(media));

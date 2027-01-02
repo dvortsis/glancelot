@@ -47,7 +47,8 @@ UiDialog {
     // The question before a reset. The command "Reset workspace layout" asks it too, without the settings behind it.
     readonly property bool asking: resetConfirm.visible
     function askReset(what) { resetConfirm.ask(what) }
-    readonly property bool wide: availableWidth >= 600
+    readonly property bool wide: availableWidth >= Math.max(600, 400 * Theme.textScale) // large text needs the sidebar's room for the settings
+    readonly property bool cramped: !wide && tight && parent.height < 480 && Theme.textScale > 1.25 // smaller gaps, so that the page shows a whole row
     readonly property var sections: [
         { id: "appearance", label: qsTr("Appearance"), icon: "appearance" },
         { id: "viewing", label: qsTr("Viewing"), icon: "eye" },
@@ -345,7 +346,7 @@ UiDialog {
     GridLayout {
         anchors.fill: parent
         columns: dialog.wide ? 2 : 1
-        rowSpacing: Theme.gapMd
+        rowSpacing: dialog.cramped ? Theme.gapXs : Theme.gapMd
         columnSpacing: Theme.gapXl
 
         ColumnLayout {
@@ -353,7 +354,7 @@ UiDialog {
             Layout.preferredWidth: dialog.wide ? 200 : -1
             Layout.fillWidth: !dialog.wide
             Layout.fillHeight: dialog.wide
-            spacing: Theme.gapSm
+            spacing: dialog.cramped ? Theme.gapXs : Theme.gapSm
 
             UiTextField {
                 id: settingsSearch
@@ -435,25 +436,25 @@ UiDialog {
                     description: qsTr("Scale interface text and controls proportionally.")
                     visible: dialog.rowMatches(label, description)
                     modified: Math.abs(viewer.textScale - 1.0) > 0.01
-                    RowLayout {
+                    Row {
+                        id: textSizes
+                        objectName: "textSizeChoice"
+                        readonly property var sizes: [1, 1.25, 1.5, 2]
+                        // A size between two of them, from a settings file, counts as the nearer one.
+                        readonly property real chosen: sizes.reduce((best, size) => Math.abs(size - viewer.textScale) < Math.abs(best - viewer.textScale) ? size : best)
                         spacing: Theme.gapXs
-                        UiButton {
-                            text: "100%"
-                            selected: viewer.textScale < 1.15
-                            onClicked: viewer.textScale = 1.0
-                            Accessible.name: qsTr("100% text scale")
-                        }
-                        UiButton {
-                            text: "125%"
-                            selected: viewer.textScale >= 1.15 && viewer.textScale < 1.4
-                            onClicked: viewer.textScale = 1.25
-                            Accessible.name: qsTr("125% text scale")
-                        }
-                        UiButton {
-                            text: "150%"
-                            selected: viewer.textScale >= 1.4
-                            onClicked: viewer.textScale = 1.5
-                            Accessible.name: qsTr("150% text scale")
+                        Accessible.role: Accessible.Grouping
+                        Accessible.name: qsTr("Text size")
+                        Repeater {
+                            model: textSizes.sizes
+                            delegate: ChoiceButton {
+                                required property real modelData
+                                objectName: "textSize-" + Math.round(modelData * 100)
+                                text: qsTr("%1%").arg(Math.round(modelData * 100))
+                                selected: textSizes.chosen === modelData
+                                onClicked: viewer.textScale = modelData
+                                Accessible.name: qsTr("%1% text scale").arg(Math.round(modelData * 100))
+                            }
                         }
                     }
                 }
@@ -474,6 +475,7 @@ UiDialog {
                 }
                 UiButton {
                     objectName: "reset-appearance"
+                    Layout.maximumWidth: parent.width
                     text: qsTr("Reset appearance to defaults…")
                     variant: "outline"
                     Layout.topMargin: Theme.gapSm
@@ -543,6 +545,7 @@ UiDialog {
                 }
                 UiButton {
                     objectName: "reset-viewing"
+                    Layout.maximumWidth: parent.width
                     text: qsTr("Reset viewing to defaults…")
                     variant: "outline"
                     Layout.topMargin: Theme.gapSm
@@ -734,7 +737,9 @@ UiDialog {
                     enabled: !paneLayout.locked && !dialog.layoutSaving
                     onToggled: paneLayout.freeze(paneId,checked)
                 }
-                RowLayout {
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: Theme.gapXs
                     UiButton {
                         text: qsTr("Move earlier")
                         enabled: !paneLayout.locked && !paneLayout.panes[paneChoice.ids[paneChoice.currentIndex]].frozen
@@ -841,6 +846,7 @@ UiDialog {
                 }
                 UiButton {
                     objectName: "reset-browsing"
+                    Layout.maximumWidth: parent.width
                     text: qsTr("Reset browsing to defaults…")
                     variant: "outline"
                     Layout.topMargin: Theme.gapSm
@@ -852,7 +858,7 @@ UiDialog {
             // The heading and the search field stay above the scrolling part, so the field that has the focus never scrolls
             // out of sight while the highlight moves down a long list.
             ColumnLayout {
-                spacing: Theme.gapSm
+                spacing: dialog.cramped ? Theme.gapXs : Theme.gapSm
                 PageHeading { text: qsTr("Controls") }
                 UiTextField {
                     id: commandSearch
@@ -924,8 +930,11 @@ UiDialog {
                                 // The message takes its place a moment later than it is told. Only for the row that the keyboard is on, so that
                                 // a page which the person has moved on stays there.
                                 onHeightChanged: if (shortcut.activeFocus || (choice.item && choice.item.focusedAnswer)) Qt.callLater(revealNews)
+                                readonly property real boxWidth: Math.round(168 * (1 + Math.max(0, Theme.textScale - 1) / 2))
+                                // Large text in a narrow window: the shortcut goes under the name, or the name would be a column of single words.
+                                readonly property bool stacked: width > 0 && width - boxWidth - columnSpacing < 150 * Theme.textScale
                                 width: commandRows.width
-                                columns: 2
+                                columns: stacked ? 1 : 2
                                 columnSpacing: Theme.gapSm
                                 rowSpacing: Theme.gapXs
                                 visible: command !== null
@@ -935,6 +944,8 @@ UiDialog {
                                     id: runButton
                                     Layout.fillWidth: true
                                     alignment: Qt.AlignLeft
+                                    leftPadding: commandRow.stacked ? Theme.gapSm : Theme.gapMd
+                                    rightPadding: leftPadding
                                     text: commandRow.label
                                     selected: commandRow.highlighted
                                     foreground: commandRow.reason.length ? Theme.muted : Theme.text // muted, not opacity: keeps 4.5:1
@@ -945,6 +956,7 @@ UiDialog {
                                     Accessible.selected: selected
                                     Accessible.onPressAction: clicked()
                                     onActiveFocusChanged: if (activeFocus) commandRow.follow()
+                                    onVisualFocusChanged: if (visualFocus && commandRow.stacked) Qt.callLater(commandRow.settings.revealItem, runButton) // back from the shortcut
                                     onClicked: dialog.run(commandRow.commandId)
                                     Keys.onUpPressed: commandRow.step(-1)
                                     Keys.onDownPressed: commandRow.step(1)
@@ -982,11 +994,12 @@ UiDialog {
                                 ShortcutRecorder {
                                     id: shortcut
                                     objectName: "shortcutRecorder-" + commandRow.commandId
-                                    Layout.preferredWidth: 168
+                                    Layout.preferredWidth: commandRow.boxWidth
                                     commandId: commandRow.commandId
                                     commandLabel: commandRow.label
                                     binding: commandRow.command ? commandRow.command.binding : ""
                                     onActiveFocusChanged: if (activeFocus) commandRow.follow()
+                                    onVisualFocusChanged: if (visualFocus && commandRow.stacked) Qt.callLater(commandRow.settings.revealItem, shortcut) // not for a press: it would miss its release
                                     onRecordingChanged: if (recording) commandRow.settings.tellBinding(commandRow.commandId, "", false)
                                     // Saved after these handlers return, because saving changes the command list this row reads.
                                     onCommitted: sequence => Qt.callLater(commandRow.settings.saveBinding, commandRow.commandId, commandRow.label, sequence)
@@ -1003,7 +1016,7 @@ UiDialog {
                                         recorder: shortcut
                                         onFocusedAnswerChanged: if (focusedAnswer) commandRow.settings.revealItem(focusedAnswer)
                                     }
-                                    Layout.columnSpan: 2
+                                    Layout.columnSpan: commandRow.columns
                                     Layout.fillWidth: true
                                     Layout.preferredWidth: 0 // its text must not widen the columns
                                     Layout.leftMargin: Theme.gapMd // under the name of the command
@@ -1014,7 +1027,7 @@ UiDialog {
                                     visible: commandRow.commandId !== "" && commandRow.settings.bindingAt === commandRow.commandId && text.length > 0 && shortcut.wanted === ""
                                     text: commandRow.settings.bindingMessage
                                     color: commandRow.settings.bindingFailed ? Theme.danger : Theme.text
-                                    Layout.columnSpan: 2
+                                    Layout.columnSpan: commandRow.columns
                                     Layout.preferredWidth: 0
                                     Layout.leftMargin: Theme.gapMd
                                 }
@@ -1027,6 +1040,7 @@ UiDialog {
                     }
                     UiButton {
                         objectName: "reset-shortcuts"
+                        Layout.maximumWidth: parent.width
                         text: qsTr("Restore default shortcuts…")
                         variant: "outline"
                         Layout.topMargin: Theme.gapSm
@@ -1050,7 +1064,8 @@ UiDialog {
                     text: qsTr("Export settings to a portable JSON file for backup or transfer between computers, or import settings to restore them.")
                     visible: dialog.rowMatches("Settings management", text)
                 }
-                RowLayout {
+                Flow { // under each other where both don't fit
+                    Layout.fillWidth: true
                     spacing: Theme.gapSm
                     visible: dialog.rowMatches("Settings management", "Export import backup reset")
                     UiButton {
@@ -1066,6 +1081,7 @@ UiDialog {
                 }
                 UiButton {
                     objectName: "reset-all"
+                    Layout.maximumWidth: parent.width
                     text: qsTr("Reset all settings to defaults…")
                     variant: "danger-quiet"
                     Layout.topMargin: Theme.gapXs

@@ -21,10 +21,7 @@ Rectangle {
     border.width: Theme.borderWidth
 
     function formatBytes(bytes) {
-        if (bytes < 1024) return qsTr("%1 B").arg(bytes)
-        if (bytes < 1024 * 1024) return qsTr("%1 KB").arg((bytes / 1024).toFixed(1))
-        if (bytes < 1024 * 1024 * 1024) return qsTr("%1 MB").arg((bytes / (1024 * 1024)).toFixed(1))
-        return qsTr("%1 GB").arg((bytes / (1024 * 1024 * 1024)).toFixed(2))
+        return Qt.locale().formattedDataSize(bytes, 1, Locale.DataSizeTraditionalFormat) // as in the grid and in the details
     }
 
     ColumnLayout {
@@ -101,7 +98,7 @@ Rectangle {
             text: {
                 if (!root.service) return ""
                 const s = root.service
-                return qsTr("%1 of %2 items (%3 / %4) — %5%").arg(s.completedItems).arg(s.totalItems)
+                return qsTr("%1 of %2 items (%3 / %4) — %5%").arg(s.completedItems.toLocaleString(Qt.locale(), "f", 0)).arg(s.totalItems.toLocaleString(Qt.locale(), "f", 0))
                        .arg(root.formatBytes(s.transferredBytes)).arg(root.formatBytes(s.totalBytes)).arg(Math.round(s.progress * 100))
             }
             color: Theme.muted

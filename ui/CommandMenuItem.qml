@@ -39,10 +39,20 @@ MenuItem {
         padding: 0; topPadding: Theme.gapXxs; bottomPadding: Theme.gapXxs
         contentItem: Rectangle { implicitWidth: 120; implicitHeight: Theme.borderWidth; color: Theme.border }
     }
+    component Back: Rectangle { // behind a menu's row. The fill is faint in every palette, so the row that the keys have chosen gets the focus ring too.
+        required property var row
+        property bool chosen: row.visualFocus
+        objectName: "menuRowBack"
+        radius: Theme.radiusSmall
+        color: row.highlighted || row.hovered ? Theme.hover : "transparent"
+        border.width: chosen ? Theme.focusWidth : 0
+        border.color: Theme.focusRing
+    }
     component Backdrop: Rectangle { // a command menu's background, which sets the menu's width: its widest row. The menu's margins keep it in the window.
         property Menu menu
+        property int least: 368
         implicitWidth: {
-            let widest = 368
+            let widest = least
             for (let i = 0; menu && i < menu.count; ++i) { const row = menu.itemAt(i); if (row && row.available) widest = Math.max(widest, row.fullWidth + 2 * Theme.gapXs) }
             return widest
         }
@@ -91,5 +101,5 @@ MenuItem {
             font.pixelSize: Theme.textSmall
         }
     }
-    background: Rectangle { radius: Theme.radiusSmall; color: item.highlighted || item.hovered ? Theme.hover : "transparent" }
+    background: Back { row: item }
 }

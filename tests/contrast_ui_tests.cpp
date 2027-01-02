@@ -402,6 +402,7 @@ private slots:
     void everySelectedItemHasAPrimaryMark_data() {
         QTest::addColumn<QStringList>("kinds");
         QTest::newRow("in the grid") << QStringList{"grid item", "folder", "favourite", "view button", "button that stays on", "type chip"};
+        QTest::newRow("in the filter's line") << QStringList{"filter pin"};
         QTest::newRow("in the settings") << QStringList{"palette card"};
         QTest::newRow("beside the photo") << QStringList{"filmstrip photo"}; // the last one, because it leaves the grid
     }
@@ -409,6 +410,8 @@ private slots:
         QFETCH(QStringList, kinds);
         item("settingsButton")->forceActiveFocus(Qt::TabFocusReason); // a focused item shows the focus ring instead
         if (kinds.contains("type chip")) h->fileGrid.setKindFilter("image");
+        if (kinds.contains("filter pin")) { h->fileGrid.setFilter("p", true); QTRY_VERIFY_WITH_TIMEOUT(item("gridFilterBar")->isVisible(), kWait); }
+        const auto unfiltered = qScopeGuard([&] { if (kinds.contains("filter pin")) { h->fileGrid.setFilterPersistent(false); h->fileGrid.clearFilter(); } });
         h->fileGrid.select(h->fileGrid.rowOf(photo(2)));
         if (kinds.contains("favourite")) h->favorites.setCurrentDirectory(files.path()); // as app/main.cpp does
         if (kinds.contains("palette card")) {
@@ -429,6 +432,7 @@ private slots:
         const auto one = [&](const QString& kind, bool selected) -> QQuickItem* {
             if (kind == "grid item") return cell(selected ? 2 : 3);
             if (kind == "button that stays on") return item(selected ? "foldersToggle" : "openButton");
+            if (kind == "filter pin") return item(selected ? "gridFilterPersistenceButton" : "gridFilterClearButton");
             if (kind == "palette card" || kind == "filmstrip photo") {
                 const bool card = kind == "palette card";
                 for (auto* candidate : within(item(card ? "paletteGrid" : "filmstripList"))) {
@@ -476,6 +480,68 @@ private slots:
             for (const QString& kind : left) misses << kind + where + ": the mark isn't drawn";
         }
         QVERIFY2(misses.isEmpty(), qPrintable(QString("%1 misses:\n").arg(misses.size()) + misses.join("\n")));
+    }
+    // MENU-ROW-CONTRAST: the fill of the row that a key has chosen is faint in every palette. The focus ring around it isn't.
+    void theMenuRowChosenByKeyStandsOut_data() {
+        QTest::addColumn<QString>("menu");
+        for (const char* menu : {"markFilterMenu", "gridContextMenu", "folderRowMenu", "favoriteItemMenu", "fileOrder"}) QTest::newRow(menu) << QString(menu);
+    }
+    void theMenuRowChosenByKeyStandsOut() {
+        QFETCH(QString, menu);
+        const bool list = menu == "fileOrder"; // a UiComboBox in the settings
+        if (list) {
+            QVERIFY(QMetaObject::invokeMethod(h->object("settingsDialog"), "openSection", Q_ARG(QVariant, QStringLiteral("browsing")), Q_ARG(QVariant, false)));
+            QTRY_VERIFY_WITH_TIMEOUT(h->object("settingsDialog")->property("opened").toBool() && item(menu), kWait);
+            // The dialog gives the focus to the button of the section a moment later.
+            QTRY_VERIFY_WITH_TIMEOUT(h->window->activeFocusItem() && h->window->activeFocusItem()->property("text").toString() == "Browsing", kWait);
+            item(menu)->forceActiveFocus(Qt::TabFocusReason);
+            QVERIFY(item(menu)->hasActiveFocus());
+            QTest::keyClick(h->window, Qt::Key_Space);
+        } else if (menu == "folderRowMenu") h->object("folderRowMenu")->setProperty("path", files.path()); // its rows need a folder
+        if (menu == "gridContextMenu") { // its rows are on only while the grid has the keys, and the test before left it
+            showGrid(); if (QTest::currentTestFailed()) return;
+            QMetaObject::invokeMethod(item("photoGrid"), "focusGrid");
+            QTRY_COMPARE_WITH_TIMEOUT(h->window->property("focusRegion").toString(), QString("grid"), kWait);
+        }
+        if (!list) QVERIFY(QMetaObject::invokeMethod(h->object(menu.toUtf8().constData()), "open"));
+        QObject* popup = list ? item(menu)->property("popup").value<QObject*>() : h->object(menu.toUtf8().constData());
+        QVERIFY(popup);
+        const auto closed = qScopeGuard([&] {
+            QMetaObject::invokeMethod(popup, "close"); (void)QTest::qWaitFor([&] { return !popup->property("visible").toBool(); }, kWait);
+            if (menu == "gridContextMenu") QMetaObject::invokeMethod(h->window, "invoke", Q_ARG(QVariant, QStringLiteral("view-preview"))); // where each row begins
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(popup->property("opened").toBool(), kWait);
+        const auto ringed = [&] {
+            QList<QQuickItem*> rows;
+            for (auto* back : namedAll(h->window, "menuRowBack")) if (back->isVisible() && back->height() > 0 && outlineOf(back).width >= 2) rows << back;
+            return rows;
+        };
+        if (!list) QCOMPARE(ringed().size(), 0); // no key yet
+        for (int i = 0; i < 12 && (i == 0 || ringed().isEmpty()); ++i) { QTest::keyClick(h->window, Qt::Key_Down); QCoreApplication::processEvents(); }
+        QCOMPARE(ringed().size(), 1);
+        QQuickItem* row = ringed().first();
+        double weakest = 100;
+        QStringList misses;
+        const auto look = [&](const QString& palette) {
+            const QImage image = h->window->grabWindow();
+            const QRectF box = sceneRect(row);
+            const int y = int(box.center().y()), left = int(std::ceil(box.left()));
+            if (left < 3 || !image.rect().contains(left, y)) { misses << palette + ": outside the window"; return; }
+            const QColor line = image.pixelColor(left + 1, y), around = image.pixelColor(left - 2, y);
+            weakest = std::min(weakest, contrastRatio(line, around));
+            if (line != token("focusRing") || contrastRatio(line, around) < kMinimum) misses << QString("%1 %2 on %3").arg(palette, line.name(), around.name());
+        };
+        for (const bool dark : {false, true}) for (const auto& entry : h->theme.families()) {
+            const QString family = entry.toMap().value("id").toString();
+            if (menu != "markFilterMenu" && std::find(std::begin(kFamilies), std::end(kFamilies), family) == std::end(kFamilies)) continue; // all draw the same item
+            setTheme(family, dark);
+            if (QTest::currentTestFailed()) return;
+            look(family + (dark ? " dark" : " light"));
+        }
+        QVERIFY(h->viewer.setProperty("highContrast", true)); QCoreApplication::processEvents();
+        look("high contrast");
+        qInfo("%s: the ring has at least %.2f:1", qPrintable(menu), weakest);
+        QVERIFY2(misses.isEmpty(), qPrintable(misses.join("; ")));
     }
 };
 

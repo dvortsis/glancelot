@@ -126,7 +126,8 @@ class DialogFrameUiTests : public QObject {
         if (!favorites) favorites = h->window->findChild<QQuickItem*>("favoritesList");
         QTRY_VERIFY_WITH_TIMEOUT(favorites && favorites->isVisible(), kWait);
         favorites->setProperty("currentIndex", 0);
-        favorites->forceActiveFocus(Qt::TabFocusReason);
+        // A window of its own counts as active as soon as the main one is. It takes keys only when it is the one with the focus.
+        QTRY_VERIFY_WITH_TIMEOUT([&] { if (QGuiApplication::focusWindow() != window) window->requestActivate(); favorites->forceActiveFocus(Qt::TabFocusReason); return QGuiApplication::focusWindow() == window && favorites->hasActiveFocus(); }(), kWait);
         QTest::keyClick(window, Qt::Key_Menu);
         QObject* menu = object("favoriteItemMenu");
         QTRY_VERIFY_WITH_TIMEOUT(menu && menu->property("opened").toBool(), kWait);
@@ -648,8 +649,10 @@ private slots:
         const auto back = qScopeGuard([&] { h->monitor.redockPane("tree"); });
         QTRY_VERIFY_WITH_TIMEOUT(host(), kWait);
         host()->requestActivate();
-        QTRY_VERIFY_WITH_TIMEOUT(host()->isActive(), kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(QGuiApplication::focusWindow(), host(), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(h->window->property("paneMigrationStates").toMap().isEmpty(), kWait); // the focus that the tree had is back
         openAlias(host());
+        if (QTest::currentTestFailed()) return;
         QObject* dialog = object("favoriteAliasDialog");
         QTRY_VERIFY_WITH_TIMEOUT(isOpen(dialog), kWait);
         QCOMPARE(frameOf(dialog)->window(), host());

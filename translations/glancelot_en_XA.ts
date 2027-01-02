@@ -362,8 +362,32 @@
 <context>
     <name>DeleteFlow</name>
     <message>
+        <source>Recycle Bin</source>
+        <translation>[Réçýçlé Bîñ]</translation>
+    </message>
+    <message>
+        <source>Trash</source>
+        <translation>[Tràsh]</translation>
+    </message>
+    <message>
         <source>The last move to the %1 hasn&apos;t started yet.</source>
         <translation>[Thé làst mõvé tõ thé %1 hàsñ&apos;t stàrtéd ýét.]</translation>
+    </message>
+    <message>
+        <source>1 file</source>
+        <translation>[1 fîlé]</translation>
+    </message>
+    <message>
+        <source>%1 files</source>
+        <translation>[%1 fîlés]</translation>
+    </message>
+    <message>
+        <source>1 folder</source>
+        <translation>[1 fõldér]</translation>
+    </message>
+    <message>
+        <source>%1 folders</source>
+        <translation>[%1 fõldérs]</translation>
     </message>
     <message>
         <source>Move this item to the %1?</source>
@@ -372,6 +396,22 @@
     <message>
         <source>Move %1 items to the %2?</source>
         <translation>[Mõvé %1 îtéms tõ thé %2?]</translation>
+    </message>
+    <message>
+        <source>Nothing can be moved</source>
+        <translation>[Ñõthîñg çàñ bé mõvéd]</translation>
+    </message>
+    <message>
+        <source>Move this folder to the %1?</source>
+        <translation>[Mõvé thîs fõldér tõ thé %1?]</translation>
+    </message>
+    <message>
+        <source>Move this file to the %1?</source>
+        <translation>[Mõvé thîs fîlé tõ thé %1?]</translation>
+    </message>
+    <message>
+        <source>Wait for the current move to the %1 to finish.</source>
+        <translation>[Wàît fõr thé çûrréñt mõvé tõ thé %1 tõ fîñîsh.]</translation>
     </message>
     <message>
         <source>Moved 1 item to the %1. You can restore it from there.</source>
@@ -394,16 +434,40 @@
         <translation>[Nõt mõvéd ýét.]</translation>
     </message>
     <message>
+        <source>folder</source>
+        <translation>[fõldér]</translation>
+    </message>
+    <message>
+        <source>file</source>
+        <translation>[fîlé]</translation>
+    </message>
+    <message>
+        <source>link</source>
+        <translation>[lîñk]</translation>
+    </message>
+    <message>
         <source>link only</source>
         <translation>[lîñk õñlý]</translation>
+    </message>
+    <message>
+        <source>and %1 more</source>
+        <translation>[àñd %1 mõré]</translation>
     </message>
     <message>
         <source>Moved %1 of %2 items to the %3</source>
         <translation>[Mõvéd %1 õf %2 îtéms tõ thé %3]</translation>
     </message>
     <message>
+        <source>Nothing was moved to the %1</source>
+        <translation>[Ñõthîñg wàs mõvéd tõ thé %1]</translation>
+    </message>
+    <message>
         <source>Move anyway</source>
         <translation>[Mõvé àñýwàý]</translation>
+    </message>
+    <message>
+        <source>Move to %1</source>
+        <translation>[Mõvé tõ %1]</translation>
     </message>
     <message>
         <source>This item was left in place:</source>
@@ -426,12 +490,44 @@
         <translation>[Çlõsé]</translation>
     </message>
     <message>
+        <source>Cancel</source>
+        <translation>[Çàñçél]</translation>
+    </message>
+    <message>
         <source>You can restore moved items from the %1.</source>
         <translation>[Ýõû çàñ réstõré mõvéd îtéms frõm thé %1.]</translation>
     </message>
     <message>
         <source>Only the selected items are moved. You can restore them from the %1.</source>
         <translation>[Õñlý thé séléçtéd îtéms àré mõvéd. Ýõû çàñ réstõré thém frõm thé %1.]</translation>
+    </message>
+    <message>
+        <source>Only these items are moved; other files with the same names stay. You can restore them from the %1.</source>
+        <translation>[Õñlý thésé îtéms àré mõvéd; õthér fîlés wîth thé sàmé ñàmés stàý. Ýõû çàñ réstõré thém frõm thé %1.]</translation>
+    </message>
+    <message>
+        <source>Only these items are moved. Other files that share their names stay where they are. You can restore moved items from the %1.</source>
+        <translation>[Õñlý thésé îtéms àré mõvéd. Õthér fîlés thàt shàré théîr ñàmés stàý whéré théý àré. Ýõû çàñ réstõré mõvéd îtéms frõm thé %1.]</translation>
+    </message>
+    <message>
+        <source>Processed %1 of %2</source>
+        <translation>[Prõçésséd %1 õf %2]</translation>
+    </message>
+    <message>
+        <source>Stopping after the current item…</source>
+        <translation>[Stõppîñg àftér thé çûrréñt îtém…]</translation>
+    </message>
+    <message>
+        <source>Items already moved stay in the %1.</source>
+        <translation>[Îtéms àlréàdý mõvéd stàý îñ thé %1.]</translation>
+    </message>
+    <message>
+        <source>Stopping…</source>
+        <translation>[Stõppîñg…]</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>[Stõp]</translation>
     </message>
     <message>
         <source>Close this message</source>
@@ -450,12 +546,104 @@
         <translation>[Ît çhàñgéd àftér ît wàs shõwñ héré, sõ ît stàýs îñ plàçé. Çhéçk ît, théñ trý àgàîñ.]</translation>
     </message>
     <message>
+        <source>It&apos;s a device or system file.</source>
+        <translation>[Ît&apos;s à dévîçé õr sýstém fîlé.]</translation>
+    </message>
+    <message>
+        <source>It can&apos;t be moved.</source>
+        <translation>[Ît çàñ&apos;t bé mõvéd.]</translation>
+    </message>
+    <message>
+        <source>It was already moved or deleted.</source>
+        <translation>[Ît wàs àlréàdý mõvéd õr délétéd.]</translation>
+    </message>
+    <message>
+        <source>It changed after you confirmed, so it was left in place.</source>
+        <translation>[Ît çhàñgéd àftér ýõû çõñfîrméd, sõ ît wàs léft îñ plàçé.]</translation>
+    </message>
+    <message>
+        <source>You don&apos;t have permission to move it.</source>
+        <translation>[Ýõû dõñ&apos;t hàvé pérmîssîõñ tõ mõvé ît.]</translation>
+    </message>
+    <message>
+        <source>It&apos;s open in another app. Close it and try again.</source>
+        <translation>[Ît&apos;s õpéñ îñ àñõthér àpp. Çlõsé ît àñd trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>This drive has no %1 that can take it, so it was left in place. Nothing was deleted.</source>
+        <translation>[Thîs drîvé hàs ñõ %1 thàt çàñ tàké ît, sõ ît wàs léft îñ plàçé. Ñõthîñg wàs délétéd.]</translation>
+    </message>
+    <message>
+        <source>Not moved, because you stopped the operation.</source>
+        <translation>[Ñõt mõvéd, béçàûsé ýõû stõppéd thé õpéràtîõñ.]</translation>
+    </message>
+    <message>
+        <source>It couldn&apos;t be moved: %1.</source>
+        <translation>[Ît çõûldñ&apos;t bé mõvéd: %1.]</translation>
+    </message>
+    <message>
+        <source>It couldn&apos;t be moved.</source>
+        <translation>[Ît çõûldñ&apos;t bé mõvéd.]</translation>
+    </message>
+    <message>
+        <source>1 photo</source>
+        <translation>[1 phõtõ]</translation>
+    </message>
+    <message>
+        <source>%1 photos</source>
+        <translation>[%1 phõtõs]</translation>
+    </message>
+    <message>
+        <source>1 .xmp file</source>
+        <translation>[1 .xmp fîlé]</translation>
+    </message>
+    <message>
+        <source>%1 .xmp files</source>
+        <translation>[%1 .xmp fîlés]</translation>
+    </message>
+    <message>
+        <source>Moving to the %1…</source>
+        <translation>[Mõvîñg tõ thé %1…]</translation>
+    </message>
+    <message>
         <source>It was replaced or changed after you selected it, so it stays in place. Check it, select it again, then try again.</source>
         <translation>[Ît wàs réplàçéd õr çhàñgéd àftér ýõû séléçtéd ît, sõ ît stàýs îñ plàçé. Çhéçk ît, séléçt ît àgàîñ, théñ trý àgàîñ.]</translation>
     </message>
     <message>
-        <source>Its ratings stay with it: %1.</source>
-        <translation>[Îts ràtîñgs stàý wîth ît: %1.]</translation>
+        <source>It no longer exists.</source>
+        <translation>[Ît ñõ lõñgér éxîsts.]</translation>
+    </message>
+    <message>
+        <source>Drives and other top-level locations can&apos;t be moved to the %1.</source>
+        <translation>[Drîvés àñd õthér tõp-lévél lõçàtîõñs çàñ&apos;t bé mõvéd tõ thé %1.]</translation>
+    </message>
+    <message>
+        <source>It&apos;s inside another item that&apos;s already included.</source>
+        <translation>[Ît&apos;s îñsîdé àñõthér îtém thàt&apos;s àlréàdý îñçlûdéd.]</translation>
+    </message>
+    <message>
+        <source>It can&apos;t be read, or it&apos;s reached through a link.</source>
+        <translation>[Ît çàñ&apos;t bé réàd, õr ît&apos;s réàçhéd thrõûgh à lîñk.]</translation>
+    </message>
+    <message>
+        <source>It&apos;s on a read-only drive.</source>
+        <translation>[Ît&apos;s õñ à réàd-õñlý drîvé.]</translation>
+    </message>
+    <message>
+        <source>A name in its path ends in a dot or a space. Rename it with the app or system that made it, then try again.</source>
+        <translation>[À ñàmé îñ îts pàth éñds îñ à dõt õr à spàçé. Réñàmé ît wîth thé àpp õr sýstém thàt màdé ît, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>Its path is too long for the %1. Shorten the name of a folder above it, then try again.</source>
+        <translation>[Îts pàth îs tõõ lõñg fõr thé %1. Shõrtéñ thé ñàmé õf à fõldér àbõvé ît, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>The path of “%1” in it is too long for the %2. Shorten a folder name in that path, then try again.</source>
+        <translation>[Thé pàth õf “%1” îñ ît îs tõõ lõñg fõr thé %2. Shõrtéñ à fõldér ñàmé îñ thàt pàth, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>Not everything in it could be checked, so it can&apos;t be moved. Make sure you can open every folder in it, then try again.</source>
+        <translation>[Ñõt évérýthîñg îñ ît çõûld bé çhéçkéd, sõ ît çàñ&apos;t bé mõvéd. Màké sûré ýõû çàñ õpéñ évérý fõldér îñ ît, théñ trý àgàîñ.]</translation>
     </message>
     <message>
         <source>1 photo stays, because its marks can&apos;t be read or contradict each other.</source>
@@ -484,6 +672,10 @@
     <message>
         <source>Some marks have changed meanwhile, so this is a new list.</source>
         <translation>[Sõmé màrks hàvé çhàñgéd méàñwhîlé, sõ thîs îs à ñéw lîst.]</translation>
+    </message>
+    <message>
+        <source>That list is out of date. Select the items again.</source>
+        <translation>[Thàt lîst îs õût õf dàté. Séléçt thé îtéms àgàîñ.]</translation>
     </message>
     <message>
         <source>Reading the marks again…</source>
@@ -538,24 +730,24 @@
         <translation>[%1 phõtõs stàý, béçàûsé théîr làst màrks wéréñ&apos;t sàvéd.]</translation>
     </message>
     <message>
-        <source>photo</source>
-        <translation>[phõtõ]</translation>
-    </message>
-    <message>
-        <source>photos</source>
-        <translation>[phõtõs]</translation>
-    </message>
-    <message>
         <source>%1 and %2</source>
         <translation>[%1 àñd %2]</translation>
     </message>
     <message>
-        <source>.xmp file</source>
-        <translation>[.xmp fîlé]</translation>
+        <source>%1 (containing %2)</source>
+        <translation>[%1 (çõñtàîñîñg %2)]</translation>
     </message>
     <message>
-        <source>.xmp files</source>
-        <translation>[.xmp fîlés]</translation>
+        <source>%1 (containing at least %2)</source>
+        <translation>[%1 (çõñtàîñîñg àt léàst %2)]</translation>
+    </message>
+    <message>
+        <source>%1 (empty)</source>
+        <translation>[%1 (émptý)]</translation>
+    </message>
+    <message>
+        <source>%1 (all empty)</source>
+        <translation>[%1 (àll émptý)]</translation>
     </message>
     <message>
         <source>Move the rejected photos in “%1” to the %2?</source>
@@ -588,6 +780,18 @@
     <message>
         <source>The selected files and the files that belong with them</source>
         <translation>[Thé séléçtéd fîlés àñd thé fîlés thàt bélõñg wîth thém]</translation>
+    </message>
+    <message>
+        <source>This item can&apos;t be moved:</source>
+        <translation>[Thîs îtém çàñ&apos;t bé mõvéd:]</translation>
+    </message>
+    <message>
+        <source>These items can&apos;t be moved:</source>
+        <translation>[Thésé îtéms çàñ&apos;t bé mõvéd:]</translation>
+    </message>
+    <message>
+        <source>Not included (%1):</source>
+        <translation>[Ñõt îñçlûdéd (%1):]</translation>
     </message>
     <message>
         <source>Some .xmp files may stay, because not everything could be checked.</source>
@@ -628,6 +832,10 @@
     <message>
         <source>Its ratings stay in the folder: %1.</source>
         <translation>[Îts ràtîñgs stàý îñ thé fõldér: %1.]</translation>
+    </message>
+    <message>
+        <source>Its ratings stay with it: %1.</source>
+        <translation>[Îts ràtîñgs stàý wîth ît: %1.]</translation>
     </message>
     <message>
         <source>Each .xmp file goes with its photo, unless another file needs it too.</source>
@@ -1064,6 +1272,14 @@
 <context>
     <name>FolderTree</name>
     <message>
+        <source>Recycle Bin</source>
+        <translation>[Réçýçlé Bîñ]</translation>
+    </message>
+    <message>
+        <source>Trash</source>
+        <translation>[Tràsh]</translation>
+    </message>
+    <message>
         <source>Folders</source>
         <translation>[Fõldérs]</translation>
     </message>
@@ -1076,12 +1292,84 @@
         <translation>[Wîdéñ thé brõwsîñg rõõt tõ thé pàréñt fõldér]</translation>
     </message>
     <message>
+        <source>Unpin folder panel</source>
+        <translation>[Ûñpîñ fõldér pàñél]</translation>
+    </message>
+    <message>
+        <source>Pin folder panel open</source>
+        <translation>[Pîñ fõldér pàñél õpéñ]</translation>
+    </message>
+    <message>
+        <source>Unpin: let the panel hide with the other controls</source>
+        <translation>[Ûñpîñ: lét thé pàñél hîdé wîth thé õthér çõñtrõls]</translation>
+    </message>
+    <message>
+        <source>Pin: keep the panel open and make room for the photo</source>
+        <translation>[Pîñ: kéép thé pàñél õpéñ àñd màké rõõm fõr thé phõtõ]</translation>
+    </message>
+    <message>
+        <source>Favorites</source>
+        <translation>[Fàvõrîtés]</translation>
+    </message>
+    <message>
+        <source>Add current folder to favorites</source>
+        <translation>[Àdd çûrréñt fõldér tõ fàvõrîtés]</translation>
+    </message>
+    <message>
+        <source>Favorite folders</source>
+        <translation>[Fàvõrîté fõldérs]</translation>
+    </message>
+    <message>
+        <source>current folder</source>
+        <translation>[çûrréñt fõldér]</translation>
+    </message>
+    <message>
         <source>All locations</source>
         <translation>[Àll lõçàtîõñs]</translation>
     </message>
     <message>
+        <source>Browse all filesystem locations</source>
+        <translation>[Brõwsé àll fîlésýstém lõçàtîõñs]</translation>
+    </message>
+    <message>
+        <source>Folder breadcrumbs</source>
+        <translation>[Fõldér bréàdçrûmbs]</translation>
+    </message>
+    <message>
+        <source>Go to %1</source>
+        <translation>[Gõ tõ %1]</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>[Bàçk]</translation>
+    </message>
+    <message>
+        <source>Back to %1 (Alt+Left)</source>
+        <translation>[Bàçk tõ %1 (Àlt+Léft)]</translation>
+    </message>
+    <message>
+        <source>Back (Alt+Left)</source>
+        <translation>[Bàçk (Àlt+Léft)]</translation>
+    </message>
+    <message>
+        <source>Forward</source>
+        <translation>[Fõrwàrd]</translation>
+    </message>
+    <message>
+        <source>Forward to %1 (Alt+Right)</source>
+        <translation>[Fõrwàrd tõ %1 (Àlt+Rîght)]</translation>
+    </message>
+    <message>
+        <source>Forward (Alt+Right)</source>
+        <translation>[Fõrwàrd (Àlt+Rîght)]</translation>
+    </message>
+    <message>
         <source>Folder path</source>
         <translation>[Fõldér pàth]</translation>
+    </message>
+    <message>
+        <source>Current folder path</source>
+        <translation>[Çûrréñt fõldér pàth]</translation>
     </message>
     <message>
         <source>Enter a path and press Enter to navigate. Escape restores the current folder.</source>
@@ -1096,8 +1384,108 @@
         <translation>[Çõpý thé fûll çûrréñt fõldér pàth]</translation>
     </message>
     <message>
+        <source>Folder suggestions</source>
+        <translation>[Fõldér sûggéstîõñs]</translation>
+    </message>
+    <message>
+        <source>Opening folder…</source>
+        <translation>[Õpéñîñg fõldér…]</translation>
+    </message>
+    <message>
+        <source>Folder tree</source>
+        <translation>[Fõldér tréé]</translation>
+    </message>
+    <message>
+        <source>no access</source>
+        <translation>[ñõ àççéss]</translation>
+    </message>
+    <message>
+        <source>Expanded</source>
+        <translation>[Éxpàñdéd]</translation>
+    </message>
+    <message>
+        <source>Collapsed</source>
+        <translation>[Çõllàpséd]</translation>
+    </message>
+    <message>
+        <source>no subfolders</source>
+        <translation>[ñõ sûbfõldérs]</translation>
+    </message>
+    <message>
+        <source>empty</source>
+        <translation>[émptý]</translation>
+    </message>
+    <message>
+        <source>partial</source>
+        <translation>[pàrtîàl]</translation>
+    </message>
+    <message>
+        <source>This folder cannot be listed</source>
+        <translation>[Thîs fõldér çàññõt bé lîstéd]</translation>
+    </message>
+    <message>
+        <source>Some folders are not shown because the list limit was reached</source>
+        <translation>[Sõmé fõldérs àré ñõt shõwñ béçàûsé thé lîst lîmît wàs réàçhéd]</translation>
+    </message>
+    <message>
+        <source>Remove from Favorites</source>
+        <translation>[Rémõvé frõm Fàvõrîtés]</translation>
+    </message>
+    <message>
+        <source>Add to Favorites</source>
+        <translation>[Àdd tõ Fàvõrîtés]</translation>
+    </message>
+    <message>
         <source>No filesystem locations are available.</source>
         <translation>[Ñõ fîlésýstém lõçàtîõñs àré àvàîlàblé.]</translation>
+    </message>
+    <message>
+        <source>Open folder</source>
+        <translation>[Õpéñ fõldér]</translation>
+    </message>
+    <message>
+        <source>Move up (Alt+Up)</source>
+        <translation>[Mõvé ûp (Àlt+Ûp)]</translation>
+    </message>
+    <message>
+        <source>Move down (Alt+Down)</source>
+        <translation>[Mõvé dõwñ (Àlt+Dõwñ)]</translation>
+    </message>
+    <message>
+        <source>Edit alias…</source>
+        <translation>[Édît àlîàs…]</translation>
+    </message>
+    <message>
+        <source>Set alias…</source>
+        <translation>[Sét àlîàs…]</translation>
+    </message>
+    <message>
+        <source>Remove alias</source>
+        <translation>[Rémõvé àlîàs]</translation>
+    </message>
+    <message>
+        <source>Copy path</source>
+        <translation>[Çõpý pàth]</translation>
+    </message>
+    <message>
+        <source>Favorite Alias</source>
+        <translation>[Fàvõrîté Àlîàs]</translation>
+    </message>
+    <message>
+        <source>Set a custom display name for this folder:</source>
+        <translation>[Sét à çûstõm dîsplàý ñàmé fõr thîs fõldér:]</translation>
+    </message>
+    <message>
+        <source>Display name</source>
+        <translation>[Dîsplàý ñàmé]</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>[Çàñçél]</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>[Sàvé]</translation>
     </message>
     <message>
         <source>Move “%1” to the %2</source>
@@ -1107,12 +1495,24 @@
         <source>Not available here</source>
         <translation>[Ñõt àvàîlàblé héré]</translation>
     </message>
+    <message>
+        <source>No favorite folders yet. Click + or right-click any folder to add.</source>
+        <translation>[Ñõ fàvõrîté fõldérs ýét. Çlîçk + õr rîght-çlîçk àñý fõldér tõ àdd.]</translation>
+    </message>
 </context>
 <context>
     <name>Grid</name>
     <message>
         <source>This folder can&apos;t be opened. It may have been moved or deleted, or you may not have permission to read it.</source>
         <translation>[Thîs fõldér çàñ&apos;t bé õpéñéd. Ît màý hàvé bééñ mõvéd õr délétéd, õr ýõû màý ñõt hàvé pérmîssîõñ tõ réàd ît.]</translation>
+    </message>
+    <message>
+        <source>1 item</source>
+        <translation>[1 îtém]</translation>
+    </message>
+    <message>
+        <source>%1 items</source>
+        <translation>[%1 îtéms]</translation>
     </message>
     <message>
         <source>Selected: %1 (%2)</source>
@@ -2582,12 +2982,68 @@
 <context>
     <name>PaneArrangement</name>
     <message>
+        <source>Folder tree</source>
+        <translation>[Fõldér tréé]</translation>
+    </message>
+    <message>
+        <source>Image preview</source>
+        <translation>[Îmàgé prévîéw]</translation>
+    </message>
+    <message>
+        <source>File grid</source>
+        <translation>[Fîlé grîd]</translation>
+    </message>
+    <message>
+        <source>Filmstrip</source>
+        <translation>[Fîlmstrîp]</translation>
+    </message>
+    <message>
+        <source>Top toolbar</source>
+        <translation>[Tõp tõõlbàr]</translation>
+    </message>
+    <message>
+        <source>Status toolbar</source>
+        <translation>[Stàtûs tõõlbàr]</translation>
+    </message>
+    <message>
+        <source>layout locked</source>
+        <translation>[làýõût lõçkéd]</translation>
+    </message>
+    <message>
+        <source>frozen</source>
+        <translation>[frõzéñ]</translation>
+    </message>
+    <message>
+        <source>window too small</source>
+        <translation>[wîñdõw tõõ smàll]</translation>
+    </message>
+    <message>
+        <source>move</source>
+        <translation>[mõvé]</translation>
+    </message>
+    <message>
+        <source>Arrange %1, %2</source>
+        <translation>[Àrràñgé %1, %2]</translation>
+    </message>
+    <message>
         <source>Arrow keys move to an edge. Control and arrow keys resize. Shift and arrow keys change order. Space freezes or unfreezes. Home returns image or grid to the center. Escape exits arrangement.</source>
         <translation>[Àrrõw kéýs mõvé tõ àñ édgé. Çõñtrõl àñd àrrõw kéýs résîzé. Shîft àñd àrrõw kéýs çhàñgé õrdér. Spàçé fréézés õr ûñfréézés. Hõmé rétûrñs îmàgé õr grîd tõ thé çéñtér. Ésçàpé éxîts àrràñgéméñt.]</translation>
     </message>
     <message>
+        <source>The layout is locked. Unlock it with the Layout locked button or in Settings.</source>
+        <translation>[Thé làýõût îs lõçkéd. Ûñlõçk ît wîth thé Làýõût lõçkéd bûttõñ õr îñ Séttîñgs.]</translation>
+    </message>
+    <message>
+        <source>This window is too small for the saved layout. Enlarge it or reset the layout to arrange panes.</source>
+        <translation>[Thîs wîñdõw îs tõõ smàll fõr thé sàvéd làýõût. Éñlàrgé ît õr rését thé làýõût tõ àrràñgé pàñés.]</translation>
+    </message>
+    <message>
         <source>Done arranging · Esc</source>
         <translation>[Dõñé àrràñgîñg · Ésç]</translation>
+    </message>
+    <message>
+        <source>Finish arranging panes</source>
+        <translation>[Fîñîsh àrràñgîñg pàñés]</translation>
     </message>
 </context>
 <context>
@@ -2599,6 +3055,10 @@
     <message>
         <source>Up one folder (Backspace or Alt+Up)</source>
         <translation>[Ûp õñé fõldér (Bàçkspàçé õr Àlt+Ûp)]</translation>
+    </message>
+    <message>
+        <source>Folder %1</source>
+        <translation>[Fõldér %1]</translation>
     </message>
     <message>
         <source>Show only</source>
@@ -2673,8 +3133,24 @@
         <translation>[Réàd-õñlý drîvé]</translation>
     </message>
     <message>
+        <source>Move to %1</source>
+        <translation>[Mõvé tõ %1]</translation>
+    </message>
+    <message>
+        <source>Move the selected items to the %1. You can restore them from there.</source>
+        <translation>[Mõvé thé séléçtéd îtéms tõ thé %1. Ýõû çàñ réstõré thém frõm théré.]</translation>
+    </message>
+    <message>
+        <source>Unavailable: this drive is read-only</source>
+        <translation>[Ûñàvàîlàblé: thîs drîvé îs réàd-õñlý]</translation>
+    </message>
+    <message>
         <source>Showing 100,000 items. This folder has more that are not listed here.</source>
         <translation>[Shõwîñg 100,000 îtéms. Thîs fõldér hàs mõré thàt àré ñõt lîstéd héré.]</translation>
+    </message>
+    <message>
+        <source>Items in %1</source>
+        <translation>[Îtéms îñ %1]</translation>
     </message>
     <message>
         <source>No preview</source>
@@ -2683,6 +3159,18 @@
     <message>
         <source>Link</source>
         <translation>[Lîñk]</translation>
+    </message>
+    <message>
+        <source>Recycle Bin</source>
+        <translation>[Réçýçlé Bîñ]</translation>
+    </message>
+    <message>
+        <source>Trash</source>
+        <translation>[Tràsh]</translation>
+    </message>
+    <message>
+        <source>Folder grid</source>
+        <translation>[Fõldér grîd]</translation>
     </message>
     <message>
         <source>Viewing</source>
@@ -2721,8 +3209,20 @@
         <translation>[Ñõthîñg màtçhés “%1”]</translation>
     </message>
     <message>
+        <source>Loading folder…</source>
+        <translation>[Lõàdîñg fõldér…]</translation>
+    </message>
+    <message>
         <source>Nothing to show</source>
         <translation>[Ñõthîñg tõ shõw]</translation>
+    </message>
+    <message>
+        <source>This folder is empty</source>
+        <translation>[Thîs fõldér îs émptý]</translation>
+    </message>
+    <message>
+        <source>No folder open</source>
+        <translation>[Ñõ fõldér õpéñ]</translation>
     </message>
     <message>
         <source>Clear the filter to see everything in this folder.</source>
@@ -2733,12 +3233,36 @@
         <translation>[Ît hàs õñly hîddéñ fîlés àñd fõldérs, whîçh yõû çàñ shõw îñ Séttîñgs, ûñdér Brõwsîñg.]</translation>
     </message>
     <message>
+        <source>It has no files or folders. Go up a level or choose another folder.</source>
+        <translation>[Ît hàs ñõ fîlés õr fõldérs. Gõ ûp à lévél õr çhõõsé àñõthér fõldér.]</translation>
+    </message>
+    <message>
+        <source>Open a photo or choose a folder to browse.</source>
+        <translation>[Õpéñ à phõtõ õr çhõõsé à fõldér tõ brõwsé.]</translation>
+    </message>
+    <message>
         <source>Try again</source>
         <translation>[Trý àgàîñ]</translation>
     </message>
     <message>
+        <source>Search: %1, %2</source>
+        <translation>[Séàrçh: %1, %2]</translation>
+    </message>
+    <message>
+        <source>%1 of %2</source>
+        <translation>[%1 õf %2]</translation>
+    </message>
+    <message>
+        <source>No matches</source>
+        <translation>[Ñõ màtçhés]</translation>
+    </message>
+    <message>
         <source>Clear filter</source>
         <translation>[Çléàr fîltér]</translation>
+    </message>
+    <message>
+        <source>Clear filter (Esc)</source>
+        <translation>[Çléàr fîltér (Ésç)]</translation>
     </message>
     <message>
         <source>Show only %1. Select again to clear. Ctrl+Shift+F moves here from the grid.</source>
@@ -2751,6 +3275,34 @@
     <message>
         <source>Arrow keys move. Shift extends, Ctrl+Space toggles, Ctrl+A selects all. Enter opens a folder or photo. Backspace goes up. Escape clears the selection, then returns to the photo. Ctrl+Shift+F moves to the type filters.</source>
         <translation>[Àrrõw kéýs mõvé. Shîft éxtéñds, Çtrl+Spàçé tõgglés, Çtrl+À séléçts àll. Éñtér õpéñs à fõldér õr phõtõ. Bàçkspàçé gõés ûp. Ésçàpé çléàrs thé séléçtîõñ, théñ rétûrñs tõ thé phõtõ. Çtrl+Shîft+F mõvés tõ thé týpé fîltérs.]</translation>
+    </message>
+    <message>
+        <source>folder</source>
+        <translation>[fõldér]</translation>
+    </message>
+    <message>
+        <source>%1 file</source>
+        <translation>[%1 fîlé]</translation>
+    </message>
+    <message>
+        <source>file</source>
+        <translation>[fîlé]</translation>
+    </message>
+    <message>
+        <source>not a supported photo</source>
+        <translation>[ñõt à sûppõrtéd phõtõ]</translation>
+    </message>
+    <message>
+        <source>current photo</source>
+        <translation>[çûrréñt phõtõ]</translation>
+    </message>
+    <message>
+        <source>link</source>
+        <translation>[lîñk]</translation>
+    </message>
+    <message>
+        <source>Press Enter or double-click to open the folder.</source>
+        <translation>[Préss Éñtér õr dõûblé-çlîçk tõ õpéñ thé fõldér.]</translation>
     </message>
     <message>
         <source>cut</source>
@@ -2771,6 +3323,38 @@
     <message>
         <source>Glancelot opens %1 files.</source>
         <translation>[Glàñçélõt õpéñs %1 fîlés.]</translation>
+    </message>
+    <message>
+        <source>Preview unavailable. Press Enter or double-click to open.</source>
+        <translation>[Prévîéw ûñàvàîlàblé. Préss Éñtér õr dõûblé-çlîçk tõ õpéñ.]</translation>
+    </message>
+    <message>
+        <source>Press Enter or double-click to open.</source>
+        <translation>[Préss Éñtér õr dõûblé-çlîçk tõ õpéñ.]</translation>
+    </message>
+    <message>
+        <source>(link)</source>
+        <translation>[(lîñk)]</translation>
+    </message>
+    <message>
+        <source>(not a supported photo)</source>
+        <translation>[(ñõt à sûppõrtéd phõtõ)]</translation>
+    </message>
+    <message>
+        <source>(preview unavailable)</source>
+        <translation>[(prévîéw ûñàvàîlàblé)]</translation>
+    </message>
+    <message>
+        <source>(online only)</source>
+        <translation>[(õñlîñé õñlý)]</translation>
+    </message>
+    <message>
+        <source>Preview unavailable</source>
+        <translation>[Prévîéw ûñàvàîlàblé]</translation>
+    </message>
+    <message>
+        <source>Loading preview…</source>
+        <translation>[Lõàdîñg prévîéw…]</translation>
     </message>
     <message>
         <source>Sorting by dimensions…</source>
@@ -2801,6 +3385,10 @@
         <translation>[Thé ñéxt ûñrévîéwéd phõtõ îs hîddéñ héré: %1]</translation>
     </message>
     <message>
+        <source>%1 selected</source>
+        <translation>[%1 séléçtéd]</translation>
+    </message>
+    <message>
         <source>%1 of %2 reviewed so far</source>
         <translation>[%1 õf %2 révîéwéd sõ fàr]</translation>
     </message>
@@ -2825,12 +3413,36 @@
         <translation>[Màrks: %1]</translation>
     </message>
     <message>
+        <source>Filter files</source>
+        <translation>[Fîltér fîlés]</translation>
+    </message>
+    <message>
+        <source>Filter files in folder (Ctrl+F)</source>
+        <translation>[Fîltér fîlés îñ fõldér (Çtrl+F)]</translation>
+    </message>
+    <message>
         <source>1 photo isn&apos;t shown, because its marks can&apos;t be read or contradict each other.</source>
         <translation>[1 phõtõ îsñ&apos;t shõwñ, béçàûsé îts màrks çàñ&apos;t bé réàd õr çõñtràdîçt éàçh õthér.]</translation>
     </message>
     <message>
         <source>%1 photos aren&apos;t shown, because their marks can&apos;t be read or contradict each other.</source>
         <translation>[%1 phõtõs àréñ&apos;t shõwñ, béçàûsé théîr màrks çàñ&apos;t bé réàd õr çõñtràdîçt éàçh õthér.]</translation>
+    </message>
+    <message>
+        <source>Persistent</source>
+        <translation>[Pérsîstéñt]</translation>
+    </message>
+    <message>
+        <source>Temporary</source>
+        <translation>[Témpõràrý]</translation>
+    </message>
+    <message>
+        <source>Filter is persistent (pinned across folders). Click to make temporary.</source>
+        <translation>[Fîltér îs pérsîstéñt (pîññéd àçrõss fõldérs). Çlîçk tõ màké témpõràrý.]</translation>
+    </message>
+    <message>
+        <source>Filter is temporary (clears on crossing folders). Click to pin.</source>
+        <translation>[Fîltér îs témpõràrý (çléàrs õñ çrõssîñg fõldérs). Çlîçk tõ pîñ.]</translation>
     </message>
     <message>
         <source>No photos match “%1” and “%2”</source>
@@ -2841,8 +3453,16 @@
         <translation>[Réàdîñg thé màrks…]</translation>
     </message>
     <message>
+        <source>Can&apos;t open this folder</source>
+        <translation>[Çàñ&apos;t õpéñ thîs fõldér]</translation>
+    </message>
+    <message>
         <source>Photos show here as soon as it is known that they match.</source>
         <translation>[Phõtõs shõw héré às sõõñ às ît îs kñõwñ thàt théý màtçh.]</translation>
+    </message>
+    <message>
+        <source>It may have moved, or you may not have permission to read it.</source>
+        <translation>[Ît màý hàvé mõvéd, õr ýõû màý ñõt hàvé pérmîssîõñ tõ réàd ît.]</translation>
     </message>
     <message>
         <source>Filter by name</source>
@@ -3157,6 +3777,14 @@
         <translation>[Sçàlé îñtérfàçé téxt àñd çõñtrõls prõpõrtîõñàllý.]</translation>
     </message>
     <message>
+        <source>%1%</source>
+        <translation>[%1%]</translation>
+    </message>
+    <message>
+        <source>%1% text scale</source>
+        <translation>[%1% téxt sçàlé]</translation>
+    </message>
+    <message>
         <source>Reduced motion</source>
         <translation>[Rédûçéd mõtîõñ]</translation>
     </message>
@@ -3435,18 +4063,6 @@
     <message>
         <source>Light</source>
         <translation>[Lîght]</translation>
-    </message>
-    <message>
-        <source>100% text scale</source>
-        <translation>[100% téxt sçàlé]</translation>
-    </message>
-    <message>
-        <source>125% text scale</source>
-        <translation>[125% téxt sçàlé]</translation>
-    </message>
-    <message>
-        <source>150% text scale</source>
-        <translation>[150% téxt sçàlé]</translation>
     </message>
     <message>
         <source>Changes apply immediately and are saved. Palettes colour the interface only; photo pixels and the canvas backdrop are unchanged.</source>
@@ -3840,6 +4456,30 @@
         <translation>[Dîàgñõstîçs fõldér]</translation>
     </message>
     <message>
+        <source>Keyboard Shortcuts</source>
+        <translation>[Kéýbõàrd Shõrtçûts]</translation>
+    </message>
+    <message>
+        <source>Navigation</source>
+        <translation>[Ñàvîgàtîõñ]</translation>
+    </message>
+    <message>
+        <source>Canvas &amp; Viewing</source>
+        <translation>[Çàñvàs &amp; Vîéwîñg]</translation>
+    </message>
+    <message>
+        <source>Rating &amp; Sorting</source>
+        <translation>[Ràtîñg &amp; Sõrtîñg]</translation>
+    </message>
+    <message>
+        <source>Panes &amp; Workspaces</source>
+        <translation>[Pàñés &amp; Wõrkspàçés]</translation>
+    </message>
+    <message>
+        <source>Selection &amp; Files</source>
+        <translation>[Séléçtîõñ &amp; Fîlés]</translation>
+    </message>
+    <message>
         <source>Done</source>
         <translation>[Dõñé]</translation>
     </message>
@@ -3848,8 +4488,64 @@
         <translation>[Çõmpàré phõtõs]</translation>
     </message>
     <message>
+        <source>Help</source>
+        <translation>[Hélp]</translation>
+    </message>
+    <message>
         <source>In the grid, any other character starts a search by name. For a name that begins with one of these keys, use %1 first.</source>
         <translation>[Îñ thé grîd, àñý õthér çhàràçtér stàrts à séàrçh bý ñàmé. Fõr à ñàmé thàt bégîñs wîth õñé õf thésé kéýs, ûsé %1 fîrst.]</translation>
+    </message>
+    <message>
+        <source>Unassigned</source>
+        <translation>[Ûñàssîgñéd]</translation>
+    </message>
+    <message>
+        <source>Search shortcuts (e.g. zoom, grid, copy, delete)...</source>
+        <translation>[Séàrçh shõrtçûts (é.g. zõõm, grîd, çõpý, délété)...]</translation>
+    </message>
+    <message>
+        <source>Search shortcuts</source>
+        <translation>[Séàrçh shõrtçûts]</translation>
+    </message>
+    <message>
+        <source>Clear search</source>
+        <translation>[Çléàr séàrçh]</translation>
+    </message>
+    <message>
+        <source>No shortcuts match “%1”</source>
+        <translation>[Ñõ shõrtçûts màtçh “%1”]</translation>
+    </message>
+    <message>
+        <source>Try searching for an action like &apos;zoom&apos;, &apos;folder&apos;, or a key like &apos;Ctrl&apos;.</source>
+        <translation>[Trý séàrçhîñg fõr àñ àçtîõñ lîké &apos;zõõm&apos;, &apos;fõldér&apos;, õr à kéý lîké &apos;Çtrl&apos;.]</translation>
+    </message>
+    <message>
+        <source>Clear filter</source>
+        <translation>[Çléàr fîltér]</translation>
+    </message>
+    <message>
+        <source>1 match</source>
+        <translation>[1 màtçh]</translation>
+    </message>
+    <message>
+        <source>%1 matches</source>
+        <translation>[%1 màtçhés]</translation>
+    </message>
+    <message>
+        <source>Press ? or F1 anytime to open • Esc to close</source>
+        <translation>[Préss ? õr F1 àñýtîmé tõ õpéñ • Ésç tõ çlõsé]</translation>
+    </message>
+    <message>
+        <source>Customize shortcuts in Settings…</source>
+        <translation>[Çûstõmîzé shõrtçûts îñ Séttîñgs…]</translation>
+    </message>
+    <message>
+        <source>Customize…</source>
+        <translation>[Çûstõmîzé…]</translation>
+    </message>
+    <message>
+        <source>Open full shortcut customization table in Settings (Ctrl+,)</source>
+        <translation>[Õpéñ fûll shõrtçût çûstõmîzàtîõñ tàblé îñ Séttîñgs (Çtrl+,)]</translation>
     </message>
 </context>
 <context>
@@ -5132,22 +5828,6 @@
 </context>
 <context>
     <name>TransferHud</name>
-    <message>
-        <source>%1 B</source>
-        <translation>[%1 B]</translation>
-    </message>
-    <message>
-        <source>%1 KB</source>
-        <translation>[%1 KB]</translation>
-    </message>
-    <message>
-        <source>%1 MB</source>
-        <translation>[%1 MB]</translation>
-    </message>
-    <message>
-        <source>%1 GB</source>
-        <translation>[%1 GB]</translation>
-    </message>
     <message>
         <source>Resume</source>
         <translation>[Résûmé]</translation>
@@ -7286,6 +7966,10 @@
         <translation>[%1 (dîréçtîõñ ñõt gîvéñ)]</translation>
     </message>
     <message>
+        <source>%1 m</source>
+        <translation>[%1 m]</translation>
+    </message>
+    <message>
         <source>Changed</source>
         <translation>[Çhàñgéd]</translation>
     </message>
@@ -7620,8 +8304,32 @@
 <context>
     <name>Filmstrip</name>
     <message>
+        <source>Filmstrip</source>
+        <translation>[Fîlmstrîp]</translation>
+    </message>
+    <message>
+        <source>Photos in this folder</source>
+        <translation>[Phõtõs îñ thîs fõldér]</translation>
+    </message>
+    <message>
+        <source>, current photo</source>
+        <translation>[, çûrréñt phõtõ]</translation>
+    </message>
+    <message>
         <source>, selected to compare</source>
         <translation>[, séléçtéd tõ çõmpàré]</translation>
+    </message>
+    <message>
+        <source>Preview unavailable. Open this photo</source>
+        <translation>[Prévîéw ûñàvàîlàblé. Õpéñ thîs phõtõ]</translation>
+    </message>
+    <message>
+        <source>Open this photo</source>
+        <translation>[Õpéñ thîs phõtõ]</translation>
+    </message>
+    <message>
+        <source>%1 (preview unavailable)</source>
+        <translation>[%1 (prévîéw ûñàvàîlàblé)]</translation>
     </message>
 </context>
 <context>
@@ -7678,6 +8386,14 @@
 <context>
     <name>MarkFilterMenu</name>
     <message>
+        <source>Recycle Bin</source>
+        <translation>[Réçýçlé Bîñ]</translation>
+    </message>
+    <message>
+        <source>Trash</source>
+        <translation>[Tràsh]</translation>
+    </message>
+    <message>
         <source>All photos and files</source>
         <translation>[Àll phõtõs àñd fîlés]</translation>
     </message>
@@ -7700,6 +8416,13 @@
     <message>
         <source>Move the rejected photos to the %1…</source>
         <translation>[Mõvé thé réjéçtéd phõtõs tõ thé %1…]</translation>
+    </message>
+</context>
+<context>
+    <name>MetadataModel</name>
+    <message>
+        <source>%1 × %2 (%3 MP)</source>
+        <translation>[%1 × %2 (%3 MP)]</translation>
     </message>
 </context>
 <context>

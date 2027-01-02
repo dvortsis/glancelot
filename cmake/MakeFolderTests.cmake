@@ -1,0 +1,11 @@
+# MKPATH-RACE: src/app/make_folder.hpp, which is header-only.
+include_guard(GLOBAL)
+if(BUILD_TESTING)
+  qt_add_executable(make_folder_tests tests/make_folder_tests.cpp src/app/make_folder.hpp)
+  target_include_directories(make_folder_tests PRIVATE src/app)
+  find_package(Threads REQUIRED)
+  target_link_libraries(make_folder_tests PRIVATE Qt6::Core Qt6::Test Threads::Threads)
+  add_test(NAME make_folder COMMAND make_folder_tests -o "${CMAKE_CURRENT_BINARY_DIR}/make_folder-results.txt,txt" -o -,txt)
+  set_tests_properties(make_folder PROPERTIES TIMEOUT 60)
+  glancelot_test_labels(make_folder)
+endif()

@@ -61,7 +61,7 @@ Rectangle {
             if (text === address.text && address.activeFocus) panel.suggestions = names
         }
     }
-    readonly property string trashName: Qt.platform.os === "windows" ? "Recycle Bin" : "Trash"
+    readonly property string trashName: Qt.platform.os === "windows" ? qsTr("Recycle Bin") : qsTr("Trash")
     function openRowMenu(row, x, y) {
         const info = folderTree.rowInfo(row)
         if (!info.path) return
@@ -94,11 +94,21 @@ Rectangle {
     }
     // The list has the keys, or had them until the row menu opened. Not in the favourites and the address, which are in the tree as well.
     readonly property bool listHasKeys: (list.focus && list.visible) || rowMenu.visible
-    function cursorIsRoot() {
-        if (!listHasKeys || list.currentIndex < 0) return false
-        const info = folderTree.rowInfo(list.currentIndex)
+    // A dialog that opened from the list, such as the command list, has the keys for now and gives them back. What it says about a drive
+    // counts for the list all the same. Only a reason not to run comes from this: what a command acts on needs `listHasKeys`.
+    readonly property bool listKeepsKeys: !!host && host.modalOpen && host.treeHadKeys && host.treeFocusItem === list
+    property int rowsRevision: 0 // rowInfo() tells nobody about a change
+    Connections {
+        target: folderTree
+        function onModelReset() { ++panel.rowsRevision }
+        function onRowsInserted() { ++panel.rowsRevision }
+        function onRowsRemoved() { ++panel.rowsRevision }
+    }
+    readonly property bool rootAtCursor: {
+        const info = rowsRevision >= 0 && list.currentIndex >= 0 ? folderTree.rowInfo(list.currentIndex) : null
         return !!info && info.depth === 0
     }
+    function cursorIsRoot() { return (listHasKeys || listKeepsKeys) && rootAtCursor }
     function focusAddress() { address.forceActiveFocus(Qt.ShortcutFocusReason); address.selectAll() }
     // "Go to the folder path on the clipboard": paste over the field and navigate, only if something was pasted.
     function pasteAddress() {
@@ -119,7 +129,7 @@ Rectangle {
     implicitWidth: Math.min(maximumWidth, userWidth > 0 ? userWidth : (compact ? 232 : 280))
     color: Theme.surface
     Accessible.role: Accessible.Pane
-    Accessible.name: "Folders"
+    Accessible.name: qsTr("Folders")
     HoverHandler { id: hover }
     MouseArea { // swallow pointer input on blank panel space so it never reaches the canvas behind
         anchors.fill: parent
@@ -185,12 +195,12 @@ Rectangle {
             }
             PanelButton {
                 objectName: "treePin"
-                text: viewer.treePinned ? "Unpin folder panel" : "Pin folder panel open"
+                text: viewer.treePinned ? qsTr("Unpin folder panel") : qsTr("Pin folder panel open")
                 iconName: "pin"
                 iconOnly: true
                 checkable: true
                 checked: viewer.treePinned
-                tip: viewer.treePinned ? "Unpin: let the panel hide with the other controls" : "Pin: keep the panel open and make room for the photo"
+                tip: viewer.treePinned ? qsTr("Unpin: let the panel hide with the other controls") : qsTr("Pin: keep the panel open and make room for the photo")
                 onToggled: { viewer.treePinned = checked; checked = Qt.binding(() => viewer.treePinned) } // stays in sync with Settings
             }
         }
@@ -241,7 +251,7 @@ Rectangle {
                         }
                         Label {
                             textFormat: Text.PlainText
-                            text: "Favorites"
+                            text: qsTr("Favorites")
                             color: Theme.text
                             font.pixelSize: Theme.textSmall
                             font.weight: Font.DemiBold
@@ -260,10 +270,10 @@ Rectangle {
 
                 PanelButton {
                     objectName: "addCurrentFavorite"
-                    text: "Add current folder to favorites"
+                    text: qsTr("Add current folder to favorites")
                     iconName: "plus"
                     iconOnly: true
-                    tip: "Add current folder to favorites"
+                    tip: qsTr("Add current folder to favorites")
                     enabled: typeof favoritesModel !== "undefined" && viewer.directory.length > 0 && !favoritesModel.isFavorite(viewer.directory)
                     onClicked: {
                         if (typeof favoritesModel !== "undefined") {
@@ -298,7 +308,7 @@ Rectangle {
                 boundsBehavior: Flickable.StopAtBounds
                 reuseItems: false
                 Accessible.role: Accessible.List
-                Accessible.name: "Favorite folders"
+                Accessible.name: qsTr("Favorite folders")
                 ScrollBar.vertical: UiScrollBar {}
 
                 Keys.onShortcutOverride: event => {
@@ -363,7 +373,7 @@ Rectangle {
                     width: ListView.view.width - favoritesList.leftMargin - favoritesList.rightMargin
                     height: Theme.rowHeight
                     Accessible.role: Accessible.ListItem
-                    Accessible.name: shownName + (isCurrent ? ", current folder" : "")
+                    Accessible.name: shownName + (isCurrent ? ", " + qsTr("current folder") : "")
                     Accessible.description: favNote.text
                     Accessible.selected: isCurrent
 
@@ -439,7 +449,7 @@ Rectangle {
             Label {
                 textFormat: Text.PlainText
                 visible: panel.favoritesExpanded && (typeof favoritesModel !== "undefined" && favoritesModel.count === 0)
-                text: "No favorite folders yet. Click + or right-click any folder to add."
+                text: qsTr("No favorite folders yet. Click + or right-click any folder to add.")
                 color: Theme.muted
                 font.pixelSize: Theme.textCaption
                 wrapMode: Text.Wrap
@@ -468,7 +478,7 @@ Rectangle {
             iconName: "computer"
             alignment: Qt.AlignLeft
             leftPadding: Theme.gapXs + panel.indent + Theme.gapXxs // icon sits on the same column as the root glyphs
-            Accessible.name: "Browse all filesystem locations"
+            Accessible.name: qsTr("Browse all filesystem locations")
             Layout.fillWidth: true
             Layout.leftMargin: Theme.gapSm; Layout.rightMargin: Theme.gapSm
             Layout.bottomMargin: Theme.gapXs
@@ -491,7 +501,7 @@ Rectangle {
             boundsBehavior: Flickable.StopAtBounds
             onContentWidthChanged: contentX = Math.max(0, contentWidth - width) // the current folder stays in view
             Accessible.role: Accessible.Grouping
-            Accessible.name: "Folder breadcrumbs"
+            Accessible.name: qsTr("Folder breadcrumbs")
             Row {
                 id: crumbRow
                 height: parent.height
@@ -509,7 +519,7 @@ Rectangle {
                             text: displayNames.of(modelData.label)
                             variant: index === panel.crumbList.length - 1 ? "outline" : "quiet"
                             tip: displayNames.of(modelData.path)
-                            Accessible.name: "Go to " + text + (index === panel.crumbList.length - 1 ? ", current folder" : "")
+                            Accessible.name: qsTr("Go to %1").replace("%1", () => text) + (index === panel.crumbList.length - 1 ? ", " + qsTr("current folder") : "")
                             onClicked: viewer.navigateDirectory(modelData.path)
                         }
                     }
@@ -527,10 +537,10 @@ Rectangle {
                 objectName: "historyBack"
                 iconName: "chevron-left"
                 iconOnly: true
-                text: "Back"
+                text: qsTr("Back")
                 tip: typeof folderHistory !== "undefined" && folderHistory.backDirectory.length > 0
-                     ? ("Back to " + displayNames.of(folderHistory.backDirectory) + " (Alt+Left)")
-                     : "Back (Alt+Left)"
+                     ? qsTr("Back to %1 (Alt+Left)").replace("%1", () => displayNames.of(folderHistory.backDirectory))
+                     : qsTr("Back (Alt+Left)")
                 enabled: typeof folderHistory !== "undefined" && folderHistory.canGoBack
                 visible: typeof folderHistory !== "undefined"
                 onClicked: if (typeof folderHistory !== "undefined") folderHistory.navigateBack()
@@ -541,10 +551,10 @@ Rectangle {
                 objectName: "historyForward"
                 iconName: "chevron-right"
                 iconOnly: true
-                text: "Forward"
+                text: qsTr("Forward")
                 tip: typeof folderHistory !== "undefined" && folderHistory.forwardDirectory.length > 0
-                     ? ("Forward to " + displayNames.of(folderHistory.forwardDirectory) + " (Alt+Right)")
-                     : "Forward (Alt+Right)"
+                     ? qsTr("Forward to %1 (Alt+Right)").replace("%1", () => displayNames.of(folderHistory.forwardDirectory))
+                     : qsTr("Forward (Alt+Right)")
                 enabled: typeof folderHistory !== "undefined" && folderHistory.canGoForward
                 visible: typeof folderHistory !== "undefined"
                 onClicked: if (typeof folderHistory !== "undefined") folderHistory.navigateForward()
@@ -557,7 +567,7 @@ Rectangle {
                 Layout.minimumWidth: 0
                 mono: true
                 placeholderText: qsTr("Folder path")
-                Accessible.name: "Current folder path"
+                Accessible.name: qsTr("Current folder path")
                 Accessible.description: qsTr("Enter a path and press Enter to navigate. Escape restores the current folder.")
                 property bool modified: false
                 text: viewer.directory
@@ -612,7 +622,7 @@ Rectangle {
             Layout.bottomMargin: visible ? Theme.gapXs : 0
             visible: panel.suggestions.length > 0 && address.activeFocus
             Accessible.role: Accessible.List
-            Accessible.name: "Folder suggestions"
+            Accessible.name: qsTr("Folder suggestions")
             Repeater {
                 model: Math.min(6, panel.suggestions.length)
                 delegate: UiButton {
@@ -635,7 +645,7 @@ Rectangle {
             Layout.bottomMargin: visible ? Theme.gapSm : 0
             readonly property bool waiting: viewer.recovery.waitingFolder.length > 0 // E4: not for a folder that opens at once, or the list would jump
             visible: waiting || viewer.directoryError.length > 0
-            text: waiting ? "Opening folder…" : viewer.directoryError
+            text: waiting ? qsTr("Opening folder…") : viewer.directoryError
             color: Theme.text
             font.pixelSize: Theme.textSmall
             wrapMode: Text.Wrap
@@ -657,7 +667,7 @@ Rectangle {
             boundsBehavior: Flickable.StopAtBounds
             reuseItems: false
             Accessible.role: Accessible.Tree
-            Accessible.name: "Folder tree"
+            Accessible.name: qsTr("Folder tree")
             ScrollBar.vertical: UiScrollBar {}
             Connections {
                 target: folderTree
@@ -715,8 +725,8 @@ Rectangle {
                 width: ListView.view.width - list.leftMargin - list.rightMargin
                 height: Theme.rowHeight
                 Accessible.role: Accessible.TreeItem
-                Accessible.name: shownName + (isCurrent ? ", current folder" : "") + (nodeState === 3 ? ", no access" : "")
-                Accessible.description: expandable ? (expanded ? "Expanded" : "Collapsed") : "" // state in words: Qt 6.8 QML has no expandable/expanded accessibility properties
+                Accessible.name: shownName + (isCurrent ? ", " + qsTr("current folder") : "") + (nodeState === 3 ? ", " + qsTr("no access") : "")
+                Accessible.description: expandable ? (expanded ? qsTr("Expanded") : qsTr("Collapsed")) : "" // state in words: Qt 6.8 QML has no expandable/expanded accessibility properties
                 Accessible.selected: isCurrent
 
                 Repeater { // indent guides: one hairline per ancestor level, centred under that level's chevron
@@ -806,7 +816,7 @@ Rectangle {
                     textFormat: Text.PlainText
                     id: stateNote
                     anchors { right: parent.right; rightMargin: Theme.gapSm; verticalCenter: parent.verticalCenter }
-                    text: row.nodeState === 2 ? (row.depth === 0 ? "no subfolders" : "empty") : (row.nodeState === 3 ? "no access" : (row.nodeState === 4 ? "partial" : ""))
+                    text: row.nodeState === 2 ? (row.depth === 0 ? qsTr("no subfolders") : qsTr("empty")) : (row.nodeState === 3 ? qsTr("no access") : (row.nodeState === 4 ? qsTr("partial") : ""))
                     color: Theme.muted
                     font.pixelSize: Theme.textCaption
                 }
@@ -822,8 +832,8 @@ Rectangle {
                 }
                 // Full name when it is cut off, and the reason behind a state note.
                 readonly property string tip: (nameLabel.truncated ? row.shownName : "")
-                    + (row.nodeState === 3 ? (nameLabel.truncated ? " — " : "") + "This folder cannot be listed"
-                       : row.nodeState === 4 ? (nameLabel.truncated ? " — " : "") + "Some folders are not shown because the list limit was reached" : "")
+                    + (row.nodeState === 3 ? (nameLabel.truncated ? " — " : "") + qsTr("This folder cannot be listed")
+                       : row.nodeState === 4 ? (nameLabel.truncated ? " — " : "") + qsTr("Some folders are not shown because the list limit was reached") : "")
                 ToolTip.visible: rowHover.hovered && tip.length > 0
                 ToolTip.delay: 400
                 ToolTip.text: tip
@@ -844,7 +854,7 @@ Rectangle {
                     id: favoriteItem
                     objectName: "folderFavoriteToggle"
                     property bool isFav: typeof favoritesModel !== "undefined" && favoritesModel.isFavorite(rowMenu.path)
-                    text: isFav ? "Remove from Favorites" : "Add to Favorites"
+                    text: isFav ? qsTr("Remove from Favorites") : qsTr("Add to Favorites")
                     enabled: typeof favoritesModel !== "undefined" && rowMenu.path.length > 0
                     implicitHeight: Theme.controlHeight
                     leftPadding: Theme.gapSm; rightPadding: Theme.gapSm
@@ -865,7 +875,7 @@ Rectangle {
                             Layout.fillWidth: true
                         }
                     }
-                    background: Rectangle { radius: Theme.radiusSmall; color: favoriteItem.highlighted ? Theme.hover : "transparent" }
+                    background: CommandMenuItem.Back { row: favoriteItem }
                 }
                 CommandMenuItem { host: panel.host; commandId: "tree-open-folder"; available: rowMenu.path.length > 0 }
                 CommandMenuItem.Rule {}
@@ -910,55 +920,60 @@ Rectangle {
         property bool handedOff: false // the alias dialog owns the focus after that choice
         onOpened: { handedOff = false; panel.focusedControls += 1 }
         onClosed: { panel.focusedControls -= 1; if (!handedOff && panel.visible && favoritesList.visible) favoritesList.forceActiveFocus(Qt.PopupFocusReason); handedOff = false }
-        background: Rectangle {
-            implicitWidth: 200
-            radius: Theme.radiusControl
-            color: Theme.surface
-            border.width: Theme.borderWidth
-            border.color: Theme.border
+        margins: Theme.gapSm // stays inside a narrow window
+        background: CommandMenuItem.Backdrop { menu: favMenu; least: 200 }
+        component FavoriteRow: MenuItem {
+            id: favoriteRow
+            property bool available: true // with fullWidth for the Backdrop
+            readonly property real fullWidth: leftPadding + rightPadding + rowText.implicitWidth
+            visible: available
+            implicitHeight: Theme.controlHeight
+            height: available ? implicitHeight : 0
+            leftPadding: Theme.gapSm; rightPadding: Theme.gapSm
+            indicator: null
+            contentItem: Label {
+                id: rowText
+                textFormat: Text.PlainText
+                text: favoriteRow.text
+                color: Theme.text
+                opacity: favoriteRow.enabled ? 1 : Theme.disabledOpacity
+                font.pixelSize: Theme.textBody
+                elide: Text.ElideRight
+                verticalAlignment: Text.AlignVCenter
+            }
+            background: CommandMenuItem.Back { row: favoriteRow }
         }
-        MenuItem {
+        FavoriteRow {
             id: miOpen
-            text: "Open folder"
+            text: qsTr("Open folder")
             enabled: favMenu.available
-            implicitHeight: Theme.controlHeight
-            leftPadding: Theme.gapSm; rightPadding: Theme.gapSm
             onTriggered: viewer.openFolder(favMenu.path)
-            background: Rectangle { radius: Theme.radiusSmall; color: miOpen.highlighted ? Theme.hover : "transparent" }
         }
-        MenuItem {
+        FavoriteRow {
             id: miUp
-            text: "Move up (Alt+Up)"
+            text: qsTr("Move up (Alt+Up)")
             enabled: favMenu.row > 0
-            implicitHeight: Theme.controlHeight
-            leftPadding: Theme.gapSm; rightPadding: Theme.gapSm
             onTriggered: {
                 if (typeof favoritesModel !== "undefined") {
                     favoritesModel.moveUp(favMenu.row)
                     favoritesList.currentIndex = favMenu.row - 1
                 }
             }
-            background: Rectangle { radius: Theme.radiusSmall; color: miUp.highlighted ? Theme.hover : "transparent" }
         }
-        MenuItem {
+        FavoriteRow {
             id: miDown
-            text: "Move down (Alt+Down)"
+            text: qsTr("Move down (Alt+Down)")
             enabled: favMenu.row >= 0 && favMenu.row + 1 < (typeof favoritesModel !== "undefined" ? favoritesModel.count : 0)
-            implicitHeight: Theme.controlHeight
-            leftPadding: Theme.gapSm; rightPadding: Theme.gapSm
             onTriggered: {
                 if (typeof favoritesModel !== "undefined") {
                     favoritesModel.moveDown(favMenu.row)
                     favoritesList.currentIndex = favMenu.row + 1
                 }
             }
-            background: Rectangle { radius: Theme.radiusSmall; color: miDown.highlighted ? Theme.hover : "transparent" }
         }
-        MenuItem {
+        FavoriteRow {
             id: miAlias
-            text: favMenu.alias.length > 0 ? "Edit alias…" : "Set alias…"
-            implicitHeight: Theme.controlHeight
-            leftPadding: Theme.gapSm; rightPadding: Theme.gapSm
+            text: favMenu.alias.length > 0 ? qsTr("Edit alias…") : qsTr("Set alias…")
             objectName: "favoriteSetAlias"
             onTriggered: {
                 favMenu.handedOff = true
@@ -966,52 +981,42 @@ Rectangle {
                 aliasField.text = favMenu.alias
                 aliasDialog.open()
             }
-            background: Rectangle { radius: Theme.radiusSmall; color: miAlias.highlighted ? Theme.hover : "transparent" }
         }
-        MenuItem {
+        FavoriteRow {
             id: miRemoveAlias
-            visible: favMenu.alias.length > 0
-            text: "Remove alias"
-            implicitHeight: Theme.controlHeight
-            leftPadding: Theme.gapSm; rightPadding: Theme.gapSm
+            available: favMenu.alias.length > 0
+            text: qsTr("Remove alias")
             onTriggered: {
                 if (typeof favoritesModel !== "undefined") {
                     favoritesModel.setAlias(favMenu.path, "")
                 }
             }
-            background: Rectangle { radius: Theme.radiusSmall; color: miRemoveAlias.highlighted ? Theme.hover : "transparent" }
         }
-        MenuItem {
+        FavoriteRow {
             id: miCopy
-            text: "Copy path"
-            implicitHeight: Theme.controlHeight
-            leftPadding: Theme.gapSm; rightPadding: Theme.gapSm
+            text: qsTr("Copy path")
             onTriggered: viewer.copyFilePath([favMenu.path])
-            background: Rectangle { radius: Theme.radiusSmall; color: miCopy.highlighted ? Theme.hover : "transparent" }
         }
-        MenuItem {
+        FavoriteRow {
             id: miRemove
-            text: "Remove from Favorites"
-            implicitHeight: Theme.controlHeight
-            leftPadding: Theme.gapSm; rightPadding: Theme.gapSm
+            text: qsTr("Remove from Favorites")
             onTriggered: {
                 if (typeof favoritesModel !== "undefined") {
                     favoritesModel.removeAt(favMenu.row)
                 }
             }
-            background: Rectangle { radius: Theme.radiusSmall; color: miRemove.highlighted ? Theme.hover : "transparent" }
         }
     }
 
     UiDialog {
         id: aliasDialog
         objectName: "favoriteAliasDialog"
-        title: "Favorite Alias"
+        title: qsTr("Favorite Alias")
         property string targetPath: ""
         parent: panel.Overlay.overlay // the window the tree is in: a detached tree has its own
         preferredWidth: 360
         initialFocus: aliasField
-        message: "Set a custom display name for this folder:"
+        message: qsTr("Set a custom display name for this folder:")
         function save() {
             if (typeof favoritesModel !== "undefined") favoritesModel.setAlias(targetPath, aliasField.text.trim())
             close()
@@ -1035,7 +1040,7 @@ Rectangle {
                 id: aliasField
                 objectName: "favoriteAliasField"
                 placeholderText: "e.g. Vacation 2026"
-                Accessible.name: "Display name"
+                Accessible.name: qsTr("Display name")
                 Layout.fillWidth: true
                 Keys.onReturnPressed: event => { event.accepted = event.isAutoRepeat } // the Enter that chose the menu item saves nothing
                 Keys.onEnterPressed: event => { event.accepted = event.isAutoRepeat }
@@ -1043,8 +1048,8 @@ Rectangle {
             }
         }
         actions: [
-            UiButton { objectName: "favoriteAliasCancel"; variant: "outline"; text: "Cancel"; onClicked: aliasDialog.close() },
-            UiButton { objectName: "favoriteAliasSave"; variant: "primary"; text: "Save"; onClicked: aliasDialog.save() }
+            UiButton { objectName: "favoriteAliasCancel"; variant: "outline"; text: qsTr("Cancel"); onClicked: aliasDialog.close() },
+            UiButton { objectName: "favoriteAliasSave"; variant: "primary"; text: qsTr("Save"); onClicked: aliasDialog.save() }
         ]
     }
     Connections {

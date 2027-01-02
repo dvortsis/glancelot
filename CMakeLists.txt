@@ -82,6 +82,7 @@ if(GLANCELOT_BUILD_VIEWER)
     ui/PaneArrangement.qml ui/SettingsDialog.qml ui/SettingRow.qml ui/UiButton.qml ui/UiComboBox.qml ui/UiDialog.qml ui/UiIcon.qml ui/UiScrollBar.qml ui/UiSwitch.qml ui/UiTextField.qml ui/DeleteFlow.qml ui/ShortcutCheatSheet.qml ui/MetadataHud.qml ui/AnimationBar.qml ui/RenameFlow.qml ui/TransferHud.qml ui/CommandMenuItem.qml ui/ShortcutRecorder.qml
     ui/CompareFlow.qml ui/CompareView.qml # C3
     ui/AssetCompanions.qml ui/TransferFlow.qml ui/UiRadioButton.qml ui/RatingBadge.qml # B1, RATING-BADGE
+    ui/ChoiceButton.qml # E6-PART2
     ui/RestartReport.qml # B2-SLIM-B
     ui/CullingBar.qml ui/MarkGlyph.qml ui/MarkChips.qml ui/LabelMark.qml ui/SavingMarks.qml # C2A
     ui/MarkFilterMenu.qml ui/ShownPhotos.qml) # C2B
@@ -409,6 +410,9 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/OpenInFileManagerTests.cmake) # OPEN-IN-FILE-MANAGER
   include(cmake/ExportQuestionTests.cmake) # EXPORT-QUESTION-TIMING
   include(cmake/ContrastUiTests.cmake) # CONTRAST-AFTER-E6
+  include(cmake/A11yLayoutTests.cmake) # E6-PART2
+  include(cmake/LocaleTests.cmake) # LOCALE
+  include(cmake/MakeFolderTests.cmake) # MKPATH-RACE
   include(cmake/RawDatesTests.cmake) # RAW-DATES
   include(cmake/FileSafety02Tests.cmake) # FILE-SAFETY-02
   include(cmake/CullingTests.cmake) # C2A; also adds src/app/culling_controller.cpp to glancelot_platform

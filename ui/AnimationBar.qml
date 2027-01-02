@@ -16,7 +16,7 @@ Rectangle {
     // STACK-F054: the frame/page counter is built here so it can be translated; it matches the controller's frameLabel.
     readonly property string label: !hasAnimation || frameCount <= 0 ? ""
         : (isAnimated ? qsTr("Frame %1 / %2") : qsTr("Page %1 / %2")).arg(currentFrame + 1).arg(frameCount)
-    readonly property string speedText: qsTr("%1x").arg(speed.toFixed(speed === Math.floor(speed) ? 1 : 2))
+    readonly property string speedText: qsTr("%1x").arg(speed.toLocaleString(Qt.locale(), "f", speed === Math.floor(speed) ? 1 : 2))
     // Playback and frame-stepping controls keep their left-to-right order in right-to-left languages, as media controls do.
     LayoutMirroring.enabled: false
     LayoutMirroring.childrenInherit: true
@@ -42,7 +42,7 @@ Rectangle {
             visible: root.isAnimated
             Accessible.role: Accessible.Button
             Accessible.name: root.isPlaying ? qsTr("Pause animation") : qsTr("Play animation")
-            implicitWidth: Theme.controlHeight - Theme.gapXs
+            implicitWidth: Theme.buttonWidth - Theme.gapXs
             implicitHeight: Theme.controlHeight - Theme.gapXs
             radius: Theme.radiusSmall
             color: playPauseHover.hovered ? Theme.hover : "transparent"
@@ -85,7 +85,7 @@ Rectangle {
             id: prevBtn
             Accessible.role: Accessible.Button
             Accessible.name: root.isAnimated ? qsTr("Previous frame") : qsTr("Previous page")
-            implicitWidth: Theme.controlHeight - Theme.gapXs
+            implicitWidth: Theme.buttonWidth - Theme.gapXs
             implicitHeight: Theme.controlHeight - Theme.gapXs
             radius: Theme.radiusSmall
             color: prevHover.hovered ? Theme.hover : "transparent"
@@ -110,7 +110,7 @@ Rectangle {
             id: nextBtn
             Accessible.role: Accessible.Button
             Accessible.name: root.isAnimated ? qsTr("Next frame") : qsTr("Next page")
-            implicitWidth: Theme.controlHeight - Theme.gapXs
+            implicitWidth: Theme.buttonWidth - Theme.gapXs
             implicitHeight: Theme.controlHeight - Theme.gapXs
             radius: Theme.radiusSmall
             color: nextHover.hovered ? Theme.hover : "transparent"
@@ -167,7 +167,7 @@ Rectangle {
                 Rectangle {
                     width: scrubber.visualPosition * parent.width
                     height: parent.height
-                    color: Theme.accent
+                    color: Theme.primary // the accent is below 3:1 in light palettes
                     radius: 2
                 }
             }
@@ -178,7 +178,7 @@ Rectangle {
                 implicitWidth: 14
                 implicitHeight: 14
                 radius: 7
-                color: scrubber.pressed ? Theme.accent : Theme.text
+                color: scrubber.pressed ? Theme.primary : Theme.text
                 border.color: Theme.surface
                 border.width: 1
             }
@@ -196,12 +196,13 @@ Rectangle {
             visible: root.isAnimated
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Playback speed %1; change speed").arg(root.speedText)
-            implicitWidth: 48
+            implicitWidth: Math.max(48, Math.ceil(speedLabel.implicitWidth) + 2 * Theme.gapXs)
             implicitHeight: Theme.controlHeight - Theme.gapXs
             radius: Theme.radiusSmall
             color: speedHover.hovered ? Theme.hover : "transparent"
 
             Text {
+                id: speedLabel
                 textFormat: Text.PlainText
                 anchors.centerIn: parent
                 text: root.speedText
@@ -240,9 +241,16 @@ Rectangle {
             implicitWidth: 36
             implicitHeight: Theme.controlHeight - Theme.gapXs
             radius: Theme.radiusSmall
-            color: root.isLoop ? Qt.alpha(Theme.accent, 0.2) : loopHover.hovered ? Theme.hover : "transparent"
-            border.color: root.isLoop ? Theme.accent : "transparent"
-            border.width: 1
+            color: root.isLoop ? Theme.selection : loopHover.hovered ? Theme.hover : "transparent"
+            Rectangle { // the same bar as under a UiButton that is on
+                objectName: "animationLoopMarker"
+                visible: root.isLoop
+                anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: Theme.gapXxs }
+                width: parent.width - 2 * Theme.gapSm
+                height: 2
+                radius: 1
+                color: Theme.primary
+            }
 
             Text {
                 textFormat: Text.PlainText

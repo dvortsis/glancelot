@@ -307,6 +307,38 @@ private slots:
         h.viewer.setTextScale(1.0);
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
     }
+    // The list is opened from the folder tree, with a drive under the cursor. The tree keeps its place, so the reason is there before Enter.
+    void aDriveSaysWhyItStays_data() {
+        QTest::addColumn<bool>("pinned");
+        QTest::newRow("pinned") << true; QTest::newRow("over the photo") << false;
+    }
+    void aDriveSaysWhyItStays() {
+        QFETCH(bool, pinned);
+        Media media(2); Harness h; QVERIFY(h.window); h.window->resize(1180, 780); QVERIFY(activate(h));
+        h.viewer.setTreeVisible(true); h.viewer.setTreePinned(pinned); h.folders.browseComputer();
+        QVERIFY(openFolder(h, media));
+        QTRY_VERIFY_WITH_TIMEOUT(h.folders.currentRow() > 0 && h.folders.pendingLoads() == 0, kWait);
+        auto* tree = h.object("folderTree"); auto* list = named(h.window, "folderList"); QVERIFY(tree && list);
+        const auto described = [&](int row) { // what the command list says of "Move … to the Trash" with the cursor on that row
+            list->setProperty("currentIndex", row); QMetaObject::invokeMethod(tree, "focusList");
+            if (!QTest::qWaitFor([&] { return list->hasActiveFocus() && h.window->property("focusRegion").toString() == "tree"; }, kWait)) return QString("the tree has no focus");
+            if (!openList(h)) return QString("the list didn't open");
+            type(h, "move selected");
+            const auto first = [&] { return rows(h).isEmpty() ? QString() : rows(h).first().id; };
+            if (!QTest::qWaitFor([&] { return first() == "delete-selection"; }, kWait)) return "first is " + first();
+            auto* button = QAccessible::queryAccessibleInterface(rows(h).first().button);
+            return button ? button->text(QAccessible::Description) : QString("no button");
+        };
+        QCOMPARE(h.folders.rowInfo(0).value("depth").toInt(), 0);
+        const QString reason = described(0);
+        QVERIFY2(reason.startsWith("Drives can't be moved to the "), qPrintable(reason));
+        press(h, Qt::Key_Return); QCoreApplication::processEvents();
+        QVERIFY(modal(h)); // nothing ran
+        press(h, Qt::Key_Escape); QVERIFY(closed(h));
+        QTRY_VERIFY_WITH_TIMEOUT(list->hasActiveFocus(), kWait);
+        QCOMPARE(described(h.folders.currentRow()), QString()); // a folder can go
+        press(h, Qt::Key_Escape); QVERIFY(closed(h));
+    }
     // The marked row can be read to its end: the whole name, and the reason when it cannot run now.
     void aLongNameAndItsReasonAreNotCutOff() {
         Harness h; QVERIFY(h.window); QVERIFY(activate(h));
@@ -337,6 +369,12 @@ private slots:
             if (!QTest::qWaitFor([&] { return problem().isEmpty(); }, kWait)) problems << QString("%1 px at %2%: ").arg(size.width()).arg(int(scale * 100)) + problem();
             if (!QTest::qWaitFor([&] { return markedRowInView(h); }, kWait)) problems << QString("%1 px at %2%: out of view").arg(size.width()).arg(int(scale * 100));
             shot(h, QString("long-%1-%2").arg(size.width()).arg(int(scale * 100)));
+            // Tab goes on to its shortcut. Where that is under the name, it comes into view with the keyboard.
+            press(h, Qt::Key_Tab); press(h, Qt::Key_Tab);
+            auto* shortcut = named(h.window, "shortcutRecorder-reference-pin");
+            if (!QTest::qWaitFor([&] { return shortcut && shortcut->hasActiveFocus() && inside(shortcut, scroller(h)); }, kWait)) problems << QString("%1 px at %2%: the shortcut is out of view").arg(size.width()).arg(int(scale * 100));
+            QTest::keyClick(h.window, Qt::Key_Backtab, Qt::ShiftModifier); // and back
+            if (!QTest::qWaitFor([&] { return rows(h).first().button->hasActiveFocus() && markedRowInView(h); }, kWait)) problems << QString("%1 px at %2%: out of view after Shift+Tab").arg(size.width()).arg(int(scale * 100));
             press(h, Qt::Key_Escape); QVERIFY(closed(h));
         }
         h.viewer.setTextScale(1.0);

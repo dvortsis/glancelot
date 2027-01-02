@@ -330,6 +330,20 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!shown(h, "lostFolderNotice"), 45000); QVERIFY(opened(h, folder.path("p1.png"))); // which is read again, as with F5
         QTRY_COMPARE_WITH_TIMEOUT(focused(h), QString("canvas"), 10000);
     }
+    // LOST-FOLDER-STATUS: a step finds no folder any more, so there is no list either, and the photo stays.
+    void aPhotoWithoutItsListKeepsItsDetails() {
+        App& h = *app; Folder folder("share/photos"); QVERIFY(start(folder)); QTRY_COMPARE_WITH_TIMEOUT(h.viewer.fileCount(), 3, kWait);
+        QMetaObject::invokeMethod(h.window, "wakeHud"); QTRY_VERIFY_WITH_TIMEOUT(shown(h, "photoCounter"), 10000); // it has a place in the bar
+        deferred = true; // only the step finds out, and not the watcher before it
+        if (!QDir(folder.dir.path()).rename("share", "share-away")) QSKIP("This system keeps a folder that is watched in its place");
+        h.viewer.next(); QTRY_COMPARE_WITH_TIMEOUT(h.viewer.fileCount(), 0, kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(shown(h, "lostFolderNotice"), 45000); QVERIFY(h.viewer.imageReady()); QVERIFY(!h.canvas()->image().isNull());
+        const auto inTheBar = [&] { QMetaObject::invokeMethod(h.window, "wakeHud"); return shown(h, "photoSize") && !shown(h, "photoCounter"); };
+        QTRY_VERIFY_WITH_TIMEOUT(inTheBar(), 10000); shot(h, "lost-status");
+        h.viewer.setMetadataVisible(true); QTRY_VERIFY_WITH_TIMEOUT(shown(h, "metadataHud") && shown(h, "metadataOverview") && shown(h, "metadataAll"), 10000);
+        h.viewer.setMetadataVisible(false); QTRY_VERIFY_WITH_TIMEOUT(!shown(h, "metadataHud"), 10000);
+        QVERIFY(QDir(folder.dir.path()).rename("share-away", "share"));
+    }
     void anEmptyFolderSaysItsName() {
         App& h = *app; QVERIFY(shown(h, "emptyState")); // where each case begins
         QCOMPARE(textOf(h, "tabUnavailableTitle"), QString("Nothing yet")); QCOMPARE(textOf(h, "emptyStateReason"), QString("There are no photos in this folder."));

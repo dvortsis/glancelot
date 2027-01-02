@@ -194,7 +194,7 @@ ApplicationWindow {
     // E4: the button that had the keys is gone. Somebody else who has them already keeps them.
     function keepKeys() {
         const item = inputFocusItem
-        if (!modalOpen && (!item || !item.visible || item === contentItem || item === contentItem.parent || Object.keys(detachedHosts).some(id => detachedHosts[id] && item === detachedHosts[id].contentItem))) focusContent()
+        if (!modalOpen && (!item || !item.visible || item === contentItem || item === contentItem.parent || Object.keys(detachedHosts).some(id => detachedHosts[id] && (item === detachedHosts[id].contentItem || item === detachedHosts[id].contentItem.parent)))) focusContent()
     }
     onInputFocusItemChanged: {
         if (inputFocusItem) {
@@ -1230,7 +1230,7 @@ ApplicationWindow {
                 font.pixelSize: Theme.textSmall
             }
         }
-        background: Rectangle { radius: Theme.radiusSmall; color: modeItem.highlighted || modeItem.hovered ? Theme.hover : "transparent" }
+        background: CommandMenuItem.Back { row: modeItem }
     }
     component BarDivider: Rectangle {
         implicitWidth: Theme.borderWidth
@@ -1629,6 +1629,26 @@ ApplicationWindow {
             id: emptyState
             objectName: "emptyState"
             readonly property bool compactContent: app.paneRect("preview").width < 280 || app.paneRect("preview").height < 320
+            // E6: between the bars, which lie over the photo's pane. Where not all of it fits, the picture goes first, then the line
+            // under the name, then the name. What to do stays. The sums leave out what they decide about, so there is no binding loop.
+            readonly property var area: app.isDetached("preview") ? app.paneRect("preview") : app.workspace._clear
+            readonly property bool low: area.height < 384 // less air, so that a small window shows more of it
+            readonly property real most: Math.max(0, area.height - 2 * Theme.gapXs)
+            readonly property real spare: most - (emptyActions.visible ? emptyActions.implicitHeight + emptyActions.Layout.topMargin : 0)
+                - (emptyHint.visible ? Math.ceil(emptyHint.implicitHeight) + emptyHint.Layout.topMargin + spacing : 0)
+                - (emptyTitle.visible ? Math.ceil(emptyTitle.implicitHeight) + spacing : 0) - (emptyReason.visible ? Math.ceil(emptyReason.implicitHeight) + spacing : 0)
+            readonly property real nameHeight: Math.ceil(displayMetrics.height * 1.1) + Theme.gapSm + spacing
+            readonly property real lineHeight: Math.ceil(titleMetrics.height * Math.ceil(lineMetrics.advanceWidth / Math.max(1, width))) + spacing
+            readonly property bool showsName: !compactContent && mode === "welcome" && spare >= nameHeight
+            readonly property bool showsLine: showsName && spare >= nameHeight + lineHeight
+            readonly property real pictureRoom: showsLine ? spare - nameHeight - lineHeight - spacing : 0
+            readonly property real pathHeight: Math.ceil(smallMetrics.height) + spacing
+            readonly property bool showsPath: unavailable && !compactContent && spare >= pathHeight
+            readonly property bool showsIcon: named && !compactContent && spare - (unavailable ? pathHeight : 0) >= 2 * Theme.gapXl + spacing
+            FontMetrics { id: displayMetrics; font: emptyName.font }
+            FontMetrics { id: titleMetrics; font: emptyLine.font }
+            FontMetrics { id: smallMetrics; font.family: Theme.fontFamily; font.pixelSize: Theme.textSmall }
+            TextMetrics { id: lineMetrics; font: emptyLine.font; text: emptyLine.text }
             // F015 round 3: the active tab's folder is unavailable. The previous tab's photo is gone from the view, so this
             // state names the tab's folder and offers Retry (the same command as F5) instead of the welcome content.
             readonly property var unavailableTab: {
@@ -1646,16 +1666,20 @@ ApplicationWindow {
             readonly property bool named: mode !== "quiet" && mode !== "welcome" // it is about a folder
             readonly property bool leftOut: viewer.recovery.onlyHidden
             readonly property string folderPath: unavailable ? unavailableTab.folder : mode === "waiting" ? viewer.recovery.waitingFolder : viewer.directory
-            x: app.paneRect("preview").x+(app.paneRect("preview").width-width)/2
-            y: app.paneRect("preview").y+(app.paneRect("preview").height-height)/2
+            x: area.x + (area.width - width) / 2
+            // In the middle of the pane, like the photo, or of what the bars leave of it where it would be under one of them.
+            y: {
+                const pane = app.paneRect("preview"), drawn = height * scale, from = area.y + Theme.gapXs, to = area.y + area.height - Theme.gapXs - drawn
+                return Math.max(from, Math.min(pane.y + (pane.height - drawn) / 2, to)) - (height - drawn) / 2
+            }
             spacing: Theme.gapSm
-            scale: Math.min(1, Math.max(0.5, (app.paneRect("preview").height - 2 * Theme.gapXs) / Math.max(1, implicitHeight))) // E4: large text in a small window
+            scale: implicitHeight <= most ? 1 : Math.max(0.5, most / implicitHeight) // E4: large text in a small window
             // Not over a photo: a folder that is lost has no list any more, and its photo stays on screen (RecoveryState says what is wrong).
             visible: !app.gridMode && !app.combinedMode && viewer.fileCount === 0 && !viewer.imageReady && !viewer.loading && !app.openFailed
-            width: Math.max(0,Math.min(440,app.paneRect("preview").width-2*Theme.gapMd))
+            width: Math.max(0, Math.min(Math.round(440 * Math.max(1, Theme.textScale)), area.width - 2 * Theme.gapMd))
             UiIcon {
                 objectName: "tabUnavailableIcon"
-                visible: emptyState.named && !emptyState.compactContent
+                visible: emptyState.showsIcon
                 Layout.alignment: Qt.AlignHCenter
                 name: "folder"
                 size: 2 * Theme.gapXl
@@ -1664,6 +1688,7 @@ ApplicationWindow {
                 Accessible.ignored: true
             }
             Label {
+                id: emptyTitle
                 textFormat: Text.PlainText
                 objectName: "tabUnavailableTitle"
                 visible: emptyState.named
@@ -1683,7 +1708,7 @@ ApplicationWindow {
             Label {
                 textFormat: Text.PlainText
                 objectName: "tabUnavailableFolder"
-                visible: emptyState.unavailable && !emptyState.compactContent
+                visible: emptyState.showsPath
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
                 text: emptyState.unavailable ? displayNames.of(emptyState.unavailableTab.folder.replace(/\//g, Qt.platform.os === "windows" ? "\\" : "/")) : ""
@@ -1693,6 +1718,7 @@ ApplicationWindow {
                 Accessible.name: text
             }
             Label { // E4: what it means, above what helps
+                id: emptyReason
                 textFormat: Text.PlainText
                 objectName: "emptyStateReason"
                 visible: text.length > 0
@@ -1705,9 +1731,11 @@ ApplicationWindow {
                 lineHeight: 1.4
             }
             Image {
-                visible: !emptyState.compactContent && emptyState.mode === "welcome"
+                objectName: "emptyStatePicture"
+                readonly property int wanted: emptyState.low ? 72 : 144
+                visible: emptyState.pictureRoom >= 72
                 Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: app.height < 480 ? 72 : 144
+                Layout.preferredWidth: emptyState.pictureRoom >= wanted ? wanted : 72
                 Layout.preferredHeight: Layout.preferredWidth
                 source: "qrc:/brand/mascots/transparent/01_mascot_standing.png"
                 fillMode: Image.PreserveAspectFit
@@ -1715,8 +1743,10 @@ ApplicationWindow {
                 Accessible.ignored: true
             }
             Label {
+                id: emptyName
+                objectName: "emptyStateName"
                 textFormat: Text.PlainText
-                visible: !emptyState.compactContent && emptyState.mode === "welcome"
+                visible: emptyState.showsName
                 Layout.alignment: Qt.AlignHCenter
                 Layout.topMargin: Theme.gapSm
                 text: qsTr("Glancelot")
@@ -1728,10 +1758,12 @@ ApplicationWindow {
                 Accessible.role: Accessible.Heading
             }
             Label {
+                id: emptyLine
+                objectName: "emptyStateLine"
                 textFormat: Text.PlainText
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
-                visible: !emptyState.compactContent && emptyState.mode === "welcome"
+                visible: emptyState.showsLine
                 text: qsTr("Your photographs, front and center.")
                 color: Theme.muted
                 font.pixelSize: Theme.textTitle
@@ -1740,7 +1772,7 @@ ApplicationWindow {
             GridLayout {
                 id: emptyActions
                 Layout.alignment: Qt.AlignHCenter
-                Layout.topMargin: emptyState.compactContent ? 0 : Theme.gapLg
+                Layout.topMargin: emptyState.compactContent ? 0 : emptyState.low ? Theme.gapSm : Theme.gapLg
                 Layout.maximumWidth: emptyState.width
                 visible: emptyState.mode !== "quiet"
                 columns: !emptyOpen.wanted || emptyAction.implicitWidth + emptyOpen.implicitWidth + columnSpacing <= emptyState.width ? 2 : 1
@@ -1782,10 +1814,11 @@ ApplicationWindow {
                 }
             }
             Label {
+                id: emptyHint
                 textFormat: Text.PlainText
                 objectName: "emptyStateHint"
                 Layout.fillWidth: true
-                Layout.topMargin: Theme.gapSm
+                Layout.topMargin: emptyState.low ? 0 : Theme.gapSm
                 horizontalAlignment: Text.AlignHCenter
                 visible: !emptyState.compactContent && (emptyState.unavailable || emptyState.mode === "welcome")
                 // The last tab left has no other tabs to reassure about.
@@ -2016,7 +2049,7 @@ ApplicationWindow {
         CommandMenuItem {
             host: gridMenu.rows; commandId: "delete-selection"; iconName: "trash"; danger: true
             available: gridMenu.targets.length > 0
-            label: gridMenu.several ? qsTr("Move %1 items to the %2").arg(gridMenu.targets.length).arg(deleteFlow.trashName) : ""
+            label: gridMenu.several ? qsTr("Move %1 items to the %2").arg(deleteFlow.number(gridMenu.targets.length)).arg(deleteFlow.trashName) : ""
             pattern: qsTr("Move “%1” to the %2"); targetName: gridMenu.targets.length ? app.leafName(gridMenu.targets[0]) : ""; destination: deleteFlow.trashName
         }
     }
@@ -2175,11 +2208,14 @@ ApplicationWindow {
     Label {
         textFormat: Text.PlainText
         objectName: "layoutRecoveryNotice"
-        visible: app.workspace._recovered
+        // Between open panels there can be less room than a word needs, and it would lie over them. Then it waits until there is more.
+        readonly property bool fits: width >= 9 * Theme.textSmall && implicitHeight <= app.workspace._clear.height / 2
+        visible: app.workspace._recovered && fits
         x: app.workspace._clear.x+Theme.gapSm
         y: app.workspace._clear.y+Theme.gapSm
         width: Math.max(0,app.workspace._clear.width-2*Theme.gapSm)
-        text: app.workspace._clear.width < 280 ? qsTr("Layout adapted. Reset in Settings.") : qsTr("Layout adapted to fit this window. Saved preferences are kept. Change or reset it in Settings → Browsing.")
+        font.pixelSize: Theme.textSmall
+        text: app.workspace._clear.width < 280 * Theme.textScale ? qsTr("Layout adapted. Reset in Settings.") : qsTr("Layout adapted to fit this window. Saved preferences are kept. Change or reset it in Settings → Browsing.")
         wrapMode: Text.Wrap
         color: Theme.text
         padding: Theme.gapSm
@@ -2210,7 +2246,7 @@ ApplicationWindow {
         readonly property real nameMinimum: Math.round(96 * Theme.textScale)
         // With folder tabs the strip needs room for one elided tab, its close button and New tab (N-5), so Sort yields sooner.
         readonly property real titleMinimum: !tabbed ? nameMinimum : nameMinimum + 2 * Theme.gapMd
-            + (yieldLevel > 1 ? 0 : 2 * Theme.controlHeight + 2 * barGridtopbar.columnSpacing)
+            + (yieldLevel > 1 ? 0 : 2 * Theme.buttonWidth + 2 * barGridtopbar.columnSpacing)
         readonly property real modeSpace: {
             const gap = barGridtopbar.columnSpacing
             let need = 2 * Theme.gapMd + brandMark.Layout.preferredWidth + brandMark.Layout.rightMargin + gap
@@ -2224,7 +2260,7 @@ ApplicationWindow {
                 need += divider + minimizeButton.implicitWidth + gap + closeButton.implicitWidth + gap
                 if (maximizeButton.visible) need += maximizeButton.implicitWidth + gap
             }
-            if (paneLayout.locked) need += Theme.controlHeight + gap
+            if (paneLayout.locked) need += Theme.buttonWidth + gap
             return topbarScroll.availableWidth - need
         }
         readonly property real otherTabRoom: tabbed ? tabRoom + Theme.gapXxs : 0 // Sort and "Show frame" go before the tab beside the one that names the file
@@ -2238,7 +2274,7 @@ ApplicationWindow {
         // tab's close button go; their commands and shortcuts stay. The sums use text widths, not the buttons, so there is no binding loop.
         readonly property int yieldLevel: {
             if (!horizontalBar) return 0
-            const gap = barGridtopbar.columnSpacing, divider = Theme.borderWidth + 2 * Theme.gapXs + gap, icon = Theme.controlHeight, inner = 2 * openButton.contentItem.spacing // around a button's centred label
+            const gap = barGridtopbar.columnSpacing, divider = Theme.borderWidth + 2 * Theme.gapXs + gap, icon = Theme.buttonWidth, inner = 2 * openButton.contentItem.spacing // around a button's centred label
             const fullScreen = exitFullScreenButton.visible, labels = fullScreen ? 4 : 3
             let need = 2 * Theme.gapMd + divider + gap + nameMinimum + (tabbed ? 2 * Theme.gapMd : 0) + labels * gap
             if (app.ownsTitleBar) need += divider + (maximizeButton.visible ? 3 : 2) * (icon + gap)
@@ -2254,9 +2290,9 @@ ApplicationWindow {
         // With folder tabs the name stands beside them, or takes over the active tab's label where a bar has no room for both.
         // Neither depends on the name itself, so stepping through photos never moves a tab.
         readonly property bool tabbed: viewer.tabs.length > 1
-        readonly property real nameWidth: Math.round(Theme.controlHeight * 5.5 * Theme.textScale)
-        readonly property real tabRoom: 4 * Theme.controlHeight + Theme.gapXxs // a short tab with its close button
-        readonly property real besideRoom: Math.max(nameWidth, 2 * tabRoom - 2 * Theme.controlHeight) + Theme.gapSm + barGridtopbar.columnSpacing // what two tabs and the name need on top of titleMinimum
+        readonly property real nameWidth: Math.round(Theme.buttonWidth * 5.5 * Theme.textScale)
+        readonly property real tabRoom: 4 * Theme.buttonWidth + Theme.gapXxs // a short tab with its close button
+        readonly property real besideRoom: Math.max(nameWidth, 2 * tabRoom - 2 * Theme.buttonWidth) + Theme.gapSm + barGridtopbar.columnSpacing // what two tabs and the name need on top of titleMinimum
         readonly property bool nameInTab: tabbed && horizontalBar && (yieldLevel > 0 || afterShowFrame < besideRoom)
         // What the bars name: what Delete takes, by actionTarget(). When it takes nothing, that is the photo shown. The models'
         // methods don't notify, so their properties and signals are read here to follow every change.
@@ -2285,7 +2321,7 @@ ApplicationWindow {
         // While a folder loads in the Both view a command takes nothing: no name, but its place stays, so nothing flashes or moves.
         readonly property bool nameComing: app.combinedMode && app.previewState === "loading-folder" && shownFile.length === 0
         readonly property bool shownFolder: shownItem.folder
-        readonly property bool fitLockLabel: !horizontalBar || yieldLevel === 0 && afterShowFrame - (tabbed && !nameInTab ? besideRoom : 0) >= lockLabelMeasure.implicitWidth - Theme.controlHeight
+        readonly property bool fitLockLabel: !horizontalBar || yieldLevel === 0 && afterShowFrame - (tabbed && !nameInTab ? besideRoom : 0) >= lockLabelMeasure.implicitWidth - Theme.buttonWidth
         UiButton { id: lockLabelMeasure; visible: false; iconName: "lock"; text: qsTr("Layout locked") } // width of the labelled lock
         Rectangle { // edge against the canvas when no filmstrip sits below
             objectName: "topBarEdge"
@@ -2359,7 +2395,7 @@ ApplicationWindow {
                     spacing: Theme.gapXxs
                     Repeater {
                         model: app.contentModes
-                        delegate: UiButton {
+                        delegate: ChoiceButton {
                             required property var modelData
                             objectName: "contentMode-" + modelData.id
                             implicitHeight: Theme.controlHeight - 2 * Theme.gapXxs
@@ -2368,8 +2404,6 @@ ApplicationWindow {
                             text: modelData.label
                             selected: paneLayout.contentMode === modelData.id
                             tip: app.withShortcut(modelData.tip, modelData.command)
-                            Accessible.role: Accessible.RadioButton
-                            Accessible.checked: selected
                             Accessible.name: modelData.tip
                             onClicked: app.invoke(modelData.command)
                         }
@@ -2431,13 +2465,13 @@ ApplicationWindow {
                 visible: viewer.tabs.length > 1
                 Layout.fillWidth: visible
                 Layout.preferredHeight: Theme.controlHeight
-                Layout.preferredWidth: Theme.controlHeight * 5 // the strip takes the room left over; its content never sets the bar's width
+                Layout.preferredWidth: Theme.buttonWidth * 5 // the strip takes the room left over; its content never sets the bar's width
                 Layout.minimumWidth: topPanel.tabbed && !topPanel.nameInTab && topPanel.horizontalBar ? 2 * topPanel.tabRoom : 0 // two tabs stay in view beside the name
                 Layout.horizontalStretchFactor: visible ? 3 : -1 // next to the name
-                Layout.maximumWidth: topPanel.nameInTab ? Number.POSITIVE_INFINITY : viewer.tabs.length * (Theme.controlHeight * 7 + Theme.gapXxs) // the widest its tabs get; the name takes the rest
+                Layout.maximumWidth: topPanel.nameInTab ? Number.POSITIVE_INFINITY : viewer.tabs.length * (Theme.buttonWidth * 7 + Theme.gapXxs) // the widest its tabs get; the name takes the rest
                 clip: true
                 contentWidth: tabRow.implicitWidth // not childrenRect: that shrinks for a moment when a photo step builds the tabs anew, and the strip would jump to its start
-                rightMargin: interactive && !topPanel.nameInTab ? tabCap + Theme.controlHeight : 0 // room to end on a tab boundary; beside a named tab the last one ends at the strip's edge
+                rightMargin: interactive && !topPanel.nameInTab ? tabCap + Theme.buttonWidth : 0 // room to end on a tab boundary; beside a named tab the last one ends at the strip's edge
                 interactive: contentWidth > width
                 boundsBehavior: Flickable.StopAtBounds
                 flickableDirection: Flickable.HorizontalFlick
@@ -2448,7 +2482,7 @@ ApplicationWindow {
                 // its close button is always scrolled into view. The New tab button sits outside the scrolling part.
                 // A tab plus its close button always fits the strip, down to the narrowest window (R3-N1).
                 // The active tab that names the file leaves room for one more tab while the name stays readable.
-                readonly property real closeRoom: topPanel.yieldLevel > 1 ? 0 : Theme.controlHeight
+                readonly property real closeRoom: topPanel.yieldLevel > 1 ? 0 : Theme.buttonWidth
                 readonly property real namedWidth: width - closeRoom
                 readonly property real tabRoomLeft: topPanel.tabRoom + Theme.gapXxs
                 // That tab stays in view however the strip is scrolled, at the side it would leave by, and is no wider than the name
@@ -2459,14 +2493,14 @@ ApplicationWindow {
                 onBrowsingChanged: Qt.callLater(revealActive)
                 // A bar too narrow for the name and another tab gives the tab with the keys the strip; the status bar names the file meanwhile.
                 readonly property real otherCap: width - namedMinimum - 2 * closeRoom - Theme.gapXxs // for the label of a tab beside the name
-                readonly property bool nameAway: topPanel.nameInTab && focusedTab >= 0 && focusedTab !== viewer.activeTab && otherCap < 2 * Theme.controlHeight && paneLayout.panes.statusbar.visible
+                readonly property bool nameAway: topPanel.nameInTab && focusedTab >= 0 && focusedTab !== viewer.activeTab && otherCap < 2 * Theme.buttonWidth && paneLayout.panes.statusbar.visible
                 onNameAwayChanged: Qt.callLater(revealActive)
                 onMovementStarted: { scrolled = true; scrolledRest.stop() }
                 onMovementEnded: scrolledRest.restart()
                 HoverHandler { id: stripHover; parent: tabStrip; onHoveredChanged: if (!hovered && !tabStrip.moving && !scrolledRest.running) tabStrip.scrolled = false }
                 Timer { id: scrolledRest; interval: 3000; onTriggered: if (!stripHover.hovered) tabStrip.scrolled = false } // after a drag: time to tap the tab it brought
                 readonly property real namedMinimum: topPanel.nameMinimum + 2 * Theme.gapMd
-                readonly property real tabCap: topPanel.nameInTab ? Math.max(Theme.controlHeight * 1.5, browsing ? Math.min(namedWidth, namedMinimum) : namedWidth - tabRoomLeft >= namedMinimum ? namedWidth - tabRoomLeft : namedWidth) : Math.max(Theme.controlHeight * 1.5, Math.min(Math.max(Theme.controlHeight * 3, Math.min(Theme.controlHeight * 6, Math.floor((width - Theme.gapXxs) / 2) - Theme.controlHeight)), width - Theme.controlHeight))
+                readonly property real tabCap: topPanel.nameInTab ? Math.max(Theme.buttonWidth * 1.5, browsing ? Math.min(namedWidth, namedMinimum) : namedWidth - tabRoomLeft >= namedMinimum ? namedWidth - tabRoomLeft : namedWidth) : Math.max(Theme.buttonWidth * 1.5, Math.min(Math.max(Theme.buttonWidth * 3, Math.min(Theme.buttonWidth * 6, Math.floor((width - Theme.gapXxs) / 2) - Theme.buttonWidth)), width - Theme.buttonWidth))
                 function reveal(item) {
                     if (!item || width <= 0) return
                     const left = item.x, right = item.x + item.width
@@ -2536,7 +2570,7 @@ ApplicationWindow {
                                 readonly property bool namesFile: topPanel.nameInTab && !tabStrip.nameAway && modelData.active && (topPanel.shownFile.length > 0 || topPanel.nameComing)
                                 readonly property string title: displayNames.of(modelData.title)
                                 text: title
-                                width: namesFile ? tabStrip.tabCap : Math.min(implicitWidth, !topPanel.nameInTab ? tabStrip.tabCap : tabStrip.nameAway ? Math.min(Theme.controlHeight * 3, tabStrip.width - tabStrip.closeRoom) : Math.max(Theme.controlHeight * 2, Math.min(Theme.controlHeight * 3, tabStrip.otherCap)))
+                                width: namesFile ? tabStrip.tabCap : Math.min(implicitWidth, !topPanel.nameInTab ? tabStrip.tabCap : tabStrip.nameAway ? Math.min(Theme.buttonWidth * 3, tabStrip.width - tabStrip.closeRoom) : Math.max(Theme.buttonWidth * 2, Math.min(Theme.buttonWidth * 3, tabStrip.otherCap)))
                                 // The label elides inside the capped width (a layout would not shrink it); the natural width
                                 // still comes from the text, so a short name keeps a short tab.
                                 contentItem: Item {
@@ -2657,6 +2691,7 @@ ApplicationWindow {
         vertical: app.paneState("filmstrip").region === "left" || app.paneState("filmstrip").region === "right"
         visible: width > 0 && height > 0
         onItemActivated: canvas.forceActiveFocus()
+        onStepped: by => app.invoke(by > 0 ? "next" : "previous")
         onMenuRequested: (path, cell, x, y) => { if (!app.modalOpen) { menuPath = path; const at = cell.mapToItem(app.contentItem, x, y); filmstripMenu.popup(app.contentItem, at.x, at.y) } }
     }
     FolderTree {
@@ -2790,29 +2825,34 @@ ApplicationWindow {
             x: Theme.gapMd
             y: Math.max(0,(statusbarScroll.availableHeight-implicitHeight)/2)
             // TAB-FILE-NAME: the bar that has to name the file keeps room for the name first. The other parts follow in the order of
-            // this list as far as they fit. A wide bar, and one that doesn't name the file, shows them all.
+            // this list as far as they fit. A wide bar shows them all; large text in a small window (E6) doesn't leave room for all.
             readonly property bool naming: columns !== 1 && statusTitle.held
-            readonly property var kept: {
-                if (!naming) return null
-                let room = width - topPanel.nameMinimum - Theme.gapSm
+            readonly property var fitted: {
+                if (columns === 1) return null
+                let room = width - (naming ? topPanel.nameMinimum + Theme.gapSm : 0), summary = gridSummary.most
+                const around = item => item.Layout.leftMargin + item.Layout.rightMargin + columnSpacing
                 const take = items => {
                     let need = 0
-                    for (const item of items) if (item.wanted) need += Math.min(item.implicitWidth, item.Layout.maximumWidth) + item.Layout.leftMargin + item.Layout.rightMargin + columnSpacing
+                    for (const item of items) if (item.wanted) need += Math.min(item.implicitWidth, item === gridSummary ? gridSummary.most : item.Layout.maximumWidth) + around(item)
+                    if (need > room && !naming && items[0] === gridSummary && room - around(gridSummary) >= 120) need = summary = room // a status may end in "…"
                     if (need > room) return false
                     room -= need
                     return true
                 }
                 take([slideshowLabel, chordLabel])
-                return [[statusOpen], [statusBack], [statusInfo], [statusPrevious, statusNext], [gridCounter], [statusZoom], [photoCounter], [statusFit], [statusRotate], [gridSummary], [photoSize]]
+                const items = [[statusOpen], [statusBack], [statusInfo], [statusPrevious, statusNext], [gridCounter], [statusZoom], [photoCounter], [statusFit], [statusRotate], [gridSummary], [photoSize]]
                     .filter(items => take(items)).reduce((all, items) => all.concat(items), [])
+                return { items: items, summary: summary === gridSummary.most ? summary : summary - around(gridSummary) }
             }
-            function keeps(item) { return item.wanted && (!kept || kept.indexOf(item) >= 0) }
+            function keeps(item) { return item.wanted && (!fitted || fitted.items.indexOf(item) >= 0) }
             UiButton { id: statusPrevious; objectName: "statusPrevious"; text: qsTr("Previous"); readonly property bool wanted: !app.gridMode && !app.combinedMode; visible: barGridstatusbar.keeps(statusPrevious); enabled: viewer.fileCount > 0; tip: app.withShortcut(qsTr("Previous photo"), "previous"); onClicked: app.invoke("previous") }
             BarLabel {
                 id: photoCounter
-                readonly property bool wanted: !app.gridMode && !app.combinedMode
+                objectName: "photoCounter"
+                // The photo of a folder that is lost stays on screen, and nobody knows its place then.
+                readonly property bool wanted: !app.gridMode && !app.combinedMode && (viewer.fileCount > 0 || !viewer.imageReady)
                 visible: barGridstatusbar.keeps(photoCounter)
-                text: viewer.fileCount > 0 ? qsTr("%1 of %2").arg(viewer.currentIndex).arg(viewer.fileCount) : qsTr("No photo")
+                text: viewer.fileCount > 0 ? qsTr("%1 of %2").arg(viewer.currentIndex.toLocaleString(Qt.locale(), "f", 0)).arg(viewer.fileCount.toLocaleString(Qt.locale(), "f", 0)) : qsTr("No photo")
                 Layout.leftMargin: Theme.gapXs; Layout.rightMargin: Theme.gapXs
             }
             UiButton { id: statusNext; objectName: "statusNext"; text: qsTr("Next"); readonly property bool wanted: !app.gridMode && !app.combinedMode; visible: barGridstatusbar.keeps(statusNext); enabled: viewer.fileCount > 0; tip: app.withShortcut(qsTr("Next photo"), "next"); onClicked: app.invoke("next") }
@@ -2832,7 +2872,8 @@ ApplicationWindow {
                 objectName: "gridSummary"
                 readonly property bool wanted: app.paneAvailable("grid") && app.width > 680
                 visible: barGridstatusbar.keeps(gridSummary)
-                Layout.maximumWidth: Math.max(120, app.width - (app.combinedMode ? 760 : 520))
+                readonly property real most: Math.max(120, app.width - (app.combinedMode ? 760 : 520))
+                Layout.maximumWidth: barGridstatusbar.fitted ? barGridstatusbar.fitted.summary : most
                 Layout.leftMargin: Theme.gapMd
                 elide: Text.ElideRight
                 text: viewer.recovery.waitingFolder.length > 0 ? app.waitingText() : app.withRawPreview(fileGrid.selectedCount > 0 && fileGrid.selectedSummary.length > 0 ? fileGrid.selectedSummary : (viewer.status.length > 0 ? (app.openFailed && viewer.status === app.failureStatus ? app.failureReason : viewer.status) : qsTr("Arrow keys move · Shift or Ctrl selects · Enter opens · Backspace goes up")))
@@ -2883,7 +2924,7 @@ ApplicationWindow {
             }
             UiButton { id: statusBack; readonly property bool wanted: app.gridMode; visible: barGridstatusbar.keeps(statusBack); text: qsTr("Back to photo"); tip: qsTr("Back to photo (Esc)"); onClicked: app.showCanvas() }
             UiButton { id: statusOpen; objectName: "gridOpenSelected"; readonly property bool wanted: app.paneAvailable("grid"); visible: barGridstatusbar.keeps(statusOpen); variant: "primary"; text: fileGrid.kindAt(photoGrid.selectedIndex) === "folder" ? qsTr("Open folder") : qsTr("Open"); enabled: photoGrid.selectedIndex >= 0 && fileGrid.kindAt(photoGrid.selectedIndex) !== "file"; tip: qsTr("Open the item under the cursor (Enter)"); onClicked: photoGrid.activate() }
-            BarLabel { id: photoSize; readonly property bool wanted: !app.gridMode && app.width > 780 && viewer.imageWidth > 0; visible: barGridstatusbar.keeps(photoSize); text: qsTr("%1 × %2").arg(viewer.imageWidth).arg(viewer.imageHeight); Layout.rightMargin: Theme.gapSm }
+            BarLabel { id: photoSize; objectName: "photoSize"; readonly property bool wanted: !app.gridMode && app.width > 780 && viewer.imageWidth > 0; visible: barGridstatusbar.keeps(photoSize); text: qsTr("%1 × %2").arg(viewer.imageWidth).arg(viewer.imageHeight); Layout.rightMargin: Theme.gapSm }
             UiButton {
                 id: statusZoom
                 readonly property bool wanted: !app.gridMode
@@ -3042,6 +3083,7 @@ ApplicationWindow {
                 text: referenceCanvas.rendererError
                 color: Theme.danger
                 wrapMode: Text.Wrap
+                font.family: Theme.fontFamily // a plain Window gives it none
                 font.pixelSize: Theme.textSmall
                 Accessible.role: Accessible.AlertMessage
             }

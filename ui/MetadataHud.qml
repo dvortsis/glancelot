@@ -119,7 +119,7 @@ Rectangle {
         // META-01-FULL: the overview, or all details with the raw tags
         GridLayout {
             objectName: "metadataViews"
-            visible: viewer.fileCount > 0
+            visible: viewer.fileCount > 0 || viewer.imageReady // as with the photo of a folder that is lost
             columns: width >= overviewButton.implicitWidth + allButton.implicitWidth + columnSpacing ? 2 : 1 // large text in a narrow panel
             columnSpacing: Theme.gapXs
             rowSpacing: Theme.gapXs
@@ -288,7 +288,7 @@ Rectangle {
                     Accessible.checked: active
                     readonly property bool active: root.model && root.model.categoryFilter === modelData
                     implicitWidth: pillText.implicitWidth + Theme.gapSm * 2
-                    implicitHeight: 24
+                    implicitHeight: Math.max(24, Math.ceil(pillText.implicitHeight) + 2 * Theme.gapXxs)
                     radius: Theme.radiusSmall
                     color: active ? Theme.primary : (pillHover.hovered ? Theme.hover : Theme.background)
                     border.color: active ? Theme.primary : Theme.border
@@ -403,8 +403,8 @@ Rectangle {
                             // Category badge
                             Rectangle {
                                 implicitWidth: catText.implicitWidth + 8
-                                implicitHeight: 16
-                                radius: 8
+                                implicitHeight: Math.max(16, Math.ceil(catText.implicitHeight))
+                                radius: height / 2
                                 color: Qt.alpha(Theme.muted, 0.15)
                                 visible: (model.category || "").length > 0
 

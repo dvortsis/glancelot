@@ -23,7 +23,7 @@ struct Folder {
     }
 };
 // Every control of the header, in the order from left to right.
-const QStringList kControls{"gridParent", "gridInvertSelection", "gridClearSelection", "gridMoveToTrash", "gridKind-folder", "gridKind-image", "gridKind-file", "gridOpenFilterButton"};
+const QStringList kControls{"gridParent", "gridInvertSelection", "gridClearSelection", "gridMoveToTrash", "gridKind-folder", "gridKind-image", "gridKind-file", "gridMarkFilterButton", "gridOpenFilterButton"};
 QString textsIn(QQuickItem* root) {
     QStringList texts;
     QList<QQuickItem*> pending{root};
@@ -169,6 +169,35 @@ private slots:
         if (kept) { QTRY_VERIFY_WITH_TIMEOUT(bar->isVisible() && focused("gridFilterInput"), kWait); return; }
         QTRY_VERIFY_WITH_TIMEOUT(!bar->isVisible() && focused("photoGridView"), kWait);
     }
+    // Beside the photo, in the smallest window, the grid is 280 px wide. A filter by marks then gives its words up for the field, not before.
+    void theFilterKeepsItsField_data() {
+        QTest::addColumn<int>("percent"); QTest::addColumn<QString>("marks"); QTest::addColumn<QString>("words");
+        for (const int percent : {100, 150, 200}) for (const auto& [marks, words] : {std::pair{"rejected", "Rejected"}, std::pair{"stars-3", "3 stars or more"}})
+            QTest::addRow("%s, %d %%", marks, percent) << percent << QString(marks) << QString(words);
+    }
+    void theFilterKeepsItsField() {
+        QFETCH(int, percent); QFETCH(QString, marks); QFETCH(QString, words);
+        const auto back = qScopeGuard([&] { h->viewer.setTextScale(1); });
+        QVERIFY(showing(true)); h->viewer.setTextScale(percent / 100.0); QVERIFY(sized(540, 360));
+        h->viewer.culling()->setProperty("filter", marks); QCOMPARE(h->viewer.culling()->property("filter").toString(), marks);
+        QMetaObject::invokeMethod(part("photoGrid"), "openFilter");
+        QTRY_VERIFY_WITH_TIMEOUT(focused("gridFilterInput"), kWait);
+        QTest::keyClick(h->window, Qt::Key_P); // the cross comes with it
+        QTRY_VERIFY_WITH_TIMEOUT(part("gridFilterClearButton")->isVisible(), kWait);
+        laidOut();
+        const QRectF bar = inScene(part("gridFilterBar")); QVERIFY(bar.width() > 0 && bar.width() < 300);
+        auto* name = part("gridMarkFilterName");
+        for (auto* one : {part("gridFilterInput"), name, part("gridFilterPersistenceButton"), part("gridFilterClearButton")}) {
+            const QRectF box = inScene(one);
+            QVERIFY2(one->isVisible() && bar.contains(box), qPrintable(QString("%1 is at %2 to %3, in a line from %4 to %5").arg(one->objectName()).arg(box.left()).arg(box.right()).arg(bar.left()).arg(bar.right())));
+        }
+        const qreal least = 4 * 12 * percent / 100.0; // four times the height of its letters
+        QVERIFY2(part("gridFilterInput")->width() >= least - 1, qPrintable(QString("the field has %1 px").arg(part("gridFilterInput")->width())));
+        if (percent == 100 && marks == "rejected") QVERIFY(!name->property("iconOnly").toBool()); // here the words have room
+        auto* spoken = QAccessible::queryAccessibleInterface(name); QVERIFY(spoken);
+        QCOMPARE(spoken->text(QAccessible::Name), "Marks: " + words);
+        if (name->property("iconOnly").toBool()) QCOMPARE(name->property("tip").toString(), "Marks: " + words); else QCOMPARE(name->property("text").toString(), words);
+    }
     void theFilterFieldHasAName() {
         auto* field = QAccessible::queryAccessibleInterface(part("gridFilterInput")); QVERIFY(field);
         QCOMPARE(field->text(QAccessible::Name), QString("Filter by name"));
@@ -231,7 +260,8 @@ private slots:
             look(with + ", no match");
             plain(); QVERIFY(listed(kItems));
         }
-        for (const auto& name : kControls) QVERIFY2(seen.contains(name), qPrintable(name + " never showed"));
+        QVERIFY2(seen.contains("gridMarkFilterButton") || width != 1180, "in this width there is room for it"); // where there is none, the filter's line has it
+        for (const auto& name : kControls) QVERIFY2(seen.contains(name) || name == "gridMarkFilterButton", qPrintable(name + " never showed"));
         QVERIFY2(moved.isEmpty(), qPrintable(moved.join("; ")));
     }
 
@@ -256,7 +286,7 @@ private slots:
             for (const auto& id : kControls) {
                 auto* control = named(h->window, id); QVERIFY2(control, qPrintable(id));
                 if (!control->isVisible()) {
-                    QVERIFY2(count < 2 || id.startsWith("gridKind"), qPrintable(id + " is hidden"));
+                    QVERIFY2(count < 2 || id.startsWith("gridKind") || id == "gridMarkFilterButton", qPrintable(id + " is hidden"));
                     continue;
                 }
                 const QRectF box = inScene(control);

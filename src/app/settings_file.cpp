@@ -1,6 +1,7 @@
 #include "glancelot/settings_file.hpp"
 #include "display_text.hpp"
 #include "file_lock.hpp"
+#include "make_folder.hpp"
 #include "layout_preset_names.hpp"
 #include "name_guard.hpp"
 #include "settings_keys.hpp"
@@ -128,7 +129,7 @@ Result transact(const Request& input,const Editor& edit,const PreimageWriter& pr
         if(resolved.code!=Code::Ok)return finish(resolved.code,resolved.detail);
     }
     const auto path=QDir(directory).filePath("settings.json");
-    if(!QDir().mkpath(directory))return finish(Code::WriteFailed);
+    if(!glancelot::makeFolder(directory))return finish(Code::WriteFailed);
     FileLock lock(path+".lock");
     if(ordinary) {
         if(!lock.acquire(request.options.lockTimeoutMs))return finish(lock.contended()?Code::Busy:Code::WriteFailed);

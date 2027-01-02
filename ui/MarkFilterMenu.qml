@@ -10,7 +10,7 @@ Menu {
     objectName: "markFilterMenu"
     required property var host
     readonly property var culling: viewer.culling
-    readonly property string trashName: Qt.platform.os === "windows" ? "Recycle Bin" : "Trash"
+    readonly property string trashName: Qt.platform.os === "windows" ? qsTr("Recycle Bin") : qsTr("Trash")
     readonly property int photos: culling.filter.length ? fileGrid.count : 0 // with such a filter, all rows are photos
     readonly property string photosText: photos.toLocaleString(Qt.locale(), "f", 0)
     onClosed: Qt.callLater(() => { if (menu.host && !menu.host.modalOpen) menu.host.focusContent() })
@@ -66,7 +66,7 @@ Menu {
                 wrapMode: Text.Wrap
             }
         }
-        background: Rectangle { radius: Theme.radiusSmall; color: choice.highlighted || choice.hovered ? Theme.hover : "transparent" }
+        background: CommandMenuItem.Back { row: choice }
     }
     Choice { filter: "" }
     CommandMenuItem.Rule {}

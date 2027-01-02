@@ -86,7 +86,11 @@ Rectangle {
         grid.contentY = grid.originY + Math.max(0, Math.min(top, grid.contentHeight - grid.height))
         if (cursorVisible && fileGrid.cursorRow >= 0) grid.positionViewAtIndex(fileGrid.cursorRow, GridView.Contain)
     }
-    function sizeText(bytes) { return bytes < 1024 ? bytes + " B" : bytes < 1048576 ? (bytes / 1024).toFixed(0) + " KB" : bytes < 1073741824 ? (bytes / 1048576).toFixed(1) + " MB" : (bytes / 1073741824).toFixed(2) + " GB" }
+    // LOCALE: sizes, dates and times in the system's format. A year always has its four digits, because old photos are scanned too.
+    function sizeText(bytes) { return Qt.locale().formattedDataSize(bytes, 1, Locale.DataSizeTraditionalFormat) }
+    readonly property string dateFormat: Qt.locale().dateTimeFormat(Locale.ShortFormat).replace(/y+/, "yyyy")
+    function dateText(date) { return date && !isNaN(date) ? date.toLocaleString(Qt.locale(), dateFormat) : "" }
+    TextMetrics { id: dateSample; font.family: Theme.fontFamily; font.pixelSize: Theme.textSmall; font.features: { "tnum": 1 }; text: panel.dateText(new Date(2026, 11, 30, 22, 58)) }
     readonly property int targetWidth: compact ? Math.max(96, Math.floor(currentBucketSize * 0.85)) : (currentBucketSize + 16)
     readonly property int columns: detailsLayout ? 1 : Math.max(1, Math.min(24, Math.floor(grid.width / targetWidth)))
     readonly property int count: grid.count
@@ -96,6 +100,12 @@ Rectangle {
     readonly property bool softwareDrawn: renderer === GraphicsInfo.Software
     function inView(top, height) { return top + height - Theme.gapXs > grid.contentY && top + Theme.gapXs < grid.contentY + grid.height }
     readonly property int thumbEdge: currentBucketSize >= 220 ? 512 : 256
+    // E6: the badges on the tiles are as high as their text needs. Measured once here, not in every tile.
+    readonly property int badgeHeight: Math.max(Theme.iconSize, Math.ceil(captionMetrics.height)) + Theme.gapXs
+    readonly property int linkIconWidth: 12 + 2 * Theme.gapXs
+    readonly property int linkWordWidth: linkIconWidth + Theme.gapXxs + Math.ceil(linkMetrics.advanceWidth)
+    FontMetrics { id: captionMetrics; font.family: Theme.fontFamily; font.pixelSize: Theme.textCaption }
+    TextMetrics { id: linkMetrics; font: captionMetrics.font; text: qsTr("Link") }
     // DirectoryEntryModel::SelectMode (the model is a context property, so its enum type is not registered)
     readonly property int modeReplace: 0
     readonly property int modeToggle: 1
@@ -122,7 +132,7 @@ Rectangle {
     // DELETE-01: the header action asks the host to confirm moving these paths to the trash; nothing happens here.
     signal deleteRequested(var paths)
     property bool deleteBlocked: false // every item here is on a read-only drive
-    readonly property string trashName: Qt.platform.os === "windows" ? "Recycle Bin" : "Trash"
+    readonly property string trashName: Qt.platform.os === "windows" ? qsTr("Recycle Bin") : qsTr("Trash")
     // Whether the preview names an opened photo that the cursor isn't on: its row hasn't arrived, or a filter hides it. Then the
     // cursor's item is one that nobody chose, and no command takes it until the user moves the cursor or clicks.
     function awaitsPhoto() { return goTo.length > 0 && host.pathKey(goTo) !== host.pathKey(fileGrid.pathAt(fileGrid.cursorRow)) }
@@ -142,7 +152,7 @@ Rectangle {
     }
     function targetPath() { return menuChoice ? menuChoice.current : awaitsPhoto() ? "" : fileGrid.pathAt(fileGrid.cursorRow) }
     Accessible.role: Accessible.Pane
-    Accessible.name: "Folder grid"
+    Accessible.name: qsTr("Folder grid")
 
     // Pure text: the parent of a cleaned path, or "" at a drive, share or filesystem root. Never touches the disk.
     function parentOf(path) {
@@ -583,10 +593,10 @@ Rectangle {
         readonly property real lineHeight: panel.compact ? Theme.controlHeight + 2 * Theme.gapXs : Theme.barHeight
         height: lineHeight + (filterBar.visible ? filterBar.height + Theme.gapSm : 0)
         readonly property int nameRoom: 120
-        readonly property int chipWidth: Theme.controlHeight - Theme.gapXs // without its text
+        readonly property int chipWidth: Theme.buttonWidth - Theme.gapXs // without its text
         // The selection's count as a number, with Invert and Clear. A bigger number than this takes a little of the folder's name.
         readonly property real countRoom: Math.ceil(numberText.advanceWidth) + 2 * (Theme.controlHeight - Theme.gapSm) + Theme.gapSm + 3 * Theme.gapXxs
-        readonly property real least: 3 * Theme.controlHeight + countRoom + 4 * Theme.gapSm // Up, the count, trash and filter
+        readonly property real least: 3 * Theme.buttonWidth + countRoom + 4 * Theme.gapSm // Up, the count, trash and filter
         readonly property real spare: width - least - nameRoom - Theme.iconSize - Theme.gapSm
         // What the rest goes to, in this order. On a read-only drive the reason why nothing can be deleted comes first.
         readonly property real blockedRoom: panel.deleteBlocked ? Math.ceil(blockedText.advanceWidth) + Theme.gapSm : 0
@@ -605,9 +615,9 @@ Rectangle {
         readonly property bool showChipNames: showChips && showWord && afterChips - wordRoom >= chipNamesRoom
         readonly property real afterNames: afterChips - wordRoom - chipNamesRoom
         readonly property bool showTrashName: showChipNames && afterNames >= trashNameRoom
-        readonly property real trashNameRoom: Math.ceil(trashText.advanceWidth) + 2 * Theme.gapXxl - Theme.controlHeight
+        readonly property real trashNameRoom: Math.ceil(trashText.advanceWidth) + 2 * Theme.gapXxl + Theme.glyphSize - Theme.iconSize - Theme.buttonWidth
         TextMetrics { id: numberText; font.family: Theme.fontFamily; font.pixelSize: Theme.textSmall; font.weight: Font.Medium; text: Number(99999).toLocaleString(Qt.locale(), "f", 0) }
-        TextMetrics { id: selectedText; font: numberText.font; text: numberText.text + " selected" }
+        TextMetrics { id: selectedText; font: numberText.font; text: qsTr("%1 selected").arg(numberText.text) }
         TextMetrics { id: blockedText; font.family: Theme.fontFamily; font.pixelSize: Theme.textSmall; text: blockedLabel.text }
         TextMetrics { id: chipsText; font.family: Theme.fontFamily; font.pixelSize: Theme.textBody; text: kindChips.kinds.map(kind => kind.label).join("") }
         TextMetrics { id: trashText; font: chipsText.font; text: trashButton.text }
@@ -649,7 +659,7 @@ Rectangle {
                     color: Theme.text
                     font.pixelSize: Theme.textTitle
                     font.weight: Font.Medium
-                    Accessible.name: "Folder " + displayNames.of(panel.folderPath)
+                    Accessible.name: qsTr("Folder %1").replace("%1", () => displayNames.of(panel.folderPath))
                 }
                 // META-ROLES: an order that needs every photo's header. Shown and spoken once, and only when it takes a while.
                 Label {
@@ -705,7 +715,7 @@ Rectangle {
             Rectangle { // selection count: visible only for a multi-selection, with its clear action beside it
                 objectName: "gridSelectionCount"
                 visible: fileGrid.selectedCount > 1
-                property string text: fileGrid.selectedCount.toLocaleString(Qt.locale(), "f", 0) + " selected"
+                property string text: qsTr("%1 selected").arg(fileGrid.selectedCount.toLocaleString(Qt.locale(), "f", 0))
                 Layout.preferredHeight: Theme.controlHeight - Theme.gapXs
                 Layout.preferredWidth: countRow.implicitWidth + Theme.gapSm + Theme.gapXxs
                 radius: Theme.radiusControl
@@ -765,9 +775,9 @@ Rectangle {
                 visible: fileGrid.selectedCount > 0
                 iconName: "trash"
                 iconOnly: !header.showTrashName
-                text: "Move to " + panel.trashName
-                tip: "Move the selected items to the " + panel.trashName + ". You can restore them from there."
-                Accessible.description: panel.deleteBlocked ? "Unavailable: this drive is read-only" : tip
+                text: qsTr("Move to %1").arg(panel.trashName)
+                tip: qsTr("Move the selected items to the %1. You can restore them from there.").arg(panel.trashName)
+                Accessible.description: panel.deleteBlocked ? qsTr("Unavailable: this drive is read-only") : tip
                 enabled: panel.inputEnabled && !panel.deleteBlocked && !fileOperations.busy
                 focusPolicy: Qt.NoFocus
                 onClicked: panel.deleteRequested(panel.deletionTargets())
@@ -838,8 +848,8 @@ Rectangle {
                 selected: filterBar.visible
                 iconName: "search"
                 iconOnly: true
-                text: "Filter files"
-                tip: "Filter files in folder (Ctrl+F)"
+                text: qsTr("Filter files")
+                tip: qsTr("Filter files in folder (Ctrl+F)")
                 focusPolicy: Qt.NoFocus
                 Accessible.checkable: true
                 Accessible.checked: selected
@@ -856,7 +866,13 @@ Rectangle {
             anchors.left: parent.left // mirrored like the line above it
             y: header.lineHeight
             height: Theme.controlHeight - Theme.gapXs
-            width: Math.min(360, parent.width)
+            width: Math.min(Math.round(360 * Theme.textScale), parent.width)
+            // The words of a filter by marks stand here only where the field keeps room for a few letters beside them. Else its button has a
+            // star, and says them in its tip. Measured, because what the row gives the button follows from this.
+            readonly property real wordsRoom: Math.ceil(filterWords.advanceWidth) + 2 * Theme.gapMd
+            readonly property int signs: unclearSign.photos > 0 ? 3 : 2 // the pin, and the cross that comes with the first letter
+            readonly property bool showWords: width - 2 * Theme.gapXs - Theme.iconSize - wordsRoom - signs * (Theme.controlHeight - Theme.gapSm) - (signs + 2) * Theme.gapXxs >= 4 * Theme.textSmall
+            TextMetrics { id: filterWords; font.family: Theme.fontFamily; font.pixelSize: Theme.textBody; text: marksName.text }
             radius: Theme.radiusControl
             color: Theme.surface
             border.width: Theme.borderWidth
@@ -878,10 +894,11 @@ Rectangle {
                     readonly property string filter: viewer.culling.filter
                     visible: filter.length > 0 || !marksButton.visible
                     selected: filter.length > 0
-                    iconName: filter.length ? "" : "star"
-                    iconOnly: filter.length === 0
+                    readonly property bool worded: filter.length > 0 && filterBar.showWords
+                    iconName: worded ? "" : "star"
+                    iconOnly: !worded
                     text: filter.length ? viewer.culling.filterName(filter) : marksButton.text
-                    tip: marksButton.tip
+                    tip: filter.length && !worded ? marksButton.Accessible.name : marksButton.tip
                     implicitHeight: Theme.controlHeight - Theme.gapSm
                     focusPolicy: Qt.NoFocus
                     Accessible.role: Accessible.ButtonMenu
@@ -908,6 +925,7 @@ Rectangle {
                     Keys.onEnterPressed: panel.focusGrid()
                 }
                 UiButton { // C2B: what no filter by marks can show
+                    id: unclearSign
                     objectName: "gridMarkFilterUnclear"
                     readonly property int photos: viewer.culling.unclear
                     visible: photos > 0
@@ -925,15 +943,12 @@ Rectangle {
                     objectName: "gridFilterPersistenceButton"
                     iconName: "pin"
                     iconOnly: true
-                    text: fileGrid.filterPersistent ? "Persistent" : "Temporary"
-                    tip: fileGrid.filterPersistent ? "Filter is persistent (pinned across folders). Click to make temporary." : "Filter is temporary (clears on crossing folders). Click to pin."
+                    text: fileGrid.filterPersistent ? qsTr("Persistent") : qsTr("Temporary")
+                    tip: fileGrid.filterPersistent ? qsTr("Filter is persistent (pinned across folders). Click to make temporary.") : qsTr("Filter is temporary (clears on crossing folders). Click to pin.")
                     focusPolicy: Qt.NoFocus
                     implicitHeight: Theme.controlHeight - Theme.gapSm
                     implicitWidth: implicitHeight
-                    background: Rectangle {
-                        radius: Theme.radiusControl
-                        color: fileGrid.filterPersistent ? Theme.selection : (filterPinButton.hovered ? Theme.hover : "transparent")
-                    }
+                    selected: fileGrid.filterPersistent
                     onClicked: fileGrid.toggleFilterPersistence()
                 }
                 UiButton {
@@ -942,8 +957,8 @@ Rectangle {
                     visible: fileGrid.hasFilter || filterInput.text.length > 0
                     iconName: "close"
                     iconOnly: true
-                    text: "Clear filter"
-                    tip: "Clear filter (Esc)"
+                    text: qsTr("Clear filter")
+                    tip: qsTr("Clear filter (Esc)")
                     focusPolicy: Qt.NoFocus
                     implicitHeight: Theme.controlHeight - Theme.gapSm
                     implicitWidth: implicitHeight
@@ -1019,7 +1034,7 @@ Rectangle {
         activeFocusOnTab: true
         enabled: panel.inputEnabled
         Accessible.role: Accessible.List
-        Accessible.name: "Items in " + displayNames.of(panel.folderPath)
+        Accessible.name: qsTr("Items in %1").replace("%1", () => displayNames.of(panel.folderPath))
         Accessible.description: qsTr("Arrow keys move. Shift extends, Ctrl+Space toggles, Ctrl+A selects all. Enter opens a folder or photo. Backspace goes up. Escape clears the selection, then returns to the photo. Ctrl+Shift+F moves to the type filters.")
         ScrollBar.vertical: UiScrollBar {
             id: gridScrollBar
@@ -1264,19 +1279,20 @@ Rectangle {
             bottomPadding: topPadding
             focusPolicy: Qt.NoFocus
             Accessible.role: Accessible.ListItem
-            Accessible.name: (kind === "folder" ? shownName + ", folder" + (isLink ? ", link" : "")
-                           : kind === "file" ? shownName + ", " + (extension.length ? extension + " file" : "file") + ", not a supported photo" + (isLink ? ", link" : "")
-                           : shownName + (ratingText.length ? ", " + ratingText : "") + (markText.length ? ", " + markText : "") + (onlineOnly ? ", " + qsTr("online only") : "") + (isCurrent ? ", current photo" : "") + (isLink ? ", link" : "")) + (cut ? ", " + qsTr("cut") : "")
-            Accessible.description: kind === "folder" ? "Press Enter or double-click to open the folder."
+            Accessible.name: (kind === "folder" ? [shownName, qsTr("folder")]
+                            : kind === "file" ? [shownName, extension.length ? qsTr("%1 file").arg(extension) : qsTr("file"), qsTr("not a supported photo")]
+                            : [shownName, ratingText, markText, onlineOnly ? qsTr("online only") : "", isCurrent ? qsTr("current photo") : ""]).concat(isLink ? qsTr("link") : "", cut ? qsTr("cut") : "").filter(part => part.length > 0).join(", ")
+            Accessible.description: kind === "folder" ? qsTr("Press Enter or double-click to open the folder.")
                                   : kind === "file" ? qsTr("Glancelot opens %1 files.").arg(viewer.photoFormats.names)
-                                  : (previewFailed ? "Preview unavailable. " : "") + (onlineOnly ? qsTr("Press Enter or double-click to download and open it.") : "Press Enter or double-click to open.")
+                                  : onlineOnly ? qsTr("Press Enter or double-click to download and open it.")
+                                  : previewFailed ? qsTr("Preview unavailable. Press Enter or double-click to open.") : qsTr("Press Enter or double-click to open.")
             Accessible.selected: isSelected
             Accessible.focusable: true
             Accessible.focused: isCursor && grid.activeFocus
             Accessible.onPressAction: { panel.settleByUser(); panel.select(index); panel.activate() }
             ToolTip.visible: hovered
             ToolTip.delay: 600
-            ToolTip.text: shownName + (kind === "folder" && isLink ? " (link)" : "") + (kind === "file" ? " (not a supported photo)" : "") + (previewFailed ? " (preview unavailable)" : "") + (onlineOnly ? " (" + qsTr("online only") + ")" : "")
+            ToolTip.text: shownName + (kind === "folder" && isLink ? " " + qsTr("(link)") : "") + (kind === "file" ? " " + qsTr("(not a supported photo)") : "") + (previewFailed ? " " + qsTr("(preview unavailable)") : "") + (onlineOnly ? " " + qsTr("(online only)") : "") + (ratingText.length ? ", " + ratingText : "")
             // Selected = selection fill plus a primary ring; the keyboard cursor adds the focus ring while the grid has focus.
             background: Rectangle {
                 radius: Theme.radiusCard
@@ -1294,6 +1310,8 @@ Rectangle {
                     id: preview
                     width: parent.width
                     height: cell.availableHeight - filename.height - parent.spacing
+                    // Whether a mark of this height at the lower edge stays off the badges at the upper one.
+                    function lowRowClear(markHeight) { return Theme.gapXs + panel.badgeHeight + Theme.gapXxs <= height - Theme.gapXs - markHeight }
                     Rectangle { anchors.fill: parent; color: Theme.placeholder; visible: !cell.image || thumb.status !== Image.Ready; radius: Theme.radiusSmall }
                     Image {
                         id: thumb
@@ -1320,8 +1338,8 @@ Rectangle {
                         textFormat: Text.PlainText
                         anchors.centerIn: parent
                         width: parent.width - 12
-                        visible: cell.image && !cell.onlineOnly && thumb.status !== Image.Ready
-                        text: cell.previewFailed ? "Preview unavailable" : "Loading preview…"
+                        visible: cell.image && !cell.onlineOnly && thumb.status !== Image.Ready && implicitHeight <= preview.height
+                        text: cell.previewFailed ? qsTr("Preview unavailable") : qsTr("Loading preview…")
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.Wrap
                         color: Theme.muted
@@ -1334,7 +1352,8 @@ Rectangle {
                         anchors.centerIn: parent
                         spacing: Theme.gapXs
                         readonly property int glyph: Math.max(24, Math.min(48, Math.round(preview.height * 0.42)))
-                        UiIcon {
+                        UiIcon { // with large text in a small tile the words alone
+                            visible: !cell.onlineOnly || parent.glyph + parent.spacing + onlineWords.implicitHeight <= preview.height
                             anchors.horizontalCenter: parent.horizontalCenter
                             name: cell.kind === "folder" ? "folder" : cell.image ? "image" : "file"
                             size: parent.glyph
@@ -1353,12 +1372,16 @@ Rectangle {
                             font.letterSpacing: 0.4
                         }
                         Label {
+                            id: onlineWords
                             textFormat: Text.PlainText
                             objectName: "gridOnlineOnly"
                             anchors.horizontalCenter: parent.horizontalCenter
                             width: Math.min(implicitWidth, preview.width - 2 * Theme.gapXs)
                             visible: cell.onlineOnly
                             text: qsTr("Online only")
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 2
                             elide: Text.ElideRight
                             color: Theme.muted
                             font.pixelSize: Theme.textSmall
@@ -1369,11 +1392,14 @@ Rectangle {
                     Rectangle {
                         id: typeBadge
                         objectName: "gridTypeBadge"
+                        // The name says the type too, so it goes where it would touch the link or what stands in the corner below it.
                         readonly property bool wanted: cell.image && cell.extension.length > 0 && preview.width >= 96
+                            && (!cell.isLink || width + panel.linkIconWidth + 3 * Theme.gapXs <= preview.width)
+                            && (!(cell.isCurrent || cell.previewFailed) || preview.lowRowClear(height))
                         visible: wanted && !ratingSlot.alone
                         anchors { left: parent.left; top: parent.top; margins: Theme.gapXs }
                         width: typeLabel.implicitWidth + 2 * Theme.gapXs
-                        height: Theme.iconSize + Theme.gapXs
+                        height: panel.badgeHeight
                         radius: Theme.radiusSmall
                         color: Theme.surface
                         border.width: Theme.borderWidth
@@ -1385,11 +1411,11 @@ Rectangle {
                         id: errorBadge
                         objectName: "gridErrorBadge"
                         readonly property real wordy: errorIcon.width + Theme.gapXxs + errorWord.implicitWidth + 2 * Theme.gapXs
-                        readonly property bool brief: cell.previewFailed && (preview.width < 96 || wordy > preview.width - 2 * Theme.gapXs - marksSlot.taken || !ratingSlot.clears(wordy, height))
+                        readonly property bool brief: cell.previewFailed && (preview.width < 96 || cell.isCurrent || wordy > preview.width - 2 * Theme.gapXs - marksSlot.taken || !ratingSlot.clears(wordy, height))
                         visible: cell.previewFailed && (!brief || ratingSlot.clears(errorIcon.width + 2 * Theme.gapXs, height))
                         anchors { left: parent.left; bottom: parent.bottom; margins: Theme.gapXs }
                         width: errorRow.implicitWidth + 2 * Theme.gapXs
-                        height: Theme.iconSize + Theme.gapXs
+                        height: panel.badgeHeight
                         radius: Theme.radiusSmall
                         color: Theme.surface
                         border.width: Theme.borderWidth
@@ -1406,9 +1432,12 @@ Rectangle {
                         id: linkBadge
                         objectName: "gridLinkBadge"
                         visible: cell.isLink
+                        // The word goes before the file type or the rating has to: the icon says the same.
+                        readonly property bool brief: preview.width < 96 || (typeBadge.wanted && typeBadge.width + panel.linkWordWidth + 3 * Theme.gapXs > preview.width)
+                            || (ratingSlot.item !== null && !ratingSlot.item.fitsWith(panel.linkWordWidth))
                         anchors { right: parent.right; top: parent.top; margins: Theme.gapXs }
-                        width: linkRow.implicitWidth + 2 * Theme.gapXs
-                        height: Theme.iconSize + Theme.gapXs
+                        width: brief ? panel.linkIconWidth : panel.linkWordWidth
+                        height: panel.badgeHeight
                         radius: Theme.radiusSmall
                         color: Theme.surface
                         border.width: Theme.borderWidth
@@ -1418,7 +1447,7 @@ Rectangle {
                             anchors.centerIn: parent
                             spacing: Theme.gapXxs
                             UiIcon { name: "link"; size: 12; lineWidth: 2; color: Theme.text; visible: !panel.softwareDrawn || !cell.isLink || panel.inView(cell.y + cell.padding + linkBadge.y, linkBadge.height) }
-                            Label { textFormat: Text.PlainText; text: qsTr("Link"); visible: preview.width >= 96; color: Theme.text; font.pixelSize: Theme.textCaption }
+                            Label { textFormat: Text.PlainText; text: linkMetrics.text; visible: !linkBadge.brief; color: Theme.text; font.pixelSize: Theme.textCaption }
                         }
                     }
                     // F014 rating, top right: beside the other badges; else under them; else in the top row without the file
@@ -1431,6 +1460,8 @@ Rectangle {
                         // Whether a mark of this size in the bottom left corner stays off the rating, beside it or under it. Right to
                         // left both change sides, so the room beside it comes from its margin, not from its x.
                         function clears(markWidth, markHeight) {
+                            if (markHeight + Theme.gapXs > preview.height) return false
+                            if (cell.isLink && !preview.lowRowClear(markHeight) && 2 * Theme.gapXs + markWidth + Theme.gapXxs > preview.width - linkBadge.width) return false
                             if (!item || item.spot === "none") return true
                             return Theme.gapXs + markWidth + Theme.gapXxs <= preview.width - item.badge.width - item.badge.anchors.rightMargin
                                 || item.badge.y + item.badge.height + Theme.gapXxs <= preview.height - Theme.gapXs - markHeight
@@ -1441,8 +1472,10 @@ Rectangle {
                             readonly property real room: width - Theme.gapXs - beside // in the top row, without the file type
                             readonly property real under: typeBadge.height + Theme.gapXs + Theme.gapXxs
                             readonly property bool high: Theme.gapXs + ratingBadge.height <= height
+                            readonly property bool fitsUnder: under + ratingBadge.height + marksSlot.reserved <= height && Theme.gapXs + ratingBadge.width <= width
+                            function fitsWith(linkWidth) { return fitsUnder || (high && ratingBadge.width <= width - 2 * Theme.gapXs - linkWidth) }
                             readonly property string spot: high && ratingBadge.width <= room - (typeBadge.wanted ? typeBadge.width + 2 * Theme.gapXs : 0) ? "beside"
-                                : under + ratingBadge.height + marksSlot.reserved <= height && Theme.gapXs + ratingBadge.width <= width ? "under"
+                                : fitsUnder ? "under"
                                 : high && ratingBadge.width <= room ? "alone" : "none"
                             width: preview.width; height: preview.height
                             RatingBadge {
@@ -1465,6 +1498,7 @@ Rectangle {
                         anchors { right: parent.right; bottom: parent.bottom; margins: Theme.gapXs }
                         readonly property real reserved: active && item ? item.height + Theme.gapXs + Theme.gapXxs : 0
                         readonly property bool shown: item !== null && item.width <= preview.width - 2 * Theme.gapXs
+                            && (preview.lowRowClear(item.height) || (!cell.isLink && (!typeBadge.visible || typeBadge.width + item.width + 3 * Theme.gapXs <= preview.width)))
                             && (!ratingSlot.item || ratingSlot.item.spot === "none"
                                 || ratingSlot.item.badge.y + ratingSlot.item.badge.height + Theme.gapXxs <= preview.height - Theme.gapXs - item.height)
                         readonly property real taken: shown ? item.width + Theme.gapXxs : 0 // of the bottom edge
@@ -1474,14 +1508,16 @@ Rectangle {
                     // The tag of the photo being viewed: the word, or an eye where the word has no room of its own.
                     Loader {
                         active: cell.isCurrent
-                        anchors { left: parent.left; bottom: parent.bottom; margins: Theme.gapXs }
+                        id: viewingSlot
+                        anchors { left: parent.left; bottom: parent.bottom; margins: Theme.gapXs; leftMargin: Theme.gapXs + past }
+                        readonly property real past: errorBadge.visible ? errorBadge.width + Theme.gapXs : 0 // beside the sign that the preview failed
                         sourceComponent: Rectangle {
                             objectName: "gridViewingTag"
-                            readonly property bool brief: word.implicitWidth > preview.width - 2 * Theme.gapXs - marksSlot.taken || word.implicitHeight > preview.height - Theme.gapXs
-                                || !ratingSlot.clears(word.implicitWidth, word.implicitHeight)
+                            readonly property bool brief: viewingSlot.past + word.implicitWidth > preview.width - 2 * Theme.gapXs - marksSlot.taken || word.implicitHeight > preview.height - Theme.gapXs
+                                || !ratingSlot.clears(viewingSlot.past + word.implicitWidth, word.implicitHeight)
                             width: brief ? eye.width + 2 * Theme.gapXxs : word.implicitWidth
                             height: brief ? eye.height + 2 * Theme.gapXxs : word.implicitHeight
-                            visible: !brief || ratingSlot.clears(width, height) // the rating stays
+                            visible: !brief || (viewingSlot.past + width <= preview.width - 2 * Theme.gapXs && ratingSlot.clears(viewingSlot.past + width, height)) // the rating stays
                             color: Theme.primary
                             radius: Theme.radiusSmall
                             Label {
@@ -1548,8 +1584,8 @@ Rectangle {
                     }
                     Label {
                         textFormat: Text.PlainText
-                        Layout.preferredWidth: visible ? Math.round(150 * Theme.textScale) : 0; visible: panel.width >= 520 * Theme.textScale
-                        text: cell.modified ? Qt.formatDateTime(cell.modified, "yyyy-MM-dd HH:mm") : ""
+                        Layout.preferredWidth: visible ? Math.max(Math.round(150 * Theme.textScale), Math.ceil(dateSample.advanceWidth)) : 0; visible: panel.width >= 520 * Theme.textScale
+                        text: panel.dateText(cell.modified)
                         color: Theme.muted; font.pixelSize: Theme.textSmall; font.features: { "tnum": 1 }
                     }
                 }
@@ -1588,8 +1624,8 @@ Rectangle {
                    || qsTr("Nothing matches “%1”")).arg(fileGrid.filterPattern)
             maximumLineCount: 3
             elide: Text.ElideRight
-            text: ({ loading: "Loading folder…", nomatch: noMatch, marks: qsTr("Reading the marks…"), inaccessible: "Can't open this folder", empty: fileGrid.hiddenOnly ? qsTr("Nothing to show") : "This folder is empty",
-                     none: "No folder open" })[panel.stateName] || ""
+            text: ({ loading: qsTr("Loading folder…"), nomatch: noMatch, marks: qsTr("Reading the marks…"), inaccessible: qsTr("Can't open this folder"), empty: fileGrid.hiddenOnly ? qsTr("Nothing to show") : qsTr("This folder is empty"),
+                     none: qsTr("No folder open") })[panel.stateName] || ""
             color: Theme.text
             font.pixelSize: Theme.textTitle
             font.weight: Font.Medium
@@ -1601,10 +1637,10 @@ Rectangle {
             Layout.fillWidth: true
             visible: text.length > 0
             horizontalAlignment: Text.AlignHCenter
-            text: ({ nomatch: qsTr("Clear the filter to see everything in this folder."), marks: qsTr("Photos show here as soon as it is known that they match."), inaccessible: "It may have moved, or you may not have permission to read it.",
+            text: ({ nomatch: qsTr("Clear the filter to see everything in this folder."), marks: qsTr("Photos show here as soon as it is known that they match."), inaccessible: qsTr("It may have moved, or you may not have permission to read it."),
                      empty: fileGrid.hiddenOnly ? qsTr("It has only hidden files and folders, which you can show in Settings, under Browsing.")
-                                                : "It has no files or folders. Go up a level or choose another folder.",
-                     none: "Open a photo or choose a folder to browse." })[panel.stateName] || ""
+                                                : qsTr("It has no files or folders. Go up a level or choose another folder."),
+                     none: qsTr("Open a photo or choose a folder to browse.") })[panel.stateName] || ""
             color: Theme.muted
             font.pixelSize: Theme.textSmall
             wrapMode: Text.Wrap
@@ -1680,7 +1716,7 @@ Rectangle {
         border.width: Theme.borderWidth
         border.color: Theme.border
         Accessible.role: Accessible.StaticText
-        Accessible.name: panel.searchQuery.length > 0 ? ("Search: " + panel.searchQuery + ", " + searchCountText.text) : ""
+        Accessible.name: panel.searchQuery.length > 0 ? panel.host.fillText(qsTr("Search: %1, %2"), [panel.searchQuery, searchCountText.text]) : ""
 
         RowLayout {
             id: searchChipRow
@@ -1716,8 +1752,8 @@ Rectangle {
                 id: searchCountText
                 objectName: "gridSearchCount"
                 text: fileGrid.matchCount(panel.searchQuery) > 0
-                      ? (fileGrid.matchIndex(panel.searchQuery, fileGrid.cursorRow) + " of " + fileGrid.matchCount(panel.searchQuery))
-                      : "No matches"
+                      ? qsTr("%1 of %2").arg(fileGrid.matchIndex(panel.searchQuery, fileGrid.cursorRow).toLocaleString(Qt.locale(), "f", 0)).arg(fileGrid.matchCount(panel.searchQuery).toLocaleString(Qt.locale(), "f", 0))
+                      : qsTr("No matches")
                 color: fileGrid.matchCount(panel.searchQuery) > 0 ? Theme.muted : Theme.danger
                 font.pixelSize: Theme.textSmall
                 font.features: { "tnum": 1 }

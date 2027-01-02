@@ -223,7 +223,6 @@ void ThemeTests::theAccentColoursNoTextAndNoIcon() {
     QVERIFY(files.contains("MetadataHud.qml"));
     QStringList uses;
     for(const auto& name:files) {
-        if(name=="AnimationBar.qml")continue; // the track of its slider and the frame of its loop switch, no text and no icon
         const auto lines=read(ui.filePath(name)).split('\n');
         for(qsizetype i=0;i<lines.size();++i)if(QString::fromUtf8(lines[i]).section("//",0,0).contains("Theme.accent"))uses<<QString("%1:%2").arg(name).arg(i+1);
     }

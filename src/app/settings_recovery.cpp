@@ -2,6 +2,7 @@
 #include "settings_raw.hpp"
 #include "settings_package.hpp"
 #include "file_lock.hpp"
+#include "make_folder.hpp"
 #include "name_guard.hpp"
 #include <QCryptographicHash>
 #include <QDir>
@@ -111,7 +112,7 @@ SnapshotResult readRaw(const Context& input,Options options) {
     const Context context=input;
     QString directory,namespaceId;auto resolved=raw::resolve(context,options,directory,namespaceId);
     if(resolved.code!=Code::Ok)return {std::move(resolved),std::nullopt};
-    if(!QDir().mkpath(directory))return {status(Code::Unreadable,options,QStringLiteral("Cannot access configuration directory.")),std::nullopt};
+    if(!glancelot::makeFolder(directory))return {status(Code::Unreadable,options,QStringLiteral("Cannot access configuration directory.")),std::nullopt};
     FileLock lock(QDir(directory).filePath(QStringLiteral("settings.json.lock")));
     QElapsedTimer elapsed;elapsed.start();
     while(!lock.acquire(0)) {

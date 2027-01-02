@@ -8,7 +8,7 @@ Item {
     required property var host
     property string dropRegion: ""
     property bool dragging: false
-    readonly property var names: ({tree:"Folder tree",preview:"Image preview",grid:"File grid",filmstrip:"Filmstrip",topbar:"Top toolbar",statusbar:"Status toolbar"})
+    readonly property var names: ({tree:qsTr("Folder tree"),preview:qsTr("Image preview"),grid:qsTr("File grid"),filmstrip:qsTr("Filmstrip"),topbar:qsTr("Top toolbar"),statusbar:qsTr("Status toolbar")})
     readonly property var defaultExtents: ({tree:280,filmstrip:112,topbar:48,statusbar:48})
     // While the window is too small for the saved layout, the displayed geometry is a temporary fallback;
     // editing it would persist that fallback, so arrangement waits for a larger window or a reset.
@@ -56,7 +56,7 @@ Item {
             readonly property bool horizontalEdge: state.region === "top" || state.region === "bottom"
             readonly property bool immutable: paneLayout.locked || state.frozen || arrangement.recovered
             readonly property bool centered: state.region === "center"
-            readonly property string stateLabel: paneLayout.locked ? "layout locked" : state.frozen ? "frozen" : arrangement.recovered ? "window too small" : "move"
+            readonly property string stateLabel: paneLayout.locked ? qsTr("layout locked") : state.frozen ? qsTr("frozen") : arrangement.recovered ? qsTr("window too small") : qsTr("move")
             x: rect.x; y: rect.y; width: rect.width; height: rect.height
             visible: width>0 && height>0
             Rectangle { anchors.fill: parent; color: "transparent";border.color: frame.immutable ? Theme.muted : Theme.primary; border.width: Theme.focusWidth }
@@ -71,7 +71,7 @@ Item {
                 y: frame.centered ? content.y-frame.y+(content.height-height)/2 : 0
                 radius: Theme.radiusControl
                 Accessible.role: Accessible.Button
-                Accessible.name: "Arrange "+arrangement.names[frame.modelData]+", "+frame.stateLabel
+                Accessible.name: qsTr("Arrange %1, %2").arg(arrangement.names[frame.modelData]).arg(frame.stateLabel)
                 Accessible.description: qsTr("Arrow keys move to an edge. Control and arrow keys resize. Shift and arrow keys change order. Space freezes or unfreezes. Home returns image or grid to the center. Escape exits arrangement.")
                 border.width: activeFocus ? Theme.focusWidth : 0
                 border.color: Theme.focusRing
@@ -169,8 +169,8 @@ Item {
         id: arrangementNote
         objectName: "arrangementNote"
         readonly property var content: arrangement.host.workspace._content
-        text: paneLayout.locked ? "The layout is locked. Unlock it with the Layout locked button or in Settings."
-            : arrangement.recovered ? "This window is too small for the saved layout. Enlarge it or reset the layout to arrange panes."
+        text: paneLayout.locked ? qsTr("The layout is locked. Unlock it with the Layout locked button or in Settings.")
+            : arrangement.recovered ? qsTr("This window is too small for the saved layout. Enlarge it or reset the layout to arrange panes.")
             : paneLayout.feedback
         visible: text.length > 0
         width: Math.max(0,Math.min(420,content.width-2*Theme.gapMd))
@@ -195,6 +195,6 @@ Item {
         variant: "primary"
         text: qsTr("Done arranging · Esc")
         onClicked: arrangement.host.layoutEditing=false
-        Accessible.name: "Finish arranging panes"
+        Accessible.name: qsTr("Finish arranging panes")
     }
 }

@@ -5,7 +5,8 @@ import QtQml.Models
 import QtQuick.Window
 import Glancelot
 
-Window {
+// An ApplicationWindow, because its controls, menus and tips take their font and colours from their window. Main.qml gives its own the same.
+ApplicationWindow {
     id: window
     required property var appHost
     required property var customization
@@ -25,6 +26,21 @@ Window {
     LayoutMirroring.childrenInherit: true
     minimumWidth: 360; minimumHeight: 280
     color: Theme.background
+    font.family: Theme.fontFamily
+    font.pixelSize: Theme.textBody
+    palette.window: Theme.surface
+    palette.windowText: Theme.text
+    palette.base: Theme.background
+    palette.text: Theme.text
+    palette.button: Theme.surface
+    palette.buttonText: Theme.text
+    palette.highlight: Theme.primary
+    palette.highlightedText: Theme.textOnPrimary
+    palette.mid: Theme.border
+    palette.dark: Theme.muted
+    palette.placeholderText: Theme.muted
+    palette.toolTipBase: Theme.text
+    palette.toolTipText: Theme.background
     flags: Qt.Window | Qt.FramelessWindowHint
     function restoreGeometry() {
         const r = route.effectiveGeometry

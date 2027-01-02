@@ -62,6 +62,7 @@ QList<QQuickItem*> visibleItems(QQuickItem* root) {
 QStringList cutOff(Harness& h) {
     QStringList problems;
     auto* page = item(h, "aboutPage");
+    if (page->width() > scroller(page)->width() + 0.5) problems << QString("the page is %1 px wide in %2 px").arg(page->width()).arg(scroller(page)->width());
     for (auto* at : visibleItems(page)) {
         const bool label = at->inherits("QQuickText"), edit = at->inherits("QQuickTextEdit");
         const QString text = at->property("text").toString();

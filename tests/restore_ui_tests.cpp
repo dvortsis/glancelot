@@ -74,7 +74,7 @@ private slots:
         flow = h->object("deleteFlow"); offer = qobject_cast<RestoreOffer*>(h->viewer.workspaceRestore()); QVERIFY(flow && offer);
     }
     void init() {
-        QTest::failOnWarning(QRegularExpression("\\.qml:\\d+.*(TypeError|ReferenceError|Unable to assign)|(Main|DeleteFlow|WorkspaceRestore)\\.qml:.*[Bb]inding loop"));
+        failOnMainThreadWarning(QRegularExpression("\\.qml:\\d+.*(TypeError|ReferenceError|Unable to assign)|(Main|DeleteFlow|WorkspaceRestore)\\.qml:.*[Bb]inding loop"));
         offer->recovered({}); offer->settingsReset({}); h->viewer.setSafeMode(false);
         QMetaObject::invokeMethod(h->viewer.compare(), "end");
         while (h->viewer.tabs().size() > 1) QVERIFY(h->viewer.closeTab(0));
