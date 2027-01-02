@@ -258,6 +258,7 @@ private slots:
     }
     // Another file came while the question was open. That isn't a failure, so the notice says it, and no list opens.
     void aSidecarThatStaysIsSaidInTheNotice() {
+        Announcements accessible;
         Scene scene;
         const QString jpg = scene.touch("IMG.jpg"), xmp = scene.touch("IMG.xmp");
         Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
@@ -272,8 +273,36 @@ private slots:
         click(h, item(h, "deleteConfirm"));
         QTRY_VERIFY2_WITH_TIMEOUT(flow->property("shownNotice").toString().contains(QStringLiteral("“IMG.xmp” stays, because another file may need it.")), qPrintable(flow->property("shownNotice").toString()), kWait);
         QVERIFY(flow->property("shownNotice").toString().startsWith("Moved 1 item to the "));
+        QCOMPARE(flow->property("shownKind").toString(), QString("warning"));
+        QVERIFY2(announced.contains(flow->property("shownNotice").toString()), qPrintable(announced.join(" | ")));
         QVERIFY(!dialogOpen(h, "deleteResults"));
         QVERIFY(!QFile::exists(jpg) && QFile::exists(xmp));
+    }
+    // With many photos the names of what stays are out of sight in the list, so the question says how many there are.
+    void theQuestionCountsTheSidecarsThatStay() {
+        Scene scene;
+        QStringList photos;
+        for (int i = 0; i < 8; ++i) {
+            photos << scene.touch(QString("p%1.jpg").arg(i));
+            scene.touch(QString("p%1.xmp").arg(i));
+        }
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+        QObject* flow = h.object("deleteFlow");
+        for (const int staying : {0, 1, 3}) {
+            for (int i = 0; i < staying; ++i) scene.touch(QString("p%1.txt").arg(i));
+            QVERIFY(requestDelete(h, photos, scene.media.path()));
+            waitForPhase(h, "deleteFlow");
+            QCOMPARE(item(h, "deleteStaying")->property("text").toString(), QString()); // only these files, and the list says what stays
+            click(h, item(h, "assetScopeAsset"));
+            QTRY_VERIFY_WITH_TIMEOUT(flow->property("summary").toMap()["scope"].toString() == "asset" && !flow->property("replanning").toBool(), kWait);
+            QCOMPARE(item(h, "deleteStaying")->property("text").toString(), staying == 0 ? QString() : staying == 1 ? QString("1 .xmp file stays, because another file may need it.")
+                                                                                                                  : QString("3 .xmp files stay, because other files may need them."));
+            QCOMPARE(item(h, "deleteStaying")->isVisible(), staying > 0);
+            QCOMPARE(h.object("deleteConfirmation")->property("message").toString().contains("because "), staying > 0);
+            QVERIFY(QMetaObject::invokeMethod(h.object("deleteConfirmation"), "close"));
+            QTRY_VERIFY_WITH_TIMEOUT(!h.object("deleteConfirmation")->property("visible").toBool(), kWait);
+        }
     }
     void confirmWaitsForTheNewPlan() {
         Scene scene;

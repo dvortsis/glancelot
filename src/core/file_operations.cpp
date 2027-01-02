@@ -391,8 +391,11 @@ DeletionPlan detail::planDeletion(const std::vector<fs::path>& requested, std::s
         if (cancel.stop_requested()) return cancelled();
         step();
         const auto& [target, key] = accepted[i];
-        drop[i] = names.contains(key) || (target.identity.file != 0 && identities.contains(target.identity)) || inAFolder(key);
-        if (drop[i]) { reject(target.path, PlanRejection::Duplicate, "it is already included"); continue; }
+        const char* why = names.contains(key) ? detail::kListedTwice : inAFolder(key) ? "it is already included"
+            : target.identity.file == 0 || !identities.contains(target.identity) ? nullptr
+            : target.kind == TargetKind::Folder ? detail::kListedTwice : detail::kAnotherName; // a folder has one name, which can be written in several ways
+        drop[i] = why != nullptr;
+        if (why) { reject(target.path, PlanRejection::Duplicate, why); continue; }
         names.insert(key); // only of what stays: another name of a file in a folder that goes is asked for on its own
         identities.insert(target.identity);
     }

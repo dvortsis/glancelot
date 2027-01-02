@@ -64,7 +64,7 @@ The header is frozen as committed: `kMaxMembers`, `kMaxExpandedItems`, `kMaxExcl
 - `name`: the file name shown on each `companions` row, and on the transfer summary's `collisions`, `targets` and `rejected` rows.
 - `sidecars`: on a `rejected` row of a delete or a move, the names of the sidecars that stay with that file, in one text. Missing when there are none.
 
-On a delete (C2B), a companion that stays because a file needs it has the `exclusion` `needed` and the key `neededBy`, the name of that file. It is `folderUnread` when its folder couldn't be read. A sidecar that was requested itself is a `rejected` row with the same reasons, unless the file that it stays for is such a row already. A row of the results has `kept` when a sidecar stayed by this rule: `needed`, `gone` or `unread`.
+On a delete (C2B), a companion that stays because a file needs it has the `exclusion` `needed` and the key `neededBy`, the name of that file. It is `neededGone` when that file is no longer there, and `folderUnread` when its folder couldn't be read. `sidecarsStaying` counts the sidecars that the plan leaves for a file that is there, and is missing when there are none. A sidecar that was requested itself is a `rejected` row with the same reasons, unless the file that it stays for is such a row already. A row of the results has `kept` when a sidecar stayed by this rule: `needed`, `gone` or `unread`.
 
 ## Rules
 
@@ -97,6 +97,7 @@ On a delete (C2B), a companion that stays because a file needs it has the `exclu
 **Which sidecars a delete takes (C2B, the lead's decision, January 1, 2027).** A sidecar goes only when no file is left that it belongs to. Every file in the folder that isn't a sidecar and isn't really going counts, whatever its format and whatever the reason that it stays. So `IMG.xmp` stays beside an `IMG.tif` that is left out.
 - One class says it, `SidecarRule` in `file_operation_service.cpp`, and it is asked twice. For the plan, so that the question and its number are true. And again after the files of a folder went, right before its sidecars go. Each time the folder is read once, on the worker. If it can't be read, its sidecars stay.
 - So the plan has the sidecars of a folder after the last of its files.
+- A file that another program keeps beside a photo never has a sidecar, so it holds none back: `.aae` (Apple's edits), `.thm` (a camera's small picture), `.pp3` (RawTherapee), `.dop` (DxO PhotoLab) and `.xmp` itself. Any other ending is unknown and does (SIDECARS).
 - In a Live Photo whose video isn't part of the command, `IMG.xmp` counts as the picture's, and `IMG.mov.xmp` stays with the video.
 - In scope `file` the person named each file. A sidecar stays then only for a file that was named too.
 - It is no failure: the outcome is `cancelled` with a message that names the file, and the journal's operation is `Completed`.

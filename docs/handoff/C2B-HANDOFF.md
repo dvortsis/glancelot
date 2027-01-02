@@ -84,7 +84,7 @@
 | The sidecars go by default, with no choice offered when it would change nothing (decided by the lead) | they hold the marks, and alone they'd be litter | leave them, and say so |
 | The files of a folder go first, then one look at the folder, then its sidecars (changed in the second review) | one look can only tell what is left when the files have gone. After Stop more sidecars can be left without their photos, which loses nothing | each sidecar right after its photos, which needs a look at the folder for each one |
 | In a Live Photo of which only the picture goes, `IMG.xmp` goes with it and `IMG.mov.xmp` stays | decided by the lead | |
-| In the ordinary deletion too, `IMG.xmp` stays beside an `IMG.tif` that is left out, or any other file called `IMG` | nobody can say whose it is, and a sidecar that is left over does no harm | an exception for edited copies |
+| In the ordinary deletion too, `IMG.xmp` stays beside an `IMG.tif` that is left out, or any other file called `IMG` | nobody can say whose it is. A sidecar that is left over isn't harmless: a later photo of that name in the folder shows as rejected, until somebody marks it again. That is less than losing the ratings of a file that stays (corrected with SIDECARS) | an exception for edited copies |
 | With "only the selected files", a file that wasn't selected holds no sidecar back | the person named exactly these files | |
 | A sidecar that was selected itself goes when its photo was missing already | the person wants it gone, and a test of an earlier packet holds it | |
 | A lost label doesn't keep a photo back | it says nothing about the rejection | |
@@ -135,7 +135,7 @@ For the second review, also outside the grant: `cmake/CullingTests.cmake`, `test
 **Added to shared headers**, granted by the lead, January 1, 2027:
 
 - `include/glancelot/directory_entry_model.hpp`: `setPhotoPass(std::shared_ptr<const QSet<QString>>)`, `Q_INVOKABLE QStringList photoPaths() const`, and the role `OwnRatingRole` after the last one
-- `include/glancelot/file_operation_service.hpp`: only the comment: two more values of `scope`, `sidecars` and `assetInOrder`, and the rule for sidecars with the key `kept` of a result
+- `include/glancelot/file_operation_service.hpp`: only the comment: one more value of `scope`, `sidecars` (a second one, `assetInOrder`, was the same as `asset` and went with SIDECARS), and the rule for sidecars with the key `kept` of a result
 
 Nothing was changed or removed. The journal stores the scope as text and nothing there reads it.
 

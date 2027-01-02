@@ -581,6 +581,14 @@ QString exclusionName(Exclusion reason) {
 bool namedAsSidecar(const fs::path& path) { return classify(leaf(path)).role == Role::Sidecar; }
 bool namedAsPhoto(const fs::path& path) { const Role role = classify(leaf(path)).role; return role == Role::Raw || role == Role::Rendered || role == Role::Derived; }
 bool namedAsVideo(const fs::path& path) { return classify(leaf(path)).role == Role::MotionVideo; }
+bool neverHasSidecar(const fs::path& path) {
+    // Apple's edits of a photo, the small picture that a camera writes beside a video or a RAW file, RawTherapee's processing profile
+    // (RawPedia, "Sidecar Files - Processing Profiles") and DxO PhotoLab's settings (its user guide, ".dop sidecar"). Any other ending is
+    // unknown, and a file with one holds a sidecar back.
+    const QString ext = lastSuffix(leaf(path));
+    for (const char* one : {"xmp", "aae", "thm", "pp3", "dop"}) if (ext == QLatin1String(one)) return true;
+    return false;
+}
 bool requestedByName(const SeenFile& seen, const MutationTarget& now) {
     if (seen.folder || now.kind != TargetKind::File || !namedAsSidecar(now.path)) return false;
 #ifdef Q_OS_WIN
@@ -600,7 +608,7 @@ std::array<std::string, 2> sidecarKeysOf(const fs::path& photo) {
 }
 std::string sidecarKeyOf(const fs::path& sidecar) { return sidecarKey(sidecar, splitAssetName(leaf(sidecar), SidecarStyle::None).stem); }
 void LeftInPlace::photo(const fs::path& path, bool anyFormat, bool ownNameOnly) {
-    if (const Role role = classify(leaf(path)).role; role == Role::Sidecar || (role == Role::Other && !anyFormat)) return;
+    if (neverHasSidecar(path) || (!anyFormat && classify(leaf(path)).role == Role::Other)) return;
     const QString shown = displayPath(path);
     auto keys = sidecarKeysOf(path);
     photos_.try_emplace(std::move(keys[0]), shown);

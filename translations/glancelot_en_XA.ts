@@ -284,6 +284,10 @@
         <translation>[Ît stàýs, béçàûsé “%1” màý ñééd ît.]</translation>
     </message>
     <message>
+        <source>It stays, because “%1” is no longer there.</source>
+        <translation>[Ît stàýs, béçàûsé “%1” îs ñõ lõñgér théré.]</translation>
+    </message>
+    <message>
         <source>It stays, because its folder couldn&apos;t be read.</source>
         <translation>[Ît stàýs, béçàûsé îts fõldér çõûldñ&apos;t bé réàd.]</translation>
     </message>
@@ -327,8 +331,8 @@
         <translation>[ýõû dõñ&apos;t hàvé pérmîssîõñ tõ çhàñgé îts fõldér]</translation>
     </message>
     <message>
-        <source>It stays in place, because “%1” is still there and may need it.</source>
-        <translation>[Ît stàýs îñ plàçé, béçàûsé “%1” îs stîll théré àñd màý ñééd ît.]</translation>
+        <source>It stays in place, because “%1” may need it.</source>
+        <translation>[Ît stàýs îñ plàçé, béçàûsé “%1” màý ñééd ît.]</translation>
     </message>
     <message>
         <source>It stays in place, because its folder couldn&apos;t be read again.</source>
@@ -578,6 +582,14 @@
         <translation>[Ît stàýs îñ plàçé, béçàûsé “%1” màý ñééd ît.]</translation>
     </message>
     <message>
+        <source>It&apos;s already in this list.</source>
+        <translation>[Ît&apos;s àlréàdý îñ thîs lîst.]</translation>
+    </message>
+    <message>
+        <source>It&apos;s another name of a file in this list, so it stays in place.</source>
+        <translation>[Ît&apos;s àñõthér ñàmé õf à fîlé îñ thîs lîst, sõ ît stàýs îñ plàçé.]</translation>
+    </message>
+    <message>
         <source>It stays in place, because its folder couldn&apos;t be read.</source>
         <translation>[Ît stàýs îñ plàçé, béçàûsé îts fõldér çõûldñ&apos;t bé réàd.]</translation>
     </message>
@@ -588,6 +600,10 @@
     <message>
         <source>%1 .xmp files stay, because other files may need them.</source>
         <translation>[%1 .xmp fîlés stàý, béçàûsé õthér fîlés màý ñééd thém.]</translation>
+    </message>
+    <message>
+        <source>1 .xmp file stays, because another file may need it.</source>
+        <translation>[1 .xmp fîlé stàýs, béçàûsé àñõthér fîlé màý ñééd ît.]</translation>
     </message>
     <message>
         <source>Its edits stay in the folder: %1.</source>

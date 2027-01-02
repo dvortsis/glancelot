@@ -137,6 +137,8 @@ Item {
         return ({ missing: "It no longer exists.",
                   root: "Drives and other top-level locations can't be moved to the " + trashName + ".",
                   duplicate: "It's inside another item that's already included.",
+                  listedTwice: qsTr("It's already in this list."),
+                  anotherName: qsTr("It's another name of a file in this list, so it stays in place."),
                   inaccessible: "It can't be read, or it's reached through a link.",
                   readOnlyVolume: "It's on a read-only drive.",
                   unsupportedPath: "A name in its path ends in a dot or a space. Rename it with the app or system that made it, then try again.",
@@ -182,6 +184,12 @@ Item {
         return sidecarsGoing === 0 ? photos : qsTr("%1 and %2").arg(photos).arg(count(sidecarsGoing, qsTr(".xmp file"), qsTr(".xmp files")))
     }
     readonly property int shownNames: compactHeight ? 3 : 5
+    // The lists below name each of them, but with many photos they are out of sight there.
+    readonly property string stayingText: {
+        const staying = phase === "confirm" && summary && summary.sidecarsStaying ? summary.sidecarsStaying : 0
+        if (staying === 0 || ((summary.companions || []).length <= shownNames && rejected.length <= shownNames)) return ""
+        return staying === 1 ? qsTr("1 .xmp file stays, because another file may need it.") : qsTr("%1 .xmp files stay, because other files may need them.").arg(staying.toLocaleString(Qt.locale(), "f", 0))
+    }
     // Why the operation journal can't record this move, and what helps.
     readonly property string unrecordedText: phase === "confirm" && targets.length > 0 && summary.unrecorded ? summary.unrecordedText : ""
     readonly property string title: {
@@ -226,7 +234,7 @@ Item {
     }
     function planFor(paths) {
         plannedPaths = paths
-        const which = !rejects ? scope : scope === "asset" ? "assetInOrder" : "sidecars"
+        const which = !rejects ? scope : scope === "asset" ? "asset" : "sidecars"
         if (paths.length > 0) { planId = fileOperations.planScoped(paths, requestOrigin, which, requestSeenFiles); return }
         summary = { id: 0, targets: [], rejected: [], fileCount: 0, folderCount: 0, // the dialog says why
                     companions: halves > 0 && summary ? summary.companions : [] } // and offers the other choice still
@@ -468,7 +476,7 @@ Item {
             const kept = failed.filter(r => r.kept === "needed").length
             if (moved > 0 && kept > 0 && kept === failed.length && !unread)
                 flow.showNotice((moved === 1 ? qsTr("Moved 1 item to the %1. You can restore it from there.").arg(flow.trashName) : qsTr("Moved %1 items to the %2. You can restore them from there.").arg(moved).arg(flow.trashName))
-                                + " " + (kept === 1 ? qsTr("“%1” stays, because another file may need it.").arg(failed[0].name) : qsTr("%1 .xmp files stay, because other files may need them.").arg(kept.toLocaleString(Qt.locale(), "f", 0))), "success")
+                                + " " + (kept === 1 ? qsTr("“%1” stays, because another file may need it.").arg(failed[0].name) : qsTr("%1 .xmp files stay, because other files may need them.").arg(kept.toLocaleString(Qt.locale(), "f", 0))), "warning") // a screen reader says it too
             else if (failed.length === 0)
                 flow.showNotice(moved === 1 ? qsTr("Moved 1 item to the %1. You can restore it from there.").arg(flow.trashName) : qsTr("Moved %1 items to the %2. You can restore them from there.").arg(moved).arg(flow.trashName), "success")
             else if (flow.questionOpen || flow.otherResults) flow.resultsWait = true
@@ -492,7 +500,7 @@ Item {
         id: confirmDialog
         objectName: "deleteConfirmation"
         title: flow.title
-        message: flow.phase !== "confirm" ? "" : [flow.changedText].concat(flow.targets.length > 0 ? [deleteUnrecorded.said, flow.movedText + ".", flow.notSearchedText, flow.leftOutText, deleteNote.text] : [flow.leftOutText]).filter(text => text.length > 0).join(" ")
+        message: flow.phase !== "confirm" ? "" : [flow.changedText].concat(flow.targets.length > 0 ? [deleteUnrecorded.said, flow.movedText + ".", flow.stayingText, flow.notSearchedText, flow.leftOutText, deleteNote.text] : [flow.stayingText, flow.leftOutText]).filter(text => text.length > 0).join(" ")
         initialFocus: secondary
         closePolicy: flow.phase === "executing" ? Popup.NoAutoClose : Popup.CloseOnEscape
         closable: flow.phase !== "executing" // a running batch is stopped with Stop, never dismissed
@@ -586,6 +594,7 @@ Item {
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
             }
+            Caption { objectName: "deleteStaying"; visible: text.length > 0; text: flow.stayingText }
             ColumnLayout { // C2B: what of the filtered photos stays, and why
                 objectName: "deleteMarks"
                 visible: flow.phase === "confirm" && flow.markFilter.length > 0

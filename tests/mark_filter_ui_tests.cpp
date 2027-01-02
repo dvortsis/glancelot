@@ -271,7 +271,7 @@ private slots:
         QStringList reasons;
         for (auto* reason : namedAll(h->window, "deleteFailureReason")) reasons << reason->property("text").toString();
         QCOMPARE(reasons.size(), 2);
-        QVERIFY2(reasons.contains(QStringLiteral("It stays in place, because “p2.png” is still there and may need it.")), qPrintable(reasons.join(" | ")));
+        QVERIFY2(reasons.contains(QStringLiteral("It stays in place, because “p2.png” may need it.")), qPrintable(reasons.join(" | ")));
     }
     // The switch is pressed with the keyboard, which stays there while the list is made again, and the next press goes back.
     void theSwitchKeepsTheKeyboard() {
