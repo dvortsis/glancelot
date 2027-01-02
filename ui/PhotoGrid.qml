@@ -866,7 +866,13 @@ Rectangle {
             anchors.left: parent.left // mirrored like the line above it
             y: header.lineHeight
             height: Theme.controlHeight - Theme.gapXs
-            width: Math.min(360, parent.width)
+            width: Math.min(Math.round(360 * Theme.textScale), parent.width)
+            // The words of a filter by marks stand here only where the field keeps room for a few letters beside them. Else its button has a
+            // star, and says them in its tip. Measured, because what the row gives the button follows from this.
+            readonly property real wordsRoom: Math.ceil(filterWords.advanceWidth) + 2 * Theme.gapMd
+            readonly property int signs: unclearSign.photos > 0 ? 3 : 2 // the pin, and the cross that comes with the first letter
+            readonly property bool showWords: width - 2 * Theme.gapXs - Theme.iconSize - wordsRoom - signs * (Theme.controlHeight - Theme.gapSm) - (signs + 2) * Theme.gapXxs >= 4 * Theme.textSmall
+            TextMetrics { id: filterWords; font.family: Theme.fontFamily; font.pixelSize: Theme.textBody; text: marksName.text }
             radius: Theme.radiusControl
             color: Theme.surface
             border.width: Theme.borderWidth
@@ -888,10 +894,11 @@ Rectangle {
                     readonly property string filter: viewer.culling.filter
                     visible: filter.length > 0 || !marksButton.visible
                     selected: filter.length > 0
-                    iconName: filter.length ? "" : "star"
-                    iconOnly: filter.length === 0
+                    readonly property bool worded: filter.length > 0 && filterBar.showWords
+                    iconName: worded ? "" : "star"
+                    iconOnly: !worded
                     text: filter.length ? viewer.culling.filterName(filter) : marksButton.text
-                    tip: marksButton.tip
+                    tip: filter.length && !worded ? marksButton.Accessible.name : marksButton.tip
                     implicitHeight: Theme.controlHeight - Theme.gapSm
                     focusPolicy: Qt.NoFocus
                     Accessible.role: Accessible.ButtonMenu
@@ -918,6 +925,7 @@ Rectangle {
                     Keys.onEnterPressed: panel.focusGrid()
                 }
                 UiButton { // C2B: what no filter by marks can show
+                    id: unclearSign
                     objectName: "gridMarkFilterUnclear"
                     readonly property int photos: viewer.culling.unclear
                     visible: photos > 0
