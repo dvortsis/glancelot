@@ -535,6 +535,12 @@ private slots:
         QVERIFY(!service.exportText().contains("Display P3")); // the name of a profile can name a monitor
         displays->closePresentation();
     }
+    void theRealDisplaySystemAllowsAReferenceWindow() {
+        const SecondaryWindowFacts facts = CapabilityService::currentWindowFacts();
+        QVERIFY2(facts.multipleWindows, qPrintable(QGuiApplication::platformName())); QVERIFY(!facts.containerDeployment);
+        QCOMPARE(facts.canPosition, !QGuiApplication::platformName().startsWith("wayland"));
+        qputenv("GLANCELOT_DEPLOYMENT", "container"); QVERIFY(CapabilityService::currentWindowFacts().containerDeployment);
+    }
     void theReferenceWindow_data() {
         QTest::addColumn<SecondaryWindowFacts>("facts"); QTest::addColumn<QString>("support"); QTest::addColumn<QString>("detail");
         QTest::newRow("one window") << SecondaryWindowFacts{false, true, false} << QString("unsupported") << QString("This display system shows one window at a time.");
