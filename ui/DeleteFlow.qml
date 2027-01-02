@@ -45,11 +45,13 @@ Item {
     property var failures: []
     property string noticeText: ""
     property real noticeBottom: Infinity // C2A: the top of what else is at the bottom of the photo
+    property real noticeTop: 0 // B9: where the buttons end that help when there is no photo. Only a notice that can wait makes room for them
     // "info" (nothing happened, and why), "alert" (something went wrong), "warning" (it was done, with a word about it) or "success"
     property string noticeKind: "info"
     // A text that asks for something stays until it is closed. It gives way to a short one, and is there again afterwards.
     // Several wait for their turn, the oldest first, so that none goes unread.
-    // [{text, kind}], and {spoken, group, names} for one that others of its kind join, or {offer} for one with a button of its own
+    // [{text, kind}], and {spoken, group, names} for one that others of its kind join, or {offer} for one with a button of its own.
+    // {canWait} is for one that is only good to know (B9): every other one goes before it, and it never covers what helps without a photo.
     property var keptNotices: []
     readonly property string keptNotice: keptNotices.length > 0 ? keptNotices[0].text : ""
     readonly property string keptKind: keptNotices.length > 0 ? keptNotices[0].kind : "info"
@@ -210,9 +212,17 @@ Item {
         noticeTimer.restart()
         if (noticeKind === "alert" || noticeKind === "warning") noticeLabel.Accessible.announce(text)
     }
+    // The ones that can wait go last, but never away from under the keyboard.
+    function queued(list) {
+        const first = noticeOffer.activeFocus || noticeClose.activeFocus ? 1 : 0
+        const rest = list.slice(first)
+        return list.slice(0, first).concat(rest.filter(n => !n.canWait), rest.filter(n => n.canWait))
+    }
     // A second one doesn't take the place of the first, which nobody may have read. It is spoken now, and shown when that is closed.
-    function keepNotice(text, kind) {
-        if (!keptNotices.some(n => n.text === text)) keptNotices = keptNotices.concat([{ text: text, kind: kind || "info" }])
+    function keepNotice(text, kind) { keep(text, kind, false) }
+    function keepWaitingNotice(text, kind) { keep(text, kind, true) } // its own name: C++ calls keepNotice with exactly two arguments
+    function keep(text, kind, canWait) {
+        if (!keptNotices.some(n => n.text === text)) keptNotices = queued(keptNotices.concat([{ text: text, kind: kind || "info", canWait: canWait }]))
         noticeLabel.Accessible.announce(text)
     }
     // One of several that differ only in a name, such as ten new folders. The next one joins the first, so that nobody closes ten of them.
@@ -222,7 +232,7 @@ Item {
         const at = keptNotices.findIndex(n => n.group === group.id)
         const names = (at < 0 ? [] : keptNotices[at].names).concat([group.name])
         const one = { text: group.say(names, false), spoken: group.say(names, true), kind: kind, group: group.id, names: names, closed: group.closed }
-        keptNotices = at < 0 ? keptNotices.concat([one]) : keptNotices.map((n, i) => i === at ? one : n)
+        keptNotices = at < 0 ? queued(keptNotices.concat([one])) : keptNotices.map((n, i) => i === at ? one : n)
         noticeLabel.Accessible.announce(text)
     }
     // What a joined one says has changed without a new one. With nothing left to say, it goes.
@@ -230,10 +240,10 @@ Item {
         keptNotices = keptNotices.map(n => n.group === group ? Object.assign({}, n, { text: say(n.names, false), spoken: say(n.names, true) }) : n).filter(n => n.text.length > 0)
     }
     // One that leads somewhere. `offer`: { id, text, kind, button, spokenButton, chosen(), closed() }. closed() is only for the person's own
-    // closing. There is one of each id.
+    // closing. There is one of each id. And `canWait`, see keptNotices.
     function offerNotice(offer) {
         withdrawNotice(offer.id)
-        keptNotices = keptNotices.concat([{ text: offer.text, kind: offer.kind, offer: offer }])
+        keptNotices = queued(keptNotices.concat([{ text: offer.text, kind: offer.kind, offer: offer, canWait: offer.canWait === true }]))
         noticeLabel.Accessible.announce(offer.text)
     }
     function withdrawNotice(id) { keptNotices = keptNotices.filter(n => !n.offer || n.offer.id !== id) }
@@ -611,6 +621,7 @@ Item {
         readonly property real lowest: Math.min(area.y + area.height - Theme.gapXxl, flow.noticeBottom - Theme.gapSm)
         readonly property real wantedY: (raised ? Math.min(lowest, flow.noticeFloor.y - Theme.gapSm) : lowest) - height
         readonly property bool hasOffer: flow.keptOffer !== null && (flow.noticeText.length === 0 || noticeOffer.activeFocus)
+        readonly property bool waits: flow.noticeText.length === 0 && flow.keptNotices.length > 0 && flow.keptNotices[0].canWait === true
         readonly property bool hasClose: flow.keptNotice.length > 0 // also under a short text, so that it doesn't go while it has the keyboard
         readonly property real buttonsWidth: (hasOffer ? noticeOffer.implicitWidth + Theme.gapSm : 0) + (hasClose ? noticeClose.implicitWidth : 0)
         readonly property real wantedWidth: Math.min(520, Math.ceil(noticeLabel.implicitWidth))
@@ -627,7 +638,7 @@ Item {
         readonly property bool overflows: noticeLabel.implicitHeight > tallest
         readonly property bool mirrored: noticeClose.mirrored
         // One that stays never covers what is above or below it during a transfer. Where they don't all fit, it waits.
-        visible: text.length > 0 && !(raised && wantedY < area.y && flow.noticeText.length === 0)
+        visible: text.length > 0 && !(raised && wantedY < area.y && flow.noticeText.length === 0) && !(waits && flow.noticeTop > 0 && wantedY < flow.noticeTop)
         onVisibleChanged: if (!visible && (noticeClose.activeFocus || noticeOffer.activeFocus)) flow.flowClosed() // the keyboard goes back to the photos
         x: area.x + (area.width - width) / 2
         y: Math.max(area.y, wantedY)

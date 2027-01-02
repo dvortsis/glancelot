@@ -167,6 +167,8 @@ static const std::vector<Command> registry {
     {"next-unreviewed","Go to the next unreviewed photo","N",false,"workspace"},
     // ABOUT-PAGE
     {"about","About Glancelot","",false,"global"},
+    // B9 (F057)
+    {"workspace-restore","Restore tabs after an interruption","",false,"global"},
     {"quit","Quit","Ctrl+Q"}
 };
     return {registry.data(),registry.size()};
