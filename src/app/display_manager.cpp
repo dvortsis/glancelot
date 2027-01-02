@@ -1,6 +1,7 @@
 #include "glancelot/display_manager.hpp"
 #include "monitor_customization_topology.hpp"
 #include "window_placement.hpp"
+#include "../render/monitor_colour.hpp"
 #include "glancelot/resource_ledger.hpp"
 
 #include <QGuiApplication>
@@ -448,6 +449,7 @@ DisplayManager::DisplayManager(QObject* parent)
     for(auto* screen:QGuiApplication::screens())observe(screen);
     // Listen to screen topology changes
     if (qApp) {
+        render::MonitorColours::all().listen(this,[this]{emit outputColorStatusChanged();});
         connect(qApp, &QGuiApplication::screenAdded, this, [this,observe](QScreen* screen) {
             observe(screen); d->notifyDisplays();
         });
@@ -476,12 +478,14 @@ QList<DisplayInfo> DisplayManager::displays() const {
 
 QVariantList DisplayManager::displaysVariant() const {
     const auto list = d->enumerateDisplays();
+    const auto screens = QGuiApplication::screens();
     QVariantList varList;
     varList.reserve(list.size());
     for (const auto& item : list) {
         auto row=item.toVariantMap();
         row["identityConfidence"]=monitor_topology::strongIdentity(item,list)?"strong":"weak";
         row["canPosition"]=detail::canPositionWindows();
+        row["colorStatus"]=render::MonitorColours::all().look(screens.value(item.index)).sentence(); // D4. outputColorStatusChanged when it changes
         varList.append(row);
     }
     return varList;
@@ -566,8 +570,8 @@ QString DisplayManager::computeDisplayId(const QScreen* screen) {
 }
 
 QString DisplayManager::colorSpaceName(const QScreen* screen) {
-    // Qt 6.8 public QScreen exposes no display color space, and reading the monitor ICC profile
-    // needs a platform adapter that is not implemented (COLOR-01). Report honestly instead of "sRGB".
+    // Qt 6.8 public QScreen exposes no display color space. Report honestly instead of "sRGB". What the photos do with the
+    // monitor's profile is another question: src/render/monitor_colour.hpp.
     Q_UNUSED(screen);
     return QStringLiteral("Unknown");
 }

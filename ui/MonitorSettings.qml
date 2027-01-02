@@ -87,16 +87,16 @@ UiDialog {
                     Label {
                         textFormat: Text.PlainText
                         Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.muted
-                        readonly property var info: dialog.manager.displays[displayChoice.currentIndex] || ({})
+                        // D4: outputColorStatus changes with what is known about a monitor's colours, and the list is read again.
+                        readonly property var info: (dialog.manager.outputColorStatus, dialog.manager.displays[displayChoice.currentIndex]) || ({})
                         text: info.name ? qsTr("%1 × %2 · %3× scale · %4 Hz").arg(info.width).arg(info.height).arg(info.devicePixelRatio).arg(Math.round(info.refreshRate)) + "\n"
                                           + (info.identityConfidence === "strong" ? qsTr("Strong serial identity: %1").arg(info.serialNumber) : qsTr("Weak identity: reselect similar displays after reconnect"))
-                                          + "\n" + qsTr("Connection type unavailable · Color: %1").arg(info.colorSpace)
+                                          + "\n" + qsTr("Connection type unavailable") + "\n" + info.colorStatus
                                         : qsTr("No display is available.")
                     }
                     Label { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap; visible: dialog.manager.presentationActive; text: qsTr("Output active on %1").arg(dialog.manager.activeDisplayName); color: Theme.text }
                     Label { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap; visible: customization.outputOptions.displayId.length>0 && !dialog.manager.displays.some(display => display.id===customization.outputOptions.displayId); text: qsTr("The saved presentation display is unavailable. Choose a connected display to enable output."); color: Theme.muted }
                     Label { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap; visible: dialog.manager.displays.some(display => !display.canPosition); text: qsTr("This compositor chooses window positions. Use your window manager to move windows; choosing a destination display here is unavailable."); color: Theme.muted }
-                    Label { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap; text: dialog.manager.outputColorStatus; color: Theme.muted }
                     Label { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap; text: customization.outputRoutingStatus; color: Theme.muted }
                     Flow {
                         Layout.fillWidth: true; spacing: Theme.gapSm

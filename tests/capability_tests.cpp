@@ -1,7 +1,7 @@
 // D2 (docs/contracts/CAPABILITY.md): the capability model, the decoder's own answer, and what fills each section. This program is also
 // the decoder that hangs, lies or talks nonsense: started with --capabilities it does what GLANCELOT_TEST_CAPABILITIES names.
 #include "capability_service.hpp"
-#include "output_color.hpp"
+#include "monitor_colour.hpp"
 #include "../src/worker/decode_protocol.hpp"
 #include "glancelot/io_scheduler.hpp"
 #include "glancelot/metadata_parser.hpp"
@@ -102,7 +102,8 @@ DisplayInfo monitor(const QString& id, const QString& model) {
 }
 
 struct FakeOutput : IPresentationWindow {
-    inline static QString status;
+    QQuickWindow window;
+    FakeOutput() { render::WindowColours::follow(&window); }
     void setScreen(QScreen*) override {}
     void setGeometry(const QRect&) override {}
     void show() override {}
@@ -115,9 +116,9 @@ struct FakeOutput : IPresentationWindow {
     QVariantMap viewportState() const override { return {}; }
     void restoreViewport(const QVariantMap&) override {}
     void viewportCommand(const QString&) override {}
-    QString outputColorStatus() const override { return status; }
+    QString outputColorStatus() const override { return render::WindowColours::of(&window)->look().sentence(); }
     qint64 colorResourceBytes() const override { return 0; }
-    QQuickWindow* quickWindow() override { return nullptr; }
+    QQuickWindow* quickWindow() override { return &window; }
 };
 
 // A look at a drive that the test answers itself, one look for each release of its gate.
@@ -496,19 +497,43 @@ private slots:
         QCOMPARE(service.support("display.DEL-1.icc"), QString("unknown"));
         for (const char* never : {"DEL-1", "ACME", "U2720Q", "SN12345"}) QVERIFY2(!service.exportText().contains(QLatin1String(never)), never);
     }
-    void theSearchForProfilesEnds() {
-        ViewerController viewer; auto options = quiet(); options.askAfterStartMs = 0; options.profileRetryMs = 10;
-        options.displays = [] { return QList<DisplayInfo>{monitor("DEL-1", "U2720Q")}; };
-        output_color::workerBusy.store(true); // the presentation window asks, and its answer doesn't come
-        const auto release = qScopeGuard([] { output_color::workerBusy.store(false); });
-        CapabilityService service(viewer, options);
-        QTRY_COMPARE_WITH_TIMEOUT(service.support("decoder.jpeg.still"), QString("supported"), kWait); // the search began with this question
-        QTest::qWait(1000); // sleep-ok: past the last try, which comes 310 ms after the first
-        output_color::workerBusy.store(false);
-        QTest::qWait(1000); // sleep-ok: no further try comes
-        QCOMPARE(value(service, "display.DEL-1.icc", "detail"), QString("Not checked yet."));
-        emit viewer.displayManager()->displaysChanged(); // a new reason to look
-        QTRY_VERIFY_WITH_TIMEOUT(value(service, "display.DEL-1.icc", "detail") != "Not checked yet.", kWait);
+    // D4: the same sentence on the page, in the display settings and for a presentation, and nothing else for a main window that isn't there yet.
+    void whatAMonitorDoesWithColours_data() {
+        QTest::addColumn<QByteArray>("profile"); QTest::addColumn<int>("state"); QTest::addColumn<QString>("support"); QTest::addColumn<QString>("icc"); QTest::addColumn<QString>("sentence"); QTest::addColumn<bool>("matched");
+        using State = render::MonitorState;
+        const auto row = [](const char* name, const QByteArray& profile, State state, const char* support, const char* icc, const char* sentence, bool matched) { QTest::newRow(name) << profile << int(state) << QString(support) << QString(icc) << QString(sentence) << matched; };
+        row("a profile", QColorSpace(QColorSpace::DisplayP3).iccProfile(), State::Matched, "supported", "supported", "Photos use the monitor's colour profile: Display P3.", true);
+        row("sRGB", QColorSpace(QColorSpace::SRgb).iccProfile(), State::Matched, "supported", "supported", "The monitor's colour profile is sRGB, so photos already fit it.", true);
+        row("by the system", {}, State::BySystem, "supported", "supported", "Windows matches the colours to this monitor.", true);
+        row("no profile", {}, State::NoProfile, "unsupported", "unsupported", "This monitor has no colour profile, so photos are shown in sRGB.", false);
+        row("broken", QByteArray(500, 'x'), State::Matched, "unsupported", "unsupported", "This monitor's colour profile can't be used, so photos are shown in sRGB.", false);
+        row("unsaid", {}, State::Unsaid, "unsupported", "unknown", "The system doesn't tell Glancelot this monitor's colour profile, so photos are shown in sRGB.", false);
+    }
+    void whatAMonitorDoesWithColours() {
+        QFETCH(QByteArray, profile); QFETCH(int, state); QFETCH(QString, support); QFETCH(QString, icc); QFETCH(QString, sentence); QFETCH(bool, matched);
+        using Colours = render::MonitorColours;
+        const auto restore = qScopeGuard([ask = Colours::ask, nameOf = Colours::nameOf] { Colours::ask = ask; Colours::nameOf = nameOf; DisplayManager::setPresentationWindowFactory(nullptr); });
+        const QString display = QString("generated ") + QTest::currentDataTag();
+        const auto goOn = std::make_shared<QSemaphore>(0); const auto letGo = qScopeGuard([goOn] { goOn->release(); });
+        Colours::nameOf = [display](const QScreen*) { return display; };
+        Colours::ask = [goOn, answer = render::MonitorAnswer{render::MonitorState(state), profile}](const QString&) { goOn->acquire(); goOn->release(); return answer; };
+        DisplayManager::setPresentationWindowFactory([](DisplayManager*) { return std::make_unique<FakeOutput>(); });
+        ViewerController viewer; CapabilityService service(viewer, quiet());
+        auto* displays = viewer.displayManager(); const QString monitor = "display." + displays->displays().first().id + ".icc";
+        const char* const places[] = {"colour.output.main", "colour.output.presentation"};
+        QVERIFY(displays->openPresentation());
+        const auto inSettings = [displays] { return displays->property("displays").toList().first().toMap().value("colorStatus").toString(); };
+        const QString reading = "The monitor's colour profile is being read.";
+        for (const char* place : places) { QCOMPARE(service.support(QString::fromLatin1(place)), QString("unknown")); QCOMPARE(value(service, place, "detail"), reading); }
+        QCOMPARE(inSettings(), reading); QCOMPARE(service.colourSummary(), QString("Colours are shown in sRGB."));
+        QSignalSpy told(displays, &DisplayManager::outputColorStatusChanged);
+        goOn->release();
+        QTRY_COMPARE_WITH_TIMEOUT(value(service, "colour.output.main", "detail"), sentence, kWait);
+        for (const char* place : places) { QCOMPARE(service.support(QString::fromLatin1(place)), support); QCOMPARE(value(service, place, "detail"), sentence); }
+        QCOMPARE(service.support(monitor), icc); QCOMPARE(inSettings(), sentence); QCOMPARE(displays->outputColorStatus(), sentence); QVERIFY(!told.isEmpty());
+        QCOMPARE(service.colourSummary(), QString(matched ? "Colours are matched to this monitor." : "Colours are shown in sRGB."));
+        QVERIFY(!service.exportText().contains("Display P3")); // the name of a profile can name a monitor
+        displays->closePresentation();
     }
     void theRealDisplaySystemAllowsAReferenceWindow() {
         const SecondaryWindowFacts facts = CapabilityService::currentWindowFacts();
@@ -538,10 +563,8 @@ private slots:
         const char* id = "colour.output.presentation";
         QCOMPARE(service.support(QString::fromLatin1(id)), QString("unknown")); QCOMPARE(value(service, id, "detail"), QString("Known once a presentation is open."));
         QCOMPARE(service.support("colour.output.main"), QString("unsupported")); QCOMPARE(service.support("colour.physical"), QString("unknown")); QCOMPARE(service.support("colour.hdr"), QString("unsupported"));
-        FakeOutput::status = "SDR output profile: U2720Q"; QVERIFY(viewer.displayManager()->openPresentation());
-        QCOMPARE(service.support(QString::fromLatin1(id)), QString("supported")); QCOMPARE(value(service, id, "detail"), QString("Uses the monitor's profile: U2720Q"));
-        FakeOutput::status = "sRGB fallback (monitor profile unavailable)"; emit viewer.displayManager()->outputColorStatusChanged();
-        QCOMPARE(service.support(QString::fromLatin1(id)), QString("unknown")); QVERIFY(value(service, id, "detail").startsWith("Shown in sRGB"));
+        QVERIFY(viewer.displayManager()->openPresentation());
+        QCOMPARE(service.support(QString::fromLatin1(id)), QString("unsupported")); QVERIFY(value(service, id, "detail").endsWith("so photos are shown in sRGB."));
         viewer.displayManager()->closePresentation(); QCOMPARE(value(service, id, "detail"), QString("Known once a presentation is open."));
     }
     void theColoursAreThoseOfTheOpenPhoto() {

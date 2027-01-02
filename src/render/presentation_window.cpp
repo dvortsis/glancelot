@@ -1,12 +1,12 @@
 #include "presentation_window.hpp"
 #include "image_canvas.hpp"
+#include "monitor_colour.hpp"
 #include "glancelot/display_manager.hpp"
 #include <QQuickItem>
 #include <QColor>
 #include <QPointer>
 #include <QMouseEvent>
 #include <QWheelEvent>
-#include <QtConcurrent/QtConcurrentRun>
 #include <QScreen>
 #include <cmath>
 #include <QQuickPaintedItem>
@@ -84,22 +84,8 @@ PresentationWindow::PresentationWindow(QWindow* parent)
     connect(m_canvasA,&ImageCanvas::viewChanged,this,[this]{if(m_userViewport)emit primaryViewportChanged(m_canvasA->viewState());});
 
     updateLayout();
-    m_colorRetry.setSingleShot(true); m_colorRetry.setInterval(50);
-    connect(&m_colorRetry,&QTimer::timeout,this,&PresentationWindow::requestColor);
-    m_colorRefresh.setInterval(5000);
-    connect(&m_colorRefresh,&QTimer::timeout,this,[this] { if (isVisible() && !m_hasInjectedProfile && !m_colorInFlight) { ++m_colorRevision; requestColor(); } });
-    m_colorRefresh.start();
-    connect(this,&QWindow::screenChanged,this,[this] { refreshOutputColorProfile(); updateLayout(); });
-    connect(&m_colorWatcher,&QFutureWatcher<output_color::Result>::finished,this,[this] {
-        m_colorInFlight=false; m_colorRetry.stop();
-        const auto result=m_colorWatcher.result();
-        if (result.revision!=m_colorRevision) { requestColor(); return; }
-        if (m_colorAtlas==result.atlas && m_colorStatus==result.status) return;
-        m_colorAtlas=result.atlas; m_colorStatus=result.status;
-        m_canvasA->setOutputColorLut(m_colorAtlas); m_canvasB->setOutputColorLut(m_colorAtlas);
-        emit outputColorChanged();
-    });
-    refreshOutputColorProfile();
+    connect(this,&QWindow::screenChanged,this,[this] { updateLayout(); });
+    render::WindowColours::follow(this)->listen(this,[this] { emit outputColorChanged(); });
 }
 
 PresentationWindow::~PresentationWindow() = default;
@@ -229,26 +215,9 @@ void PresentationWindow::viewportCommand(const QString& command) {
     else if (command=="pan-up") panOutput({0,40},m_activeSecondary);
     else if (command=="pan-down") panOutput({0,-40},m_activeSecondary);
 }
-void PresentationWindow::setOutputColorProfile(const QColorSpace& profile) {
-    m_hasInjectedProfile=true;
-    m_injectedProfile=profile.isValid() && profile.iccProfile().size()<=output_color::maximumProfileBytes ? profile : QColorSpace{};
-    refreshOutputColorProfile();
-}
-void PresentationWindow::refreshOutputColorProfile() {
-    ++m_colorRevision;
-    m_colorAtlas={}; m_colorStatus=QStringLiteral("sRGB fallback (monitor profile pending)");
-    m_canvasA->setOutputColorLut({}); m_canvasB->setOutputColorLut({});
-    emit outputColorChanged();
-    requestColor();
-}
-void PresentationWindow::requestColor() {
-    if (m_colorInFlight) { m_colorRetry.start(); return; }
-    bool expected=false;
-    if (!output_color::workerBusy.compare_exchange_strong(expected,true)) { m_colorRetry.start(); return; }
-    m_colorRetry.stop(); m_colorInFlight=true;
-    const auto name=screen()?screen()->name():QString();
-    const auto profile=m_injectedProfile; const bool injected=m_hasInjectedProfile; const auto revision=m_colorRevision;
-    m_colorWatcher.setFuture(QtConcurrent::run([name,profile,injected,revision] { return output_color::build(name,profile,injected,revision); }));
+QString PresentationWindow::outputColorStatus() const {
+    const auto* colours=render::WindowColours::of(this);
+    return colours?colours->look().sentence():QString();
 }
 
 void PresentationWindow::updateLayout() {

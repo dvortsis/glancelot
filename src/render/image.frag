@@ -8,8 +8,10 @@ layout(std140,binding=0) uniform Params { mat4 matrix; vec4 background; vec4 opt
 layout(binding=1) uniform sampler2D sourceImage;    // straight alpha, as decoded
 layout(binding=2) uniform sampler2D outputColorLut;
 layout(binding=3) uniform sampler2D reducedImage;   // half the size and smaller, premultiplied
+// D4: the monitor's colours, from a cube of 33 places each way that lies in tiles side by side (output_color.hpp). They are close
+// together in the dark, which the root finds again. Two reads, because the older GLSL versions that qsb also writes have no 3D texture.
 vec3 outputColor(vec3 rgb) {
-    vec3 p=clamp(rgb,0.0,1.0)*32.0;
+    vec3 p=sqrt(clamp(rgb,0.0,1.0))*32.0;
     float b=floor(p.b);
     vec2 lo=vec2(b*33.0+p.r+0.5,p.g+0.5)/vec2(1089.0,33.0);
     vec2 hi=vec2(min(b+1.0,32.0)*33.0+p.r+0.5,p.g+0.5)/vec2(1089.0,33.0);
@@ -71,6 +73,8 @@ void main() {
     if (mode<0.5) source=texel(floor(p));
     else if (mode<1.5) source=area(p);
     else source=cubic(p);
+    // After scaling, once for each pixel on screen: the photo is scaled as it is on any monitor, and the levels never hold a monitor's
+    // colours. Only the photo, never the backdrop.
     if (params.options.y>0.5 && source.a>0.0) source.rgb=outputColor(source.rgb/source.a)*source.a;
     vec3 backdrop=params.background.rgb;
     if (params.options.x>0.5) {

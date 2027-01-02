@@ -13,6 +13,7 @@ Start at the top. Each runbook puts its most valuable check first, so you can st
 | [Clean photos and speed on a real graphics card](photo-quality.md) | Any Windows PC with its normal graphics card | 15 min | VIEW-05, VIEW-07 |
 | [Opening photos](decoding.md) | Any Windows PC | 10 min | PERF-04, META-04, SYS-02 |
 | [Second monitor](second-monitor.md) | Two monitors; different scaling and refresh rate are best | 15 min, plus 15 min optional | UX-10, VIEW-04, UX-01 |
+| [Colours of each monitor](monitor-colours.md) (draft) | A Windows PC and a monitor with a colour profile of its own; two monitors are best | 15 min | COLOR-01 |
 | [Storage](storage.md) | A USB stick; a hard disk and a network share if you have them | 10 min with the stick; 10 more each for the disk and the share | PERF-05, NAV-08, FS-01 |
 | [Photos that are only in OneDrive](ONEDRIVE.md) | A Windows PC signed in to OneDrive | 10 min | NAV-08 |
 | [Text size](text-size.md) | Any Windows PC | 10 min | UX-11 |
@@ -129,4 +130,4 @@ Do this when you've finished all runbooks.
 
 ## What comes later
 
-These have no runbook yet, because the feature isn't finished: smoothness at 60 and 144 Hz, sleep and wake, loss of the graphics card, and colours for each monitor (packet F5B).
+These have no runbook yet, because the feature isn't finished: smoothness at 60 and 144 Hz, sleep and wake, and loss of the graphics card (packet F5B).
