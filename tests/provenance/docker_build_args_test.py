@@ -218,6 +218,21 @@ class DockerBuildArgs(unittest.TestCase):
                 self.assertIn(name, result.stderr)
                 path.unlink()
 
+    @unittest.skipUnless(shutil.which("git"), "Git not found")
+    def test_files_that_git_was_told_not_to_check_are_refused(self):
+        with tempfile.TemporaryDirectory(prefix="rel01 args ") as temp:
+            root = Path(temp) / "src"
+            script, git = scratch_repository(root)
+            for mark in ("assume-unchanged", "skip-worktree"):
+                git("update-index", "--" + mark, "CMakeLists.txt")
+                self.assertEqual(git("status", "--porcelain"), "")
+                result = run("--kind", "release", script=script)
+                self.assertNotEqual(result.returncode, 0, mark)
+                self.assertIn("CMakeLists.txt (Git was told not to check it)", result.stderr)
+                self.assertEqual(result.stdout, "")
+                git("update-index", "--no-" + mark, "CMakeLists.txt")
+            self.assertEqual(run("--kind", "release", script=script).returncode, 0)
+
     def check_documented_command(self, language, shell):
         """The documented command builds when the script succeeds, and never reaches docker when it refuses."""
         with tempfile.TemporaryDirectory(prefix="rel01 args ") as temp:

@@ -66,8 +66,8 @@ def calls_through(code, code_address, pointers, opcodes):
     return count
 
 
-def check_pe(data):
-    """{protection: None if present, else what is missing} for a 64-bit x86 PE file."""
+def pe_parts(data):
+    """(offset of the optional header, file characteristics, directory(index), sections, offset_of(address)) of a 64-bit x86 PE file."""
     header, = data.unpack("I", 0x3C)
     if data.bytes(header, 4) != b"PE\0\0":
         raise Malformed("no PE header")
@@ -77,8 +77,6 @@ def check_pe(data):
         raise Malformed("not a 64-bit x86 program")
     if section_count > MAX_SECTIONS:
         raise Malformed("too many sections")
-    image_base, = data.unpack("Q", optional + 24)
-    dll_characteristics, = data.unpack("H", optional + 70)
     directory_count = min(data.unpack("I", optional + 108)[0], (optional_size - 112) // 8, 16)
 
     def directory(index):
@@ -96,6 +94,32 @@ def check_pe(data):
             if start <= address < start + size:
                 return raw + address - start
         raise Malformed(f"address {address:#x} is in no section")
+
+    return optional, characteristics, directory, sections, offset_of
+
+
+def imported_libraries(content):
+    """The names, in lower case, of the DLLs that Windows has to find before this PE file can start."""
+    data = Data(content)
+    _, _, directory, _, offset_of = pe_parts(data)
+    table, _ = directory(1)
+    names = set()
+    if table:
+        start = offset_of(table)
+        for index in range(MAX_ENTRIES):
+            name, = data.unpack("I", start + 20 * index + 12)
+            if not name:
+                break
+            name = offset_of(name)
+            names.add(content[name:name + 260].split(b"\0")[0].decode("ascii", "replace").lower())
+    return names
+
+
+def check_pe(data):
+    """{protection: None if present, else what is missing} for a 64-bit x86 PE file."""
+    optional, characteristics, directory, sections, offset_of = pe_parts(data)
+    image_base, = data.unpack("Q", optional + 24)
+    dll_characteristics, = data.unpack("H", optional + 70)
 
     # The load configuration names the stack cookie and the Control Flow Guard tables. An older one is shorter.
     config = {"cookie": 0, "check": 0, "dispatch": 0, "table": 0, "count": 0, "flags": 0}

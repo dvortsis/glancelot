@@ -407,6 +407,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/CullingTests.cmake) # C2A; also adds src/app/culling_controller.cpp to glancelot_platform
   include(cmake/ShownFileIdentityTests.cmake) # SHOWN-FILE-IDENTITY
   include(cmake/ComparePanesTests.cmake) # C3
+  include(cmake/PersistedFormatTests.cmake) # F6
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   if(NOT GLANCELOT_FUZZ) # the fuzz target opens no images
@@ -417,7 +418,14 @@ if(GLANCELOT_BUILD_VIEWER)
   glancelot_harden(glancelot glancelot-decoder glancelot_qtiff)
   include(cmake/BuildHardeningTests.cmake)
   if(WIN32)
-    set(deploy_options DEPLOY_TOOL_OPTIONS --exclude-plugins qicns,qtiff) # qtiff is installed below, from this build
+    # F6: the C++ runtime goes beside the program as plain files. Qt's tool would add Microsoft's installer for it, which needs an
+    # administrator. Direct3D's shader compiler is part of Windows, and nothing here asks for the software OpenGL library.
+    set(deploy_options NO_COMPILER_RUNTIME DEPLOY_TOOL_OPTIONS --exclude-plugins qicns,qtiff # qtiff is installed below, from this build
+      --no-system-d3d-compiler --no-system-dxc-compiler --no-opengl-sw)
+  endif()
+  if(MSVC)
+    set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION ${CMAKE_INSTALL_BINDIR})
+    include(InstallRequiredSystemLibraries)
   endif()
   qt_generate_deploy_qml_app_script(TARGET glancelot OUTPUT_SCRIPT deploy_script NO_UNSUPPORTED_PLATFORM_ERROR ${deploy_options})
   install(SCRIPT ${deploy_script})

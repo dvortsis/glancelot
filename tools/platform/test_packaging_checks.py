@@ -1,17 +1,24 @@
-"""The packaging steps for the TIFF plugin and the check of its source archives, on made-up files. No network."""
+"""The packaging steps for the TIFF plugin, the check of its source archives and the notices, on made-up files. No network."""
 import hashlib
+import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
+import notices
 import stage_linux
+import stage_windows
+from test_check_hardening import pe_file
+from test_artifacts import ArtifactsTests  # noqa: F401 -- so that the suite runs them too
 
 REPO = Path(__file__).resolve().parents[2]
+PWSH = shutil.which("pwsh")
 CMAKE = os.environ.get("GLANCELOT_CMAKE") or shutil.which("cmake")
 SHIPPED = ("qgif", "qico", "qjpeg", "qtga", "qtiff", "qwbmp", "qwebp")
 
@@ -148,6 +155,172 @@ message(STATUS "accepted")
     def test_a_file_that_does_not_match_is_not_kept(self):
         accepted, _, archive = self.verify(self.CHANGED, None)
         self.assertEqual((accepted, archive.exists()), (False, False))
+
+
+class InstallerTests(unittest.TestCase):
+    """What the installer's script says twice, or says about the app. Only Inno Setup on Windows can try the rest."""
+
+    def test_names_agree(self):
+        script = (REPO / "tools/platform/installer.iss").read_text(encoding="utf-8")
+        check = (REPO / "tools/platform/windows_installer_check.ps1").read_text(encoding="utf-8")
+        mutex = re.search(r"^AppMutex=(\S+)$", script, re.M)[1]
+        self.assertIn(f'L"{mutex}"', (REPO / "app/startup_intent.cpp").read_text(encoding="utf-8"))
+        self.assertIn("{" + re.search(r'#define Id "([0-9A-F-]{36})"', script)[1] + "}_is1", check)
+        self.assertIn("PrivilegesRequired=lowest\n", script)
+        # Folders are only ever deleted by name, and the program's own only where Glancelot is.
+        for line in re.findall(r"^Type: .*$", script, re.M):
+            self.assertRegex(line, r'^Type: filesandordirs; Name: "(\{app\}\\[a-z-]+"; Check: HoldsGlancelot|\{#Settings\}\\cache")$')
+
+
+@unittest.skipUnless(PWSH, "PowerShell 7 is not installed")
+class PowerShellTests(Folder):
+    """Functions of the scripts that only a throwaway Windows machine runs from start to end."""
+
+    def run_script(self, text, *arguments):
+        result = subprocess.run([PWSH, "-NoProfile", "-NonInteractive", "-File", str(self.write("case.ps1", text)), *map(str, arguments)],
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
+        return result.stdout.splitlines()
+
+    def call(self, function, body, *arguments):
+        """`body` after the definition of `function` from windows_installer_check.ps1. Nothing else of that script runs."""
+        script = (REPO / "tools/platform/windows_installer_check.ps1").read_text(encoding="utf-8")
+        text = re.search(rf"^function {function}\(.*?\}}$", script, re.M) or re.search(rf"^function {function}\(.*?^\}}$", script, re.M | re.S)
+        return self.run_script("param($Folder)\n$ErrorActionPreference = 'Stop'\n" + text[0] + "\n" + body, *arguments)
+
+    def test_assert(self):
+        self.assertEqual(self.call("Assert", "Assert $true 'one'\nAssert (-not $false -and -not $null) 'two'\ntry { Assert $false 'three' } catch { \"$_\" }"),
+                         ["ok: one", "ok: two", "FAIL: three"])
+
+    def test_what_counts_as_a_person_s_settings(self):
+        def kept():
+            return self.call("Get-Kept", "Get-Kept $Folder | Split-Path -Leaf", self.work / "data")
+        self.assertEqual(kept(), [])
+        self.write("data/Glancelot/cache/qtpipelinecache-x/made-up", "")
+        self.assertEqual(kept(), [])
+        self.write("data/Glancelot/settings.json", "{}")
+        self.write("data/Glancelot/journal/made-up", "")
+        self.write("data/other.txt", "")
+        self.assertEqual(sorted(kept()), ["journal", "other.txt", "settings.json"])
+
+    def test_version_suffix(self):
+        """The line that checks it, alone: the script builds the package."""
+        line = re.search(r"^if \(\$Suffix -cnotmatch .*$", (REPO / "tools/platform/windows_package.ps1").read_text(encoding="utf-8"), re.M)[0]
+        text = "param([string]$Suffix, [string]$BuildDir)\ntry {\n" + line + "\n'taken' } catch { 'refused' }"
+        for suffix, result in (("", "taken"), ("-rc.1", "taken"), ("-dev.0", "taken"), ("-rc.10", "taken"), ("-rc", "refused"), ("rc.1", "refused"), ("-rc.01", "refused"), ("-RC.1", "refused")):
+            self.assertEqual(self.run_script(text, f"-Suffix:{suffix}"), [result], suffix)
+        # What a person types without the quotes.
+        self.assertEqual(self.run_script("function Package {\n" + text + "\n}\nPackage -Suffix -rc.1\nPackage -Suffix '-rc.1'"), ["refused", "taken"])
+
+
+class RuntimeTests(Folder):
+    """A package whose program files need the C++ runtime. Only the import table is read."""
+
+    @staticmethod
+    def program(*libraries):
+        content = bytearray(pe_file())  # .rdata is at 0x3000 in memory and at 0x1400 in the file
+        struct.pack_into("<II", content, 0x40 + 24 + 112 + 8, 0x3A00, 20 * (len(libraries) + 1))
+        for index, name in enumerate(libraries):
+            struct.pack_into("<I", content, 0x1E00 + 20 * index + 12, 0x3C00 + 64 * index)
+            content[0x2000 + 64 * index:0x2000 + 64 * index + len(name)] = name.encode()
+        return bytes(content)
+
+    def check(self, *shipped):
+        for path, content in (("bin/glancelot.exe", self.program("KERNEL32.dll", "VCRUNTIME140.dll", "Qt6Core.dll")), ("plugins/made/up.dll", self.program("MSVCP140_1.dll")),
+                              *((f"bin/{name}", self.program("KERNEL32.dll")) for name in shipped)):
+            (self.work / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.work / path).write_bytes(content)
+        stage_windows.check_runtime(self.work)
+
+    def test_every_file_is_there(self):
+        self.check("vcruntime140.dll", "msvcp140_1.dll")
+
+    def test_a_file_that_only_a_plugin_needs_is_missing(self):
+        with self.assertRaisesRegex(ValueError, "could not start the program: msvcp140_1.dll$"):
+            self.check("vcruntime140.dll", "msvcp140.dll")
+
+    def test_no_file_needs_it(self):
+        self.write("bin/made-up.dll", "")
+        with self.assertRaisesRegex(ValueError, "no file uses it$"):
+            stage_windows.check_runtime(self.work)
+
+
+class NoticeTests(Folder):
+    """A package with two made-up Qt libraries. The first one has a part inside it, which has a part of its own."""
+
+    COMMERCIAL = "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-3.0-only"
+
+    def setUp(self):
+        super().setUp()
+        self.root = self.work / "package"
+        bundled, source = "SPDXRef-Package-qtbase-qt-bundled-3rdparty-module-BundledMade", "SPDXRef-Package-qtbase-qt-3rdparty-sources-Core-Attribution-up"
+        self.document = {
+            "packages": [
+                {"SPDXID": "core", "name": "Core", "versionInfo": "6.8.3", "licenseConcluded": self.COMMERCIAL, "copyrightText": "Copyright Qt"},
+                {"SPDXID": "plugin", "name": "Plugin", "versionInfo": "6.8.3", "licenseConcluded": self.COMMERCIAL, "copyrightText": "Copyright Qt"},
+                {"SPDXID": bundled, "name": "BundledMade", "versionInfo": "1.2", "licenseConcluded": "BSD-3-Clause", "copyrightText": "Copyright Made Inc.\nand others"},
+                {"SPDXID": source, "name": "Core_Attribution_up", "versionInfo": "unknown", "licenseConcluded": "LicenseRef-Up", "copyrightText": "Copyright Up"},
+                {"SPDXID": "SPDXRef-Package-qtbase-system-3rdparty-System", "name": "System", "licenseConcluded": "NOASSERTION"}],
+            "files": [{"SPDXID": "f1", "fileName": "./lib/libQt6Core.so.6.8.3"}, {"SPDXID": "f2", "fileName": "./plugins/made/up.dll"}],
+            "hasExtractedLicensingInfos": [{"licenseId": "LicenseRef-Up", "extractedText": "the text of a made-up licence"},
+                                           {"licenseId": "LicenseRef-Qt-Commercial", "extractedText": "not for us"}],
+            "relationships": [
+                {"spdxElementId": "core", "relationshipType": "CONTAINS", "relatedSpdxElement": "f1"},
+                {"spdxElementId": "plugin", "relationshipType": "CONTAINS", "relatedSpdxElement": "f2"},
+                {"spdxElementId": "core", "relationshipType": "DEPENDS_ON", "relatedSpdxElement": "SPDXRef-Package-qtbase-system-3rdparty-System"},
+                {"spdxElementId": "core", "relationshipType": "DEPENDS_ON", "relatedSpdxElement": bundled},
+                {"spdxElementId": "plugin", "relationshipType": "DEPENDS_ON", "relatedSpdxElement": "DocumentRef-qtbase:core"},
+                {"spdxElementId": bundled, "relationshipType": "DEPENDS_ON", "relatedSpdxElement": "DocumentRef-qtbase:" + source}]}
+        self.write("package/qt/lib/libQt6Core.so.6", "\x7fELF made up")
+        self.write("package/plugins/made/up.dll", "MZ made up")
+        self.write("package/bin/glancelot", "\x7fELF made up")
+        self.write("package/README.md", "not a program")
+
+    def notices(self, complete=False):
+        self.write("package/qt-sbom/made-up.spdx.json", json.dumps(self.document))
+        missing = notices.write(self.root, complete)
+        return missing, (self.root / "licenses/COMPONENTS.md").read_text(encoding="utf-8")
+
+    def test_every_file_and_the_parts_inside_it(self):
+        missing, text = self.notices(complete=True)
+        self.assertEqual(missing, [])
+        for line in ("| `qt/lib/libQt6Core.so.6` | Qt | 6.8.3 | LGPL-3.0-only OR GPL-3.0-only |", "| `plugins/made/up.dll` | Qt | 6.8.3 | LGPL-3.0-only OR GPL-3.0-only |",
+                     "| `bin/glancelot` | Glancelot |  | GPL-3.0-or-later |", "### Made 1.2", "    Copyright Made Inc.", "    and others", "### up", "    Copyright Up"):
+            self.assertIn(line, text.splitlines())
+        self.assertEqual(text.count("In: `libQt6Core.so.6`\n"), 2)
+        self.assertNotIn("README", text)
+        self.assertNotIn("System", text)
+        self.assertEqual({path.name for path in (self.root / "licenses").iterdir()}, {"COMPONENTS.md", "BSD-3-Clause.txt", "LGPL-3.0-only.txt", "LicenseRef-Up.txt"})
+        self.assertEqual((self.root / "licenses/LicenseRef-Up.txt").read_text(), "the text of a made-up licence\n")
+
+    def test_a_program_file_without_an_entry_stops_the_package(self):
+        self.write("package/bin/unheard-of.dll", "MZ made up")
+        with self.assertRaisesRegex(ValueError, "no notice entry for: bin/unheard-of.dll$"):
+            self.notices()
+        self.assertFalse((self.root / "licenses").exists())
+
+    def test_what_is_for_people(self):
+        for kind, suffix, expected in (("release", "", True), ("rc", "-rc.1", True), ("", "-rc.1", True), ("dev", "-dev.1", False), ("", "-dev.1", False), ("local", "", False), ("", "", False)):
+            self.assertEqual(notices.for_people({"GLANCELOT_BUILD_KIND": kind, "GLANCELOT_VERSION_SUFFIX": suffix}), expected, (kind, suffix))
+
+    def test_a_missing_text_stops_a_package_for_people(self):
+        self.document["packages"][2]["licenseConcluded"] = "BSD-3-Clause AND Made-Up-1.0"
+        with self.assertRaisesRegex(ValueError, "Made-Up-1.0"):
+            self.notices(complete=True)
+        missing, text = self.notices()
+        self.assertEqual(missing, ["Made-Up-1.0"])
+        self.assertIn("**This package isn't for publishing: these texts are still missing:** Made-Up-1.0", text)
+
+    def test_a_licence_that_nobody_confirmed_stops_a_release(self):
+        self.write("package/bin/msvcp140.dll", "MZ made up")
+        with self.assertRaisesRegex(ValueError, "NOASSERTION"):
+            self.notices(complete=True)
+
+    def test_licence_expressions(self):
+        for expression, used, missing in (("A", "A", ""), ("X", "", "X"), ("X OR A", "A", ""), ("X OR Y", "", "X"), ("A AND X", "A", "X"),
+                                          ("LicenseRef-Qt-Commercial OR B OR A", "B", ""), ("(X OR A) AND B", "AB", ""), ("A WITH X", "A", "X"), ("X AND A OR B", "B", "")):
+            self.assertEqual(notices.licences(expression, {"A", "B"}), (set(used), set(missing)), expression)
+        with self.assertRaises(ValueError):
+            notices.licences("LicenseRef-Qt-Commercial", {"LicenseRef-Qt-Commercial"})
 
 
 if __name__ == "__main__":

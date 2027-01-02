@@ -56,7 +56,10 @@ def tree_changes(root: Path) -> str:
     git = ["git", "--no-optional-locks", "-C", str(root)]
     status = subprocess.run([*git, "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True, check=True)
     others = subprocess.run([*git, "ls-files", "--others", "--", *SHIPPED_PATHS], capture_output=True, text=True, check=True)
-    return "\n".join([*status.stdout.splitlines(), *(f"?? {name}" for name in others.stdout.splitlines())])
+    # Git reports no change in a file that is marked assume-unchanged (a small letter) or skip-worktree (S).
+    marked = subprocess.run([*git, "ls-files", "-v"], capture_output=True, text=True, check=True)
+    return "\n".join([*status.stdout.splitlines(), *(f"?? {name}" for name in others.stdout.splitlines()),
+                      *(f"{line} (Git was told not to check it)" for line in marked.stdout.splitlines() if re.match("[a-zS] ", line))])
 
 
 def image_tags(image: str, version: str, kind: str, sha: str | None, modified: bool) -> list[str]:

@@ -22,5 +22,8 @@ QStringList types(); // ".jpg", ...: what this build reads. The one place that D
 State state(const Place& place, const QString& program);
 bool add(const Place& place, const QString& program); // also brings an entry up to date; when it fails, nothing is left
 bool remove(const Place& place);                      // also an entry of another version or copy; others' entries stay.
+// For the installer. "add"; "update" for an entry that is there but names other types or a program that has gone; "remove", which leaves
+// the entry of another copy that is still there. False for any other word, too.
+bool apply(const QString& step, const Place& place, const QString& program);
 // What the system itself has noted stays too: a choice that the person made on Windows, and a cache that lists other apps on Linux.
 }
