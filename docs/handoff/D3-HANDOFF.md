@@ -4,8 +4,8 @@
 | --- | --- |
 | Branch | `claude/d3-render-reuse`, stacked on `claude/view-05-07`. Draft PR 163 |
 | Base | `d5a31a19f73f34222076fd6db85f47f957de255f`, the tip of `claude/view-05-07` (PR 141) |
-| Code | `7db4f67aa8a575abc97f2e4e915961d1f965a308` (the reviews read `62090665`, `423f28a4`, `7e71b7bf` and `7efa0e1c`) |
-| Status | In review. All four reviews asked for changes ([first](https://github.com/dvortsis/glancelot/blob/claude/review-d3-r1/docs/verification/D3-REVIEW.md), [second](https://github.com/dvortsis/glancelot/blob/claude/review-d3-r2/docs/verification/D3-REVIEW-R2.md), [third](https://github.com/dvortsis/glancelot/blob/claude/review-d3-r3/docs/verification/D3-REVIEW-R3.md), [fourth](https://github.com/dvortsis/glancelot/blob/claude/review-d3-r4/docs/verification/D3-REVIEW-R4.md)); they are in, and the fourth reviewer confirms the last ones. The first Linux run (`d3-e9d546ad`) was red in two programs; see "The first run". **The fixes have not run yet:** the Linux runs are in the line, the Windows plan is ready |
+| Code | `6b25c50153bbf42252c72ad312fdc140ab615e99` (the reviews read `62090665`, `423f28a4`, `7e71b7bf` and `7efa0e1c`) |
+| Status | In review. All four reviews asked for changes ([first](https://github.com/dvortsis/glancelot/blob/claude/review-d3-r1/docs/verification/D3-REVIEW.md), [second](https://github.com/dvortsis/glancelot/blob/claude/review-d3-r2/docs/verification/D3-REVIEW-R2.md), [third](https://github.com/dvortsis/glancelot/blob/claude/review-d3-r3/docs/verification/D3-REVIEW-R3.md), [fourth](https://github.com/dvortsis/glancelot/blob/claude/review-d3-r4/docs/verification/D3-REVIEW-R4.md)); they are in, and the fourth reviewer confirms the last ones. On Linux everything passed at least once, apart from two tests of `render_reuse_app`; see "The runs so far". **The fixes of those two have not run yet.** The Windows plan is ready |
 
 - Stepping through photos reuses what is on the graphics card.
 - A still photo draws no frame.
@@ -120,18 +120,25 @@ Each pane has its own canvas, so each keeps its own pipeline and, inside its own
 
 The losses in real windows are only announced: the card goes on. So the tests don't show `isDeviceLost()` returning true, a failing Present, a device that really can't be made, or Qt's own clean-up.
 
-**Fail-before evidence.** The tests need the new counters, so they don't compile on the base. Instead, one build puts 69 faults back, one at a time, in 76 runs that must fail. Among them are the base's own pipeline behaviour, the findings of the reviews, the old pause button, the old spinner and a new decode after a loss. Two control runs of the same build must pass. No run has confirmed this yet. Three of the faults have been seen red: the first run failed on them (colour table, photos one at a time, destroyed window).
+**Fail-before evidence.** The tests need the new counters, so they don't compile on the base. Instead, one build puts 69 faults back, one at a time, in 76 runs that must fail. Among them are the base's own pipeline behaviour, the findings of the reviews, the old pause button, the old spinner and a new decode after a loss. Two control runs of the same build must pass. No run has confirmed this yet. Three of the faults have been seen red: run `d3-e9d546ad` failed on them (colour table, photos one at a time, destroyed window).
 
 By reading, two tests are red on the head of the second review (`423f28a4`):
 
 - `aReferenceWindowWithoutADevice` waits a second time for the reference window, which never came back there.
 - `oneWindowIsGivenUp` waits for the end of an incident that stayed open there.
 
-Results to come, from the Linux runs `d3-7db4f67a-two` (both programs that were red) and `d3-7db4f67a-faults`. They draw with a software renderer.
+### The runs so far
 
-### The first run
+All on Linux, with OpenGL and the software renderer llvmpipe. Nothing has run on Windows or on a real card.
 
-`d3-e9d546ad`, Linux, OpenGL with the software renderer llvmpipe: it builds, 13 of 15 programs passed, two were red.
+| Run | Result |
+| --- | --- |
+| `d3-e9d546ad` | 13 of 15 programs passed. Red: `render_reuse` and `view_quality_ui` |
+| `d3-7db4f67a-two` | `render_reuse` passed (18.5 s), `view_quality` (13.0 s), `view_quality_ui` (6.4 s). `render_reuse_app` was red (14.1 s): 9 passed, 2 failed |
+| `d3-6b25c501-app` | To come: `render_reuse` and `render_reuse_app`. Only the test file has changed since the run before |
+| `d3-6b25c501-faults` | To come: the faults and both controls |
+
+**First run, `d3-e9d546ad`:**
 
 | Red | At fault | Cause | Now |
 | --- | --- | --- | --- |
@@ -143,6 +150,13 @@ Results to come, from the Linux runs `d3-7db4f67a-two` (both programs that were 
 | `settingsShowsTheSameChoice` (`view_quality_ui`, a test of VIEW-05-07) | Test | The dialog gives its section list the focus a moment after it opened. That came between the press and the release of Space, so the switch let go | It waits for that focus first |
 | `render_reuse` at its limit of 200 s | Test | Four of the failures waited 20 seconds each, and two tests were still to come | Two runs of the program |
 
+**Second run, `d3-7db4f67a-two`:** both causes are read from the code and the log; the next run has to confirm them.
+
+| Red | At fault | Cause | Now |
+| --- | --- | --- | --- |
+| `theShippedWindow` (1 new pipeline at the first step) | Test | It counted from the moment the first photo's bytes were admitted. The first pipeline is made later in the same frame, so it was counted as the step's | It waits for the first upload, which comes after the pipeline |
+| `theWayBackFromALeftOutPhoto` (Tab didn't reach "Try again") | Test | Qt calls a window active when the window that it belongs to is. So the test pressed Tab in the reference window before that had the keyboard | It waits until the window itself has the keyboard |
+
 The screen was there and windows were shown; the many tests with real windows that passed show it.
 
 Lessons, for the lead's list:
@@ -152,6 +166,8 @@ Lessons, for the lead's list:
 - `QQuickItem::update()` asks for nothing when the item waits for a frame already. To play a return, ask the window.
 - A state that means "nothing is open any more" is also true before the work begins. Wait for the result too.
 - `QTest::keyClick` runs the event loop between press and release. Wait until a dialog has given its focus before you move it.
+- Count only from a moment when the step before is complete. A reservation is the beginning of a frame, not its end.
+- Before a test sends keys to a window, wait for `QGuiApplication::focusWindow()`. `QWindow::isActive()` is also true for a window whose owner is active.
 
 ## Only a real graphics card can show
 
