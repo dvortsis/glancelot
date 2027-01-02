@@ -228,7 +228,9 @@ private slots:
         auto* spoken = QAccessible::queryAccessibleInterface(button); QVERIFY(spoken); QCOMPARE(spoken->text(QAccessible::Name), QString("Stop the download"));
         QTRY_VERIFY_WITH_TIMEOUT(button->width() >= 44 && button->height() >= 44, kWait);
         QTRY_VERIFY2_WITH_TIMEOUT(coverOf(button).isEmpty(), qPrintable(coverOf(button)), kWait);
-        QVERIFY(!toast->isVisible()); // the box has the sentence
+        // The box has the sentence, so no second message says it in that window. The main window in the photo view has no photo then,
+        // and says by itself what it waits for.
+        QCOMPARE(toast->isVisible(), own && photoView); QVERIFY(!toast->isVisible() || toast->window() != button->window());
         QTRY_VERIFY2_WITH_TIMEOUT(h.viewer.status().contains("3 of 8 MB"), qPrintable(now(h)), kWait);
         QVERIFY(atRest(button));
         QVERIFY(box->contains(box->mapFromItem(button, QPointF(1, 1))) && box->contains(box->mapFromItem(button, QPointF(button->width() - 1, button->height() - 1))));
