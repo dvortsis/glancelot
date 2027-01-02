@@ -20,6 +20,8 @@
 
 ## Part A
 
+**List A** (you): checks 1 to 5.
+
 ### 1. Unplug and plug in again
 
 1. Press **F8**. The photo shows alone on the second monitor.
@@ -75,7 +77,7 @@ Note which window reacts to the arrow keys directly after **F8**, before you cli
 
 1. Drag the Glancelot window to the second monitor and close it there.
 2. Unplug the second monitor.
-3. Start Glancelot again with **Open Last Test Build.cmd**.
+3. Start Glancelot again from the Start menu.
 
 **You should see:** the window opens completely on the remaining monitor.
 
@@ -83,6 +85,8 @@ Note which window reacts to the arrow keys directly after **F8**, before you cli
 5. If the window isn't on your main display, drag it there.
 
 ## Part B (optional)
+
+**List C** (good to have).
 
 These checks use one page: press **Ctrl+,**, select **Browsing**, then **Displays and workspaces…**. Press the keys in the main Glancelot window: click it first if the photo on the second monitor was the last thing you used. Close the page with **Escape** when a step needs the main window.
 
@@ -145,7 +149,7 @@ Before you start, drag `photo-01.jpg` onto the main window and click the picture
 
 ## Later, not now
 
-Colours for each monitor have a [runbook of their own](monitor-colours.md). Smoothness at high refresh rates, and sleep and wake come with packet F5B. On Linux with Wayland, the desktop decides where windows go, so choosing a monitor in Glancelot isn't available there.
+Colours for each monitor have a [runbook of their own](monitor-colours.md), smoothness has [Smoothness at 60 and 144 Hz](frame-pacing.md), and sleep, wake and HDR are in [Graphics driver restart](graphics-driver.md). On Linux with Wayland, the desktop decides where windows go, so choosing a monitor in Glancelot isn't available there.
 
 ## Clean up
 

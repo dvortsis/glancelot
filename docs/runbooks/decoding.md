@@ -1,64 +1,14 @@
 # Opening photos
 
-**You need:** any Windows PC. For check 4, copies of a few photos from your own camera or phone. **Time:** 10 minutes.
+**You need:** any Windows PC and copies of a few photos from your own camera or phone. **Time:** 5 minutes, and 2 for check 2.
 
-**What this checks:** Glancelot opens photos in a separate helper program, so that a damaged file can't stop the viewer. Here you see whether the right photo shows, whether bad files give a clear message, and whether the helper goes away.
+**What this checks:** Glancelot opens photos in a separate helper program, so that a damaged file can't stop the viewer. Here you see whether photos from your own camera show right, and whether the helper goes away. Bad files, fast stepping and a file that changes while it's open are left to the automated tests.
 
 **Nothing here has been tried on real hardware yet.** First do "Prepare once" in the [README](README.md).
 
-## 1. Broken files
+## 1. Your own photos
 
-1. Drag `1-good.jpg` from `C:\GlancelotTest\broken` onto the Glancelot window.
-2. Click the picture once.
-3. Press the **Right** arrow key once.
-4. Read the message.
-5. Repeat steps 3 and 4 until you reach `6-good.jpg`.
-
-**You should see:**
-
-| File | Message or picture |
-| --- | --- |
-| `1-good.jpg` | The number 1 |
-| `2-empty.jpg` | "This file is empty (0 bytes). Copy or download it again." |
-| `3-text.jpg` | "This file isn't a photo Glancelot can read. It may be damaged, or its name may have the wrong extension." |
-| `4-cut-short.jpg` | Either a message that the photo is damaged or incomplete, or the picture with its lower part missing or grey. Note which |
-| `5-too-large.png` | "This photo is too large. Glancelot opens photos of up to about 67 megapixels." |
-| `6-good.jpg` | The number 6 |
-
-The window stays usable all the time. An error never shows the previous picture under the new name.
-
-## 2. Go fast
-
-1. Drag `photo-01.jpg` from `C:\GlancelotTest\photos` onto the window.
-2. Click the picture once.
-3. Press the **Right** arrow key 15 times, as fast as you can.
-4. Wait one second.
-5. Compare the number in the picture with the count at the bottom, for example "7 of 20".
-6. Do the same with the **Left** arrow key.
-7. Repeat steps 3 to 6 three times.
-
-**You should see:** the same number in the picture and in the count, every time. The pictures stop changing soon after the last key press.
-
-Good to know: you can also hold the key down. It goes on through the photos and stops as soon as you let go.
-
-## 3. A photo that changes while it's open
-
-This replaces a test file, never a photo of yours. On a second try, first copy `current.jpg` from `swap-good` back into `swap`; step 1 then shows the number 5.
-
-1. Drag `current.jpg` from `C:\GlancelotTest\swap` onto the window. It shows the number 1.
-2. In Explorer, open `swap-good`, select `current.jpg` and press **Ctrl+C**.
-3. Open `C:\GlancelotTest\swap` and check that this is the folder Explorer shows. If it isn't, stop.
-4. Press **Ctrl+V**, and select **Replace the file in the destination**.
-
-**You should see:** the number 5 in Glancelot within a few seconds, without a key press.
-
-5. Open `swap-bad`, select `current.jpg` and press **Ctrl+C**.
-6. Open `C:\GlancelotTest\swap` again and check the folder.
-7. Press **Ctrl+V**, and replace the file again.
-
-**You should see:** the number 5 stays, with a message that starts "This photo changed on disk, and the new version can't be shown."
-
-## 4. Your own photos
+**List A** (you).
 
 1. Make the folder `C:\GlancelotTest\own`.
 2. In Explorer, open a folder with photos of your own. Select a few: one taken upright with a phone, one from your camera, a RAW file if you have one.
@@ -75,7 +25,9 @@ This replaces a test file, never a photo of yours. On a second try, first copy `
 
 HEIC, AVIF and JPEG XL files don't open in this version. That isn't a fail. [Current supported capabilities](../SUPPORTED-CAPABILITIES.md#image-formats) lists the formats.
 
-## 5. Nothing stays behind
+## 2. Nothing stays behind
+
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
 
 Skip this while a build or test runs on this PC, because tests start the same helper.
 
@@ -96,8 +48,5 @@ Skip this while a build or test runs on this PC, because tests start the same he
 
 | Check | Date | Build | Result | What you saw | Finding ID |
 | --- | --- | --- | --- | --- | --- |
-| 1. Broken files | | | | | |
-| 2. Go fast | | | | | |
-| 3. A photo that changes while it's open | | | | | |
-| 4. Your own photos | | | | | |
-| 5. Nothing stays behind | | | | | |
+| 1. Your own photos | | | | | |
+| 2. Nothing stays behind | | | | | |

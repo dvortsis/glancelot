@@ -14,6 +14,8 @@
 
 ## 1. Actual size at your normal scale
 
+**List A** (you). Do it in one sitting with photos and speed.
+
 1. Drag `C:\GlancelotTest\pixels\grid-800x600.png` onto the Glancelot window.
 2. Click the picture once.
 3. Maximize the window.
@@ -38,6 +40,8 @@
 
 ## 2. The same at other scales
 
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
+
 Do this for 150%, 125%, 175%, 100% and 200%, in this order. Skip the one from check 1. Not every screen offers every scale; write `not runnable without a screen that offers this scale` for those.
 
 1. Change **Scale** in Windows.
@@ -48,6 +52,8 @@ Do this for 150%, 125%, 175%, 100% and 200%, in this order. Skip the one from ch
 3. Repeat the steps of check 1.
 
 ## 3. The window at 150%
+
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
 
 1. Set **Scale** to 150%.
 2. If the window is maximized, restore it first with the button at the top right.
@@ -61,6 +67,8 @@ Do this for 150%, 125%, 175%, 100% and 200%, in this order. Skip the one from ch
 **You should see:** the window moves and changes size normally. In the smallest window the minimize, maximize and close buttons are complete and work. When maximized, the window fills the screen without a gap and doesn't cover the taskbar.
 
 ## 4. Quick look at actual size
+
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
 
 1. Drag `C:\GlancelotTest\photos\photo-01.jpg` onto the window.
 2. Click the picture once.

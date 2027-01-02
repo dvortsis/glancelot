@@ -1,10 +1,12 @@
 # Storage: USB stick, hard disk and network share
 
-**You need:** a USB stick with nothing on it that you need. For check 3 a hard disk with spinning platters, inside the PC or external. For check 4 a shared folder on another PC or a NAS in which you may create files. **Time:** 10 minutes for checks 1 and 2 with the stick. About 10 more for the hard disk and 10 more for the share, plus copying.
+**You need:** a USB stick with nothing on it that you need. For check 3 a hard disk with spinning platters, inside the PC or external. For check 4 a shared folder on another PC or a NAS in which you may create files. **Time:** 30 minutes for list A (checks 1, 2, 6 and 7). About 10 more for the hard disk and 10 more for the share, plus copying.
 
 **Something missing?** Write `not runnable without a hard disk` or `not runnable without a network share` for that check.
 
 **What this checks:** slow drives don't freeze the window, a drive that goes away gives a clear message, and no file is lost.
+
+Checks 5 to 7 need the USB stick only, or the virtual disk of list B.
 
 **Nothing here has been tried on real hardware yet.** First do "Prepare once" in the [README](README.md).
 
@@ -25,6 +27,8 @@ The rest is for checks 3 and 4 only. It uses copies of about 200 photos of your 
 
 ## 1. A drive that goes away
 
+**List A** (you). Checks 1, 2, 6 and 7 are one sitting with the stick.
+
 1. Drag `photo-01.jpg` from `glancelot-usb` on the stick onto the Glancelot window.
 2. Click the picture once.
 3. Press the **Right** arrow key twice.
@@ -43,6 +47,8 @@ The rest is for checks 3 and 4 only. It uses copies of about 200 photos of your 
 **If it goes wrong, note:** the exact message, and how many seconds the window didn't react.
 
 ## 2. Copy, move and delete on the stick
+
+**List A** (you).
 
 1. Drag `photo-11.jpg` from `C:\GlancelotTest\storage` onto the window.
 2. Click the picture once.
@@ -68,9 +74,11 @@ The rest is for checks 3 and 4 only. It uses copies of about 200 photos of your 
 
 ## 3. Hard disk
 
+**List C** (good to have).
+
 1. Copy the folder `many` to the hard disk, into a new folder named `glancelot-hdd`.
 2. Restart the PC, so that Windows has no photo in memory.
-3. Open Glancelot with **Open Last Test Build.cmd**.
+3. Open Glancelot from the Start menu.
 4. Drag a photo from `glancelot-hdd\many` onto the window.
 5. Click the picture once.
 6. Press **G**, and scroll through the grid while the small pictures appear.
@@ -86,6 +94,8 @@ The rest is for checks 3 and 4 only. It uses copies of about 200 photos of your 
 **You should see:** Auto at least as smooth as SSD on this disk. Glancelot doesn't show which type it found, so judge by how it feels and by the noise of the disk.
 
 ## 4. Network share
+
+**List C** (good to have).
 
 1. Copy the folder `many` to the share, into a new folder named `glancelot-share`.
 2. In Explorer, open `glancelot-share\many` on the share.
@@ -116,12 +126,76 @@ The rest is for checks 3 and 4 only. It uses copies of about 200 photos of your 
 
 **You should see:** the photos again.
 
+## 5. FAT32 and exFAT: moving and comparing
+
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)). It uses a virtual disk in place of a stick.
+
+Many cards and sticks use these. They keep less about a file than your PC's drive does, so this check matters. **Formatting erases the stick**, so use one with nothing on it that you need.
+
+1. In Explorer, right-click the stick, choose **Format**, **File system** **FAT32**, **Start**. Check the drive letter twice before you confirm. If Windows doesn't offer FAT32 (large sticks), write that down and do exFAT only.
+2. Make `glancelot-fat` on the stick, and copy `photo-10.jpg` from `photos` into it.
+3. Make `C:\GlancelotTest\fat` and copy `photo-01.jpg` to `photo-05.jpg` into it.
+4. Drag `photo-01.jpg` from `fat` onto Glancelot, click it and press **3** (3 stars). Wait two seconds.
+5. Press **G**, **Ctrl+A**, then **Ctrl+X**.
+6. Drag `photo-10.jpg` from `glancelot-fat` onto the window, click it, press **G** and then **Ctrl+V**. If the question offers **The selected files and the files that belong with them**, choose it. Select **Move here**.
+
+**You should see:** all five photos on the stick, none left in `fat`, and `photo-01.jpg` still has three stars. If a message says that something wasn't moved, write its words: the original must then still be in `fat`.
+
+Then, in Explorer, copy `photo-11.jpg` from `photos` into `fat`. You need it in step 9.
+
+7. In the stick's folder, press **Home**, **Shift+Right** and **Alt+C**. Press **L**, then zoom with **+**.
+8. While the comparison is open, rename the **right** photo (`photo-02.jpg`) in Explorer. Not the left one: its stars are in a file beside it.
+
+**You should see:** two photos side by side. After the rename the pane shows that photo again under its new name, maybe after a short blank, or says that it is gone. It never shows the other photo under its name.
+
+9. Press **Escape**, **Ctrl+A**, then **Ctrl+X**. Drag `photo-11.jpg` from `fat` onto the window, click it, press **G** and then **Ctrl+V**. Select **Move here**. Copy nothing in Explorer between **Ctrl+X** and **Ctrl+V**.
+
+**You should see:** every photo back in `fat` and opening, with the stars.
+
+10. Format the stick again with **exFAT** and do steps 2 to 9 again, with a new folder `fat2` in place of `fat`.
+
+## 6. A stick pulled while marks are written
+
+**List A** (you).
+
+Use a stick with nothing that you need. Pulling it while it writes can damage the stick's file list.
+
+1. Make `C:\GlancelotTest\many-marks` with about 1,500 copies: copy `photo-01.jpg` to `photo-06.jpg` into it, then in Explorer press **Ctrl+A**, **Ctrl+C**, **Ctrl+V** eight times.
+2. Copy that folder onto the stick.
+3. Open a photo of it from the stick, press **G**, **Ctrl+A**, then **3**. After two seconds, pull the stick out.
+
+**You should see:** Glancelot stays responsive and says that marks weren't saved, with a photo name. Nothing crashes.
+
+4. Plug the stick in again. If Windows offers to scan it, that is fine.
+5. Open several photos from it.
+
+**You should see:** every photo opens. Some have three stars, some don't.
+
+## 7. Closing and signing out with a slow stick
+
+**List A** (you). Steps 1 to 3. Step 4 (signing out with the stick) is list C.
+
+Do this with the same folder on the stick, on a slow stick if you have one.
+
+1. Press **G**, **Ctrl+A**, **5**, then close Glancelot with the X at once.
+
+**You should see:** "Saving your marks…" after a moment, with **Keep Glancelot open** and **Close anyway**, and how many photos are not saved yet. If Glancelot just closes, the stick was fast: write that and repeat with more photos.
+
+2. Select **Keep Glancelot open** and press an arrow key. Then close again and select **Close anyway**.
+3. Start Glancelot again.
+
+**You should see:** a notice about the marks that weren't saved, with **Save them now**. With the stick in, select it. The command **Marks that weren't saved** (**Ctrl+Shift+P**) shows them again.
+
+4. Then do check 9 of [Explorer, clipboard and Recycle Bin](windows-integration.md#9-sign-out-while-marks-are-being-saved) with the `many-marks` folder on the stick.
+
+**You should see:** the same as there. Windows waits or signs out, and no photo is damaged.
+
 ## Clean up
 
 1. Check that the storage profile is back to **Auto**.
 2. If you did check 3 or 4: open the folder that your photos came from and check that they're still there. If one is missing, stop: delete nothing, and move it back first.
 3. Check that the folders in the next step hold only the test pictures and the copies.
-4. Delete the folders `glancelot-usb`, `glancelot-hdd` and `glancelot-share`, and the folders `storage` and `many` in `C:\GlancelotTest`. Read each name before you delete it.
+4. Delete the folders `glancelot-usb`, `glancelot-hdd`, `glancelot-share`, `glancelot-fat` and `many-marks` on the stick, and the folders `storage`, `many`, `fat`, `fat2` and `many-marks` in `C:\GlancelotTest`. Read each name before you delete it.
 
 ## Results
 
@@ -131,3 +205,6 @@ The rest is for checks 3 and 4 only. It uses copies of about 200 photos of your 
 | 2. Copy, move and delete on the stick | | | | | | |
 | 3. Hard disk | | | | | | |
 | 4. Network share | | | | | | |
+| 5. FAT32 and exFAT | | | | | | |
+| 6. A stick pulled while marks are written | | | | | | |
+| 7. Closing and signing out with a slow stick | | | | | | |

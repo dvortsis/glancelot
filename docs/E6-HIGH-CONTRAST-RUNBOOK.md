@@ -12,6 +12,8 @@ Use a build of the E6 commit (or later). Start each case with a fresh preference
 
 ## Windows 10 and 11
 
+**List B** (an agent: [BY-AGENT.md](runbooks/BY-AGENT.md)).
+
 Windows: Settings > Accessibility > Contrast themes (Windows 11), or Ease of Access > High contrast (Windows 10). Left Alt + Left Shift + Print Screen toggles the last theme.
 
 | # | Steps | Expected |
@@ -26,6 +28,8 @@ Windows: Settings > Accessibility > Contrast themes (Windows 11), or Ease of Acc
 | W8 | With Narrator running, Tab to the two High contrast buttons. | Narrator reads "High contrast: follow system" (with whether the desktop setting is on) and "High contrast: always on", and the selected one as selected or pressed. |
 
 ## Linux (GNOME 42 or later)
+
+**List C** (good to have).
 
 GNOME: Settings > Accessibility > High Contrast, or `gsettings set org.gnome.desktop.a11y.interface high-contrast true`.
 
