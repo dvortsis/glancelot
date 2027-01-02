@@ -338,6 +338,18 @@
         <source>It stays in place, because “%1” was gone before it could be moved.</source>
         <translation>[Ît stàýs îñ plàçé, béçàûsé “%1” wàs gõñé béfõré ît çõûld bé mõvéd.]</translation>
     </message>
+    <message>
+        <source>it is only online, and the Recycle Bin takes only files that are on this computer. Open it first, or delete it with the app or website that syncs it</source>
+        <translation>[ît îs õñlý õñlîñé, àñd thé Réçýçlé Bîñ tàkés õñlý fîlés thàt àré õñ thîs çõmpûtér. Õpéñ ît fîrst, õr délété ît wîth thé àpp õr wébsîté thàt sýñçs ît]</translation>
+    </message>
+    <message>
+        <source>“%1” in it is only online, and the Recycle Bin takes only files that are on this computer. Download such files first, or delete the folder with the app or website that syncs it</source>
+        <translation>[“%1” îñ ît îs õñlý õñlîñé, àñd thé Réçýçlé Bîñ tàkés õñlý fîlés thàt àré õñ thîs çõmpûtér. Dõwñlõàd sûçh fîlés fîrst, õr délété thé fõldér wîth thé àpp õr wébsîté thàt sýñçs ît]</translation>
+    </message>
+    <message>
+        <source>Windows couldn&apos;t tell whether its content is on this computer. Check that you can open its folder, then try again</source>
+        <translation>[Wîñdõws çõûldñ&apos;t téll whéthér îts çõñtéñt îs õñ thîs çõmpûtér. Çhéçk thàt ýõû çàñ õpéñ îts fõldér, théñ trý àgàîñ]</translation>
+    </message>
 </context>
 <context>
     <name>DeleteFlow</name>
@@ -596,6 +608,10 @@
     <message>
         <source>Each .xmp file goes with its photo, unless another file needs it too.</source>
         <translation>[Éàçh .xmp fîlé gõés wîth îts phõtõ, ûñléss àñõthér fîlé ñééds ît tõõ.]</translation>
+    </message>
+    <message>
+        <source>Glancelot first checks that everything in a folder is on this computer. This can take a while for a large folder.</source>
+        <translation>[Glàñçélõt fîrst çhéçks thàt évérýthîñg îñ à fõldér îs õñ thîs çõmpûtér. Thîs çàñ tàké à whîlé fõr à làrgé fõldér.]</translation>
     </message>
 </context>
 <context>
@@ -1945,6 +1961,30 @@
         <source>Reading the marks…</source>
         <translation>[Réàdîñg thé màrks…]</translation>
     </message>
+    <message>
+        <source>Enlarged photos show exact pixels.</source>
+        <translation>[Éñlàrgéd phõtõs shõw éxàçt pîxéls.]</translation>
+    </message>
+    <message>
+        <source>Enlarged photos are smooth.</source>
+        <translation>[Éñlàrgéd phõtõs àré smõõth.]</translation>
+    </message>
+    <message>
+        <source>The graphics card stopped each time it showed the photo on the other screen, so that screen leaves it out. To try again, open the photo here.</source>
+        <translation>[Thé gràphîçs çàrd stõppéd éàçh tîmé ît shõwéd thé phõtõ õñ thé õthér sçrééñ, sõ thàt sçrééñ léàvés ît õût. Tõ trý àgàîñ, õpéñ thé phõtõ héré.]</translation>
+    </message>
+    <message>
+        <source>Wait until the photo is shown again.</source>
+        <translation>[Wàît ûñtîl thé phõtõ îs shõwñ àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>[Stõp]</translation>
+    </message>
+    <message>
+        <source>Stop the download</source>
+        <translation>[Stõp thé dõwñlõàd]</translation>
+    </message>
 </context>
 <context>
     <name>MetadataHud</name>
@@ -2768,6 +2808,18 @@
         <source>Filter by name</source>
         <translation>[Fîltér bý ñàmé]</translation>
     </message>
+    <message>
+        <source>online only</source>
+        <translation>[õñlîñé õñlý]</translation>
+    </message>
+    <message>
+        <source>Press Enter or double-click to download and open it.</source>
+        <translation>[Préss Éñtér õr dõûblé-çlîçk tõ dõwñlõàd àñd õpéñ ît.]</translation>
+    </message>
+    <message>
+        <source>Online only</source>
+        <translation>[Õñlîñé õñlý]</translation>
+    </message>
 </context>
 <context>
     <name>Rename</name>
@@ -3047,14 +3099,6 @@
     <message>
         <source>Next backdrop</source>
         <translation>[Ñéxt bàçkdrõp]</translation>
-    </message>
-    <message>
-        <source>Nearest-neighbour sampling</source>
-        <translation>[Ñéàrést-ñéîghbõûr sàmplîñg]</translation>
-    </message>
-    <message>
-        <source>Shows individual pixels sharply when zoomed in.</source>
-        <translation>[Shõws îñdîvîdûàl pîxéls shàrplý whéñ zõõméd îñ.]</translation>
     </message>
     <message>
         <source>Frameless window</source>
@@ -3676,6 +3720,14 @@
         <source>File order, the filmstrip, the folder tree, hidden items, what happens after a mark and whether photos open in a new window go back to their defaults.</source>
         <translation>[Fîlé õrdér, thé fîlmstrîp, thé fõldér tréé, hîddéñ îtéms, whàt hàppéñs àftér à màrk àñd whéthér phõtõs õpéñ îñ à ñéw wîñdõw gõ bàçk tõ théîr défàûlts.]</translation>
     </message>
+    <message>
+        <source>Exact pixels when enlarged</source>
+        <translation>[Éxàçt pîxéls whéñ éñlàrgéd]</translation>
+    </message>
+    <message>
+        <source>Shows each pixel as a sharp square. Otherwise enlarged photos are smooth.</source>
+        <translation>[Shõws éàçh pîxél às à shàrp sqûàré. Õthérwîsé éñlàrgéd phõtõs àré smõõth.]</translation>
+    </message>
 </context>
 <context>
     <name>ShortcutCheatSheet</name>
@@ -4151,6 +4203,54 @@
     <message>
         <source>The marks of this folder are still being read. Try again in a moment.</source>
         <translation>[Thé màrks õf thîs fõldér àré stîll béîñg réàd. Trý àgàîñ îñ à mõméñt.]</translation>
+    </message>
+    <message>
+        <source>Pixel display changed for this session; settings could not be saved.</source>
+        <translation>[Pîxél dîsplàý çhàñgéd fõr thîs séssîõñ; séttîñgs çõûld ñõt bé sàvéd.]</translation>
+    </message>
+    <message>
+        <source>This photo is only online. Press F5 to download it.</source>
+        <translation>[Thîs phõtõ îs õñlý õñlîñé. Préss F5 tõ dõwñlõàd ît.]</translation>
+    </message>
+    <message>
+        <source>Downloading this photo: %1 of %2 MB. Press Esc to stop.</source>
+        <translation>[Dõwñlõàdîñg thîs phõtõ: %1 õf %2 MB. Préss Ésç tõ stõp.]</translation>
+    </message>
+    <message>
+        <source>Downloading this photo. Press Esc to stop.</source>
+        <translation>[Dõwñlõàdîñg thîs phõtõ. Préss Ésç tõ stõp.]</translation>
+    </message>
+    <message>
+        <source>You stopped the download. Press F5 to download this photo.</source>
+        <translation>[Ýõû stõppéd thé dõwñlõàd. Préss F5 tõ dõwñlõàd thîs phõtõ.]</translation>
+    </message>
+    <message>
+        <source>This photo is only online, and the program that syncs its folder isn&apos;t running. Start that program, such as OneDrive, then try again.</source>
+        <translation>[Thîs phõtõ îs õñlý õñlîñé, àñd thé prõgràm thàt sýñçs îts fõldér îsñ&apos;t rûññîñg. Stàrt thàt prõgràm, sûçh às ÕñéDrîvé, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>This photo is only online, and the program that syncs its folder isn&apos;t signed in. Sign in there, then try again.</source>
+        <translation>[Thîs phõtõ îs õñlý õñlîñé, àñd thé prõgràm thàt sýñçs îts fõldér îsñ&apos;t sîgñéd îñ. Sîgñ îñ théré, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>This photo is only online, and there is no connection. Check your internet connection, then try again.</source>
+        <translation>[Thîs phõtõ îs õñlý õñlîñé, àñd théré îs ñõ çõññéçtîõñ. Çhéçk ýõûr îñtérñét çõññéçtîõñ, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>This photo is only online, and the download took too long. Check your internet connection, then try again.</source>
+        <translation>[Thîs phõtõ îs õñlý õñlîñé, àñd thé dõwñlõàd tõõk tõõ lõñg. Çhéçk ýõûr îñtérñét çõññéçtîõñ, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>This photo is only online, and the download wasn&apos;t allowed. Check the program that syncs its folder and “Automatic file downloads” in Windows Settings, then try again.</source>
+        <translation>[Thîs phõtõ îs õñlý õñlîñé, àñd thé dõwñlõàd wàsñ&apos;t àllõwéd. Çhéçk thé prõgràm thàt sýñçs îts fõldér àñd “Àûtõmàtîç fîlé dõwñlõàds” îñ Wîñdõws Séttîñgs, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>This photo is only online, and there isn&apos;t enough free space on this drive for it. Free up some space, then try again.</source>
+        <translation>[Thîs phõtõ îs õñlý õñlîñé, àñd théré îsñ&apos;t éñõûgh fréé spàçé õñ thîs drîvé fõr ît. Fréé ûp sõmé spàçé, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>This photo is only online and couldn&apos;t be downloaded. Check your internet connection and the program that syncs its folder, then try again.</source>
+        <translation>[Thîs phõtõ îs õñlý õñlîñé àñd çõûldñ&apos;t bé dõwñlõàdéd. Çhéçk ýõûr îñtérñét çõññéçtîõñ àñd thé prõgràm thàt sýñçs îts fõldér, théñ trý àgàîñ.]</translation>
     </message>
 </context>
 <context>
@@ -6939,6 +7039,10 @@
         <source>Glancelot is still waiting for a drive that isn&apos;t answering. Check that the drive is connected, then try again.</source>
         <translation>[Glàñçélõt îs stîll wàîtîñg fõr à drîvé thàt îsñ&apos;t àñswérîñg. Çhéçk thàt thé drîvé îs çõññéçtéd, théñ trý àgàîñ.]</translation>
     </message>
+    <message>
+        <source>This photo is only online.</source>
+        <translation>[Thîs phõtõ îs õñlý õñlîñé.]</translation>
+    </message>
 </context>
 <context>
     <name>CompareFlow</name>
@@ -7132,6 +7236,18 @@
         <source>Shows the preview inside the file. The RAW data can have more detail.</source>
         <translation>[Shõws thé prévîéw îñsîdé thé fîlé. Thé RÀW dàtà çàñ hàvé mõré détàîl.]</translation>
     </message>
+    <message>
+        <source>Downloading…</source>
+        <translation>[Dõwñlõàdîñg…]</translation>
+    </message>
+    <message>
+        <source>Download</source>
+        <translation>[Dõwñlõàd]</translation>
+    </message>
+    <message>
+        <source>Download this photo (Enter)</source>
+        <translation>[Dõwñlõàd thîs phõtõ (Éñtér)]</translation>
+    </message>
 </context>
 <context>
     <name>Filmstrip</name>
@@ -7263,6 +7379,119 @@
     <message>
         <source>Glancelot has started with its default settings, and without your folders and tabs. The settings from before are kept in “%1”.</source>
         <translation>[Glàñçélõt hàs stàrtéd wîth îts défàûlt séttîñgs, àñd wîthõût ýõûr fõldérs àñd tàbs. Thé séttîñgs frõm béfõré àré képt îñ “%1”.]</translation>
+    </message>
+</context>
+<context>
+    <name>GraphicsWatch</name>
+    <message>
+        <source>The graphics card isn&apos;t responding</source>
+        <translation>[Thé gràphîçs çàrd îsñ&apos;t réspõñdîñg]</translation>
+    </message>
+    <message>
+        <source>This window can&apos;t be shown. Close it, and open it again when the graphics card works.</source>
+        <translation>[Thîs wîñdõw çàñ&apos;t bé shõwñ. Çlõsé ît, àñd õpéñ ît àgàîñ whéñ thé gràphîçs çàrd wõrks.]</translation>
+    </message>
+    <message>
+        <source>Close the window</source>
+        <translation>[Çlõsé thé wîñdõw]</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>[Trý àgàîñ]</translation>
+    </message>
+    <message>
+        <source>Glancelot can&apos;t show anything without it. Restart the computer, or install the newest driver of the graphics card, and then open Glancelot again.</source>
+        <translation>[Glàñçélõt çàñ&apos;t shõw àñýthîñg wîthõût ît. Réstàrt thé çõmpûtér, õr îñstàll thé ñéwést drîvér õf thé gràphîçs çàrd, àñd théñ õpéñ Glàñçélõt àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>Close Glancelot</source>
+        <translation>[Çlõsé Glàñçélõt]</translation>
+    </message>
+    <message>
+        <source>“%1” can&apos;t be shown until it works again. The other windows go on working.</source>
+        <translation>[“%1” çàñ&apos;t bé shõwñ ûñtîl ît wõrks àgàîñ. Thé õthér wîñdõws gõ õñ wõrkîñg.]</translation>
+    </message>
+    <message>
+        <source>Try again in %1 s</source>
+        <translation>[Trý àgàîñ îñ %1 s]</translation>
+    </message>
+    <message>
+        <source>A graphics card that keeps failing gets a pause first.</source>
+        <translation>[À gràphîçs çàrd thàt kééps fàîlîñg géts à pàûsé fîrst.]</translation>
+    </message>
+    <message>
+        <source>Glancelot can&apos;t show anything until it works again. Your photos are safe.</source>
+        <translation>[Glàñçélõt çàñ&apos;t shõw àñýthîñg ûñtîl ît wõrks àgàîñ. Ýõûr phõtõs àré sàfé.]</translation>
+    </message>
+    <message>
+        <source>Trying again hasn&apos;t helped. Close Glancelot and open it again. If that doesn&apos;t help either, restart the computer.</source>
+        <translation>[Trýîñg àgàîñ hàsñ&apos;t hélpéd. Çlõsé Glàñçélõt àñd õpéñ ît àgàîñ. Îf thàt dõésñ&apos;t hélp éîthér, réstàrt thé çõmpûtér.]</translation>
+    </message>
+    <message>
+        <source>If trying again doesn&apos;t help, restart the computer.</source>
+        <translation>[Îf trýîñg àgàîñ dõésñ&apos;t hélp, réstàrt thé çõmpûtér.]</translation>
+    </message>
+</context>
+<context>
+    <name>LeftOutPhoto</name>
+    <message>
+        <source>Try again</source>
+        <translation>[Trý àgàîñ]</translation>
+    </message>
+    <message>
+        <source>“%1” was left out, because the graphics card stopped each time it was shown.</source>
+        <translation>[“%1” wàs léft õût, béçàûsé thé gràphîçs çàrd stõppéd éàçh tîmé ît wàs shõwñ.]</translation>
+    </message>
+    <message>
+        <source>The graphics card stopped. The photo comes back in a moment.</source>
+        <translation>[Thé gràphîçs çàrd stõppéd. Thé phõtõ çõmés bàçk îñ à mõméñt.]</translation>
+    </message>
+</context>
+<context>
+    <name>UnseenClosing</name>
+    <message>
+        <source>Some files had a problem. The list is here when this window can be shown again. Close again to leave without it.</source>
+        <translation>[Sõmé fîlés hàd à prõblém. Thé lîst îs héré whéñ thîs wîñdõw çàñ bé shõwñ àgàîñ. Çlõsé àgàîñ tõ léàvé wîthõût ît.]</translation>
+    </message>
+    <message>
+        <source>Finishing the current step first. Close again to stop waiting.</source>
+        <translation>[Fîñîshîñg thé çûrréñt stép fîrst. Çlõsé àgàîñ tõ stõp wàîtîñg.]</translation>
+    </message>
+    <message>
+        <source>The current step isn&apos;t finished. If you close again now, check whether the last item reached the %1.</source>
+        <translation>[Thé çûrréñt stép îsñ&apos;t fîñîshéd. Îf ýõû çlõsé àgàîñ ñõw, çhéçk whéthér thé làst îtém réàçhéd thé %1.]</translation>
+    </message>
+    <message>
+        <source>The current step isn&apos;t finished. Closing again now may leave an unfinished copy in the new folder.</source>
+        <translation>[Thé çûrréñt stép îsñ&apos;t fîñîshéd. Çlõsîñg àgàîñ ñõw màý léàvé àñ ûñfîñîshéd çõpý îñ thé ñéw fõldér.]</translation>
+    </message>
+    <message>
+        <source>Files are still being moved to the %1. Closing stops that safely.</source>
+        <translation>[Fîlés àré stîll béîñg mõvéd tõ thé %1. Çlõsîñg stõps thàt sàfélý.]</translation>
+    </message>
+    <message>
+        <source>Files are still being moved. Closing stops that safely.</source>
+        <translation>[Fîlés àré stîll béîñg mõvéd. Çlõsîñg stõps thàt sàfélý.]</translation>
+    </message>
+    <message>
+        <source>Files are still being copied. Closing stops that safely.</source>
+        <translation>[Fîlés àré stîll béîñg çõpîéd. Çlõsîñg stõps thàt sàfélý.]</translation>
+    </message>
+    <message>
+        <source>Closing waits for that.</source>
+        <translation>[Çlõsîñg wàîts fõr thàt.]</translation>
+    </message>
+    <message>
+        <source>Some marks couldn&apos;t be saved. The message is here when this window can be shown again. Close again to leave without it.</source>
+        <translation>[Sõmé màrks çõûldñ&apos;t bé sàvéd. Thé méssàgé îs héré whéñ thîs wîñdõw çàñ bé shõwñ àgàîñ. Çlõsé àgàîñ tõ léàvé wîthõût ît.]</translation>
+    </message>
+    <message>
+        <source>Close again to leave without it.</source>
+        <translation>[Çlõsé àgàîñ tõ léàvé wîthõût ît.]</translation>
+    </message>
+    <message>
+        <source>Something didn&apos;t work. What happened is here when this window can be shown again. Close again to leave without it.</source>
+        <translation>[Sõméthîñg dîdñ&apos;t wõrk. Whàt hàppéñéd îs héré whéñ thîs wîñdõw çàñ bé shõwñ àgàîñ. Çlõsé àgàîñ tõ léàvé wîthõût ît.]</translation>
     </message>
 </context>
 </TS>

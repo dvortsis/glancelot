@@ -57,6 +57,8 @@ Item {
                                                                                 : qsTr("This doesn't work while you compare photos. Close the comparison first (Esc).")
         if (host.focusRegion === "tree" && ["delete-selection", "rename", "cut-selection", "copy-selection"].indexOf(id) >= 0) return "" // the folder there
         if (session.activePath.length === 0) return qsTr("The selected photo isn't shown. Wait for it, or select another one.")
+        const canvas = canvasAt(session.activePane)
+        if (canvas && canvas.photoHeldBack && id !== "reveal-in-file-manager" && id !== "export-selection") return host.heldBackText // D3
         if (id === "copy-image" && host.pathKey(session.activePath) !== host.pathKey(viewer.filePath)) return qsTr("Open this photo on its own first (Enter), then copy it.")
         return ""
     }
@@ -157,8 +159,9 @@ Item {
         host.showCanvas()
     }
     function enter(pane) { // Enter, and the button under a message
-        const row = session.candidates[pane]
+        const row = session.candidates[pane], canvas = canvasAt(pane)
         if (!row) return
+        if (canvas && canvas.photoLeftOut) { canvas.tryPhotoAgain(); return } // D3: what its own button does
         if (row.state === "failed" || row.state === "refused") session.retry(pane)
         else if (row.state === "ready" || (row.state === "tooLarge" && row.opens !== false)) openAlone(pane)
     }

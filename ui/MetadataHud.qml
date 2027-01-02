@@ -493,8 +493,11 @@ Rectangle {
                 anchors.centerIn: parent
                 spacing: Theme.gapSm
 
-                ProgressBar {
-                    indeterminate: true
+                UiIcon {
+                    objectName: "metadataLoading"
+                    name: "spinner"
+                    size: 32
+                    color: Theme.muted
                     Layout.alignment: Qt.AlignHCenter
                 }
 

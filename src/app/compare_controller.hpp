@@ -10,9 +10,11 @@
 #include "decode_cache.hpp"
 #include "decode_client.hpp"
 #include "glancelot/compare_panes.hpp"
+#include "online_fetch.hpp"
 #include <QDeadlineTimer>
 #include <QHash>
 #include <QObject>
+#include <QSet>
 #include <QStringList>
 #include <QTimer>
 #include <QVariantList>
@@ -29,7 +31,8 @@ class CompareController final : public QObject {
     Q_PROPERTY(int activePane READ activePane WRITE setActivePane NOTIFY changed)
     Q_PROPERTY(bool linked READ linked WRITE setLinked NOTIFY changed)
     // CompareSession::candidates with "scaled": the picture has fewer pixels than the photo; and "opens": false for a photo that
-    // Glancelot can't open on its own either.
+    // Glancelot can't open on its own either. CLOUD-FILES: "fetching": its content is being downloaded; "offered": it is only online, and
+    // retry() downloads it.
     Q_PROPERTY(QVariantList candidates READ candidates NOTIFY changed)
     // The file that a command acts on while comparing: the photo that the active pane shows. Empty while it shows none, so that
     // nothing is ever done to a file whose picture isn't there.
@@ -129,6 +132,9 @@ private:
         bool wantsDetail{};
         bool noDetail{};                         // it can't be read, or is no better
         bool hopeless{};                         // too large for the decoder, here and on its own
+        bool online{};                           // its content is only online, and it is or will be downloaded
+        bool fetched{};                          // that was done
+        bool offered{};                          // only online, and nobody has asked for it
         int detailWaitMs{};                      // after there was no memory for it
         QDeadlineTimer detailPause{0};
     };
@@ -143,6 +149,10 @@ private:
     void ask(int pane, const QString& path, const fs_watch::Revision& file = {}, bool readAgain = false);   // reads the pane's photo anew
     void lose(int pane, const fs_watch::Revision& file = {});   // its file is gone
     void rename(quint64 generation, const QString& to);
+    void onlyOnline(quint64 generation);         // says the worker
+    void fetchNext();
+    void startFetch();
+    void fetchEnded(quint64 generation, const QString& why);   // empty: it is here
     void laterDetail(Job& job);                  // there is no memory for it now
     void wakeIn(qint64 ms);
     void stop();                                 // the worker, and go on when it is gone
@@ -178,6 +188,12 @@ private:
     bool m_photoGone{};                          // it was deleted, so the viewer goes to another one
     std::shared_ptr<const fs_watch::Snapshot> m_seen;   // the last listing that folderChanged heard of
     detail::DecodeClient m_client;
+    // CLOUD-FILES. A photo that is only online is downloaded for a pane if the person has put it there, and one at a time. What a pane
+    // reads again by itself, after a change on disk for example, is never downloaded: the pane offers it.
+    QSet<QString> m_asked;                       // photos that the person has put into a pane, until they have come or their download has ended, by fs_watch::key
+    detail::OnlineFetch m_fetch;
+    quint64 m_fetching{};                        // the request whose photo is downloaded, or will be after a moment; 0: none
+    QTimer m_fetchRest;                          // quick steps download nothing
 };
 
 }

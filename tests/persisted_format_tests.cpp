@@ -1,6 +1,5 @@
 // F6: this version reads what an earlier one wrote. tests/fixtures/persisted holds the settings, the window slots, a recovery checkpoint
-// and a journal folder, with made-up names. Each value differs from the default, so a key that is renamed fails here. One that is read no more
-// fails too, except "nearest": this version only takes it away in a reset.
+// and a journal folder, with made-up names. Each value differs from the default, so a key that is renamed or read no more fails here.
 // The rule for a new key is in docs/RELEASING.md, "Files that a later version reads".
 #include "canvas_backdrop.hpp"
 #include "file_opening.hpp"
@@ -83,6 +82,7 @@ private slots:
         QVERIFY(viewer.reducedMotion());
         QVERIFY(viewer.highContrast());
         QVERIFY(viewer.largeTargets());
+        QVERIFY(viewer.exactPixels());
         QCOMPARE(viewer.boundaryMode(), "loop");
         QCOMPARE(viewer.wheelMode(), "pan");
         QCOMPARE(viewer.wheelModifiers(), (QVariantMap{{"none", "pan"}, {"ctrl", "navigate"}, {"shift", "zoom"}, {"alt", "pan-horizontal"}}));

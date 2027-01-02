@@ -93,6 +93,16 @@ ApplicationWindow {
     property string changedPath: ""
     property string changedStatus: ""
     readonly property bool changedUnread: changedPath.length > 0 && changedPath === viewer.filePath && !viewer.imageReady && viewer.imageWidth > 0
+    // CLOUD-FILES: the photo whose content is being downloaded. Escape stops that before anything else.
+    property string fetchPath: ""
+    readonly property bool fetching: viewer.loading && fetchPath.length > 0 && fetchPath === viewer.filePath
+    // Where this window shows the download. Messages with a place at the bottom stay above it. Null: nowhere here.
+    readonly property var downloadRect: progressBox.downloading && !isDetached("preview") ? Qt.rect(progressBox.boxX, progressBox.boxY, progressBox.width, progressBox.height) : null
+    function stopDownload() {
+        if (!fetching || comparing || gridMode && !isDetached("preview")) return false // where it doesn't show, Escape does what it always does
+        stopSlideshow(); viewer.trigger("stop-download")
+        return true
+    }
     property real keptZoom: 0 // zoom lock: the magnification from before a failed open, for the next photo that opens
     readonly property var pictureCommands: ["fit", "actual", "zoom-in", "zoom-out", "rotate", "zoom-50", "zoom-200", "zoom-400", "hold-actual"]
     // Only after a failed open: while a photo loads, or with none open, keys and chords work as always.
@@ -105,9 +115,14 @@ ApplicationWindow {
             if (id === "open-failed") {
                 if (canvas.zoomLock && viewer.imageWidth > 0 && canvas.fitMode === "") app.keptZoom = canvas.zoom
                 app.noteFailure()
-            } else if (id === "reload-failed") { app.changedStatus = viewer.status; app.changedPath = viewer.filePath }
+            } else if (id === "fetch-begins") { app.failurePath = ""; app.fetchPath = viewer.filePath }
+            else if (id === "fetch-ends") app.fetchPath = ""
+            else if (id === "reload-failed") { app.changedStatus = viewer.status; app.changedPath = viewer.filePath }
         }
-        function onStateChanged() { if (app.changedPath.length && (viewer.imageReady || viewer.filePath !== app.changedPath)) app.changedPath = "" }
+        function onStateChanged() {
+            if (!viewer.loading) app.fetchPath = "" // a download that was stopped or failed is over too
+            if (app.changedPath.length && (viewer.imageReady || viewer.filePath !== app.changedPath)) app.changedPath = ""
+        }
     }
     // The message belongs to that photo. In the Both view the preview may show another item, or none. A re-read of the photo
     // ("loading") keeps the message, so it does not blink.
@@ -156,7 +171,10 @@ ApplicationWindow {
     // Tab in the Both view: photo, its message, a notice that stays, the divider, grid.
     function focusAfterPreview() { if (isDetached("preview") || !deleteFlow.focusNotice(Qt.TabFocusReason)) focusAfterNotice() }
     function focusAfterNotice() { if (splitHandle.visible) splitHandle.forceActiveFocus(Qt.TabFocusReason); else focusPane("grid") }
-    function focusBeforeNotice() { if (!recoveryState.focusLast(Qt.BacktabFocusReason) && !changedNotice.focusText(Qt.BacktabFocusReason)) focusPane("preview") }
+    function focusBeforeNotice() { if (!recoveryState.focusLast(Qt.BacktabFocusReason) && !changedNotice.focusText(Qt.BacktabFocusReason) && !leftOutPhoto.focusButton(Qt.BacktabFocusReason)) focusPane("preview") }
+    // Over the photo lie, in the order of Tab: the button of a photo that is left out (D3), then the buttons under or over it (E4).
+    function focusAfterLeftOut() { return recoveryState.focusFirst(Qt.TabFocusReason) || focusAfterPhoto() }
+    function focusBackToPhoto() { if (!leftOutPhoto.focusButton(Qt.BacktabFocusReason)) canvas.forceActiveFocus(Qt.BacktabFocusReason) }
     // Tab from the photo, or from the last button over it. False: the window's own order goes on.
     function focusAfterPhoto() {
         if (combinedMode) { if (!changedNotice.focusText(Qt.TabFocusReason)) focusAfterPreview(); return true }
@@ -174,25 +192,26 @@ ApplicationWindow {
         if (inputFocusItem) {
             const host = Object.keys(detachedHosts).find(hostHasKeys)
             if (host) keysHost = host
-            else if (!modalOpen && (inputFocusItem === canvas || [photoGrid, treePanel, topPanel, filmstripPanel, bottomPanel, metadataPanel, changedNotice, recoveryState, compareFlow].some(focusWithin))) keysHost = ""
+            else if (!modalOpen && (inputFocusItem === canvas || [photoGrid, treePanel, topPanel, filmstripPanel, bottomPanel, metadataPanel, changedNotice, recoveryState, leftOutPhoto, compareFlow].some(focusWithin))) keysHost = ""
             if (focusWithin(treePanel)) { focusRegion = "tree"; treeFocusItem = inputFocusItem }
             else if (focusWithin(photoGrid)) focusRegion = "grid"
-            else if (inputFocusItem === canvas || focusWithin(compareFlow) || focusWithin(changedNotice) || focusWithin(recoveryState) || focusWithin(topPanel) || focusWithin(filmstripPanel) || focusWithin(bottomPanel) || focusWithin(metadataPanel)) focusRegion = "canvas"
+            else if (inputFocusItem === canvas || focusWithin(compareFlow) || focusWithin(changedNotice) || focusWithin(recoveryState) || focusWithin(leftOutPhoto) || focusWithin(topPanel) || focusWithin(filmstripPanel) || focusWithin(bottomPanel) || focusWithin(metadataPanel)) focusRegion = "canvas"
             else if (host) focusRegion = host === "preview" ? "canvas" : host // a button of that window
             // Something in this window that belongs to no pane, such as the divider. The tree in its own window doesn't have the keys any more.
             else if (!modalOpen && focusRegion === "tree" && isDetached("tree")) focusRegion = gridScope ? "grid" : "canvas"
         }
         if (!combinedMode || !inputFocusItem) return
         if (focusWithin(photoGrid)) focusedPane = "grid"
-        else if (inputFocusItem === canvas || focusWithin(changedNotice) || focusWithin(recoveryState)) focusedPane = "preview"
+        else if (inputFocusItem === canvas || focusWithin(changedNotice) || focusWithin(recoveryState) || focusWithin(leftOutPhoto)) focusedPane = "preview"
     }
     // Debounced so a held arrow key issues one decode for the item it stops on; the controller's generation drops
     // any result that a newer open has replaced.
-    function cursorImage() {
+    function cursorPhoto() {
         const row = fileGrid.cursorRow
-        return combinedMode && previewFollowsCursor && paneAvailable("grid") && !viewer.directoryPending && row >= 0
+        return combinedMode && previewFollowsCursor && paneAvailable("grid") && row >= 0
             && row < fileGrid.count && fileGrid.kindAt(row) === "image" ? fileGrid.pathAt(row) : ""
     }
+    function cursorImage() { return viewer.directoryPending ? "" : cursorPhoto() }
     // E4: while a move of the person is open, the cursor opens nothing. Until that has ended the preview shows the photo that is open and
     // says so; commands act on that one.
     function cursorWaits() {
@@ -206,10 +225,19 @@ ApplicationWindow {
     }
     // Also a photo whose changed file can't be read: its picture is still there, and opening it again would drop it.
     function previewHolds(path) { return pathKey(viewer.filePath) === pathKey(path) && (viewer.loading || viewer.imageReady || viewer.imageWidth > 0) }
+    // The photo a person has put the cursor on. Only that is downloaded for the preview, if its content is only online: not the
+    // one that the app puts the cursor on in a folder that opens, or after a delete. A pick while a folder is waited for is
+    // remembered, and counts if the view stays here after all (onStayed).
+    property string pickedPath: ""
+    function pickPreview() { pickedPath = cursorPhoto(); schedulePreview() }
     function schedulePreview() {
         const path = cursorImage()
-        if (path.length && !previewHolds(path)) previewDebounce.restart()
-        else previewDebounce.stop()
+        if (path.length && !previewHolds(path)) { previewDebounce.restart(); return }
+        previewDebounce.stop()
+        if (viewer.directoryPending) return
+        const picked = path.length > 0 && path === pickedPath
+        pickedPath = ""
+        if (picked) viewer.trigger("download-photo") // it is open already
     }
     Connections {
         target: fileGrid
@@ -234,8 +262,10 @@ ApplicationWindow {
         objectName: "previewDebounce"
         interval: 120
         onTriggered: {
-            const path = app.cursorImage()
-            if (path.length && !app.previewHolds(path)) viewer.open(path)
+            const path = app.cursorImage(), picked = path === app.pickedPath
+            if (!path.length || app.previewHolds(path)) return
+            app.pickedPath = ""
+            viewer.preview(path, picked)
         }
     }
     Timer { id: splitMessageTimer; interval: 5000; onTriggered: app.splitMessage = "" }
@@ -503,8 +533,9 @@ ApplicationWindow {
         detachedHosts=hosts
     }
     onClosing: close => {
-        if(!transferFlow.mayClose()) { close.accepted=false; return } // files are being moved: ask first
-        if(!savingMarks.mayClose()) { close.accepted=false; return } // C2A
+        const unseen=canvas.windowIsBlind(app) // D3: a question can't be seen here, so the message of the graphics card says it (UnseenClosing.qml)
+        if((unseen && unseenClosing.tooSoon()) || (!transferFlow.mayClose() && !(unseen && unseenClosing.mayClose()))) { close.accepted=false; return } // files are being moved: ask first
+        if(!savingMarks.mayClose() && !(unseen && unseenClosing.mayCloseMarks())) { close.accepted=false; return } // C2A
         closingWorkspace=true;paneMigrationRestore.stop();paneMigrationStates=({})
         for(const id of Object.keys(detachedHosts)) {
             for(const item of paneItems(id)) item.parent=app.contentItem
@@ -527,6 +558,7 @@ ApplicationWindow {
     }
     function escapeContent() {
         if(chordPending) { chordCancel(); return } // the first Escape only abandons the pending chord
+        if(stopDownload()) return
         if(stopWaiting())return
         if(filmstripPanel.visible && filmstripPanel.marked.length) { filmstripPanel.marked=[]; return } // C3: they keep the bars open
         if(slideshowOn) { stopSlideshow(); return }
@@ -606,6 +638,7 @@ ApplicationWindow {
     function invokeTarget(id,value) { commandTarget={id:id,value:value}; try { invoke(id) } finally { commandTarget=null } }
     function invoke(id) {
         if (comparing && compareFlow.takes(id)) return
+        if (holdsBack(id)) { deleteFlow.showNotice(heldBackText, "info"); return } // in the photo view too, where there is no status bar
         if (!routeAllows(id)) { const reason=commandBlockedReason(id); if(reason.length)showSplitMessage(reason); return }
         if (slideshowOn && ["next", "previous", "next-folder", "previous-folder"].indexOf(id) >= 0) stopSlideshow()
         viewer.trigger(id); wakeHud(); if(modalOpen)app.requestActivate()
@@ -640,6 +673,12 @@ ApplicationWindow {
     property bool treeHadKeys: false // when the dialog opened; closing it first gives the focus to this window's own pane
     readonly property var scopeRank: ({ tree: 0, grid: 1, compare: 1, canvas: 2, workspace: 3, global: 4 })
     function scopeOf(id) { return commandInfo[id] ? commandInfo[id].scope : "global" }
+    readonly property bool heldBack: leftOutPhoto.waiting // D3: no command acts on the file of a photo that nobody sees
+    readonly property string heldBackText: qsTr("Wait until the photo is shown again.")
+    function holdsBack(id) {
+        return heldBack && (["delete-current-file", "copy-image", "copy-path", "copy-file"].indexOf(id) >= 0
+            || (!gridScope && focusRegion !== "tree" && (["delete-selection", "rename", "cut-selection", "copy-selection"].indexOf(id) >= 0 || viewer.culling.isMark(id))))
+    }
     function commandBlockedReason(id) {
         if(id.indexOf("pane-") === 0 && app.monitor) {
             const pane=id.split("-").slice(2).join("-")
@@ -648,6 +687,7 @@ ApplicationWindow {
         }
         if (id === "kept-files") { const kept = viewer.restartReport; return !kept || (kept.state === "ready" && kept.empty) ? qsTr("There are no kept files.") : "" }
         if (id === "workspace-restore") return viewer.workspaceRestore().available ? "" : qsTr("There are no tabs to restore.")
+        if (holdsBack(id)) return heldBackText // D3
         if (id !== "delete-selection") return ""
         if (fileOperations.busy) return qsTr("Wait for the current move to the %1 to finish.").arg(deleteFlow.trashName)
         if (focusRegion === "tree" && treePanel.cursorIsRoot()) return qsTr("Drives can't be moved to the %1.").arg(deleteFlow.trashName)
@@ -690,8 +730,9 @@ ApplicationWindow {
     function gridSeen() { return combinedMode ? previewSeen() : fileGrid.seenFiles() }
     function nothingToTake() { deleteFlow.showNotice(qsTr("Select a file first.")) }
     // Whether the focused pane lets a command's key act. This one predicate gates shortcuts and context-menu rows.
-    function scopeAllows(id) {
-        if (commandBlockedReason(id).length || needsPicture(id)) return false
+    function scopeAllows(id) { return !commandBlockedReason(id).length && scopeFits(id) }
+    function scopeFits(id) {
+        if (needsPicture(id)) return false
         const scope = scopeOf(id)
         if (scope === "compare") return comparing && focusRegion !== "tree" // in the info panel's own window too
         if (comparing && id.indexOf("animation-") === 0) return false // the other keys that can't work say why (CompareFlow)
@@ -746,16 +787,21 @@ ApplicationWindow {
     function pressesButton(step) { return onButton && (step === "Space" || step === "Return" || step === "Enter") }
     // The command a key reaches right now ("" when none): scope-allowed candidates, narrowest scope first. With
     // `firstStep`, only chords that started with it. Two scopes that are never active together may share a key.
+    // A key whose command D3 holds back still reaches it if nothing else has the key: invoke() then says why nothing happens.
     function resolveKey(ids, firstStep) {
-        let best = "", rank = 99
+        let best = "", rank = 99, heldId = ""
         for (const id of ids) {
             const info = commandInfo[id]
-            if (!info || (firstStep !== undefined && (info.steps.length !== 2 || info.steps[0] !== firstStep)) || !scopeAllows(id)
+            if (!info || (firstStep !== undefined && (info.steps.length !== 2 || info.steps[0] !== firstStep))
                 || pressesButton(info.steps[firstStep === undefined ? 0 : 1])) continue
+            if (!scopeAllows(id)) {
+                if (!heldId.length && holdsBack(id) && scopeFits(id)) heldId = id
+                continue
+            }
             const value = scopeRank[info.scope] === undefined ? 4 : scopeRank[info.scope]
             if (value < rank) { best = id; rank = value }
         }
-        return best
+        return best || heldId
     }
     // QWindow considers the transient controller active together with a detached host.
     // Only one window may register an enabled copy of the shared key table.
@@ -858,9 +904,11 @@ ApplicationWindow {
     }
     function stopSlideshow() { slideshowOn = false; slideshowTimer.stop(); slideshowSkipTimer.stop() }
     function setSlideshowSeconds(seconds) { slideshowSeconds = Math.max(1, Math.min(60, seconds)); if (slideshowOn) slideshowTimer.restart() }
-    function slideshowStep() {
+    function slideshowStep() { slideshowGo(false) }
+    // `late`: the photo is still being downloaded, and the slideshow has waited for it long enough. The step ends the download.
+    function slideshowGo(late) {
         // A step of its own that is still running (listing a big folder, walking many folders) is not a dead end: wait for it.
-        if (!slideshowOn || viewer.loading || viewer.navigating || app.modalOpen) return
+        if (!slideshowOn || (viewer.loading && !late) || viewer.navigating || app.modalOpen) return
         // No folder-size check here: under "continue" the slideshow legitimately passes through folders with one photo.
         // The failure bound is flat under "continue" and "stop" (it must not depend on the folder the step landed in) and
         // is one full pass of a short folder only when the slideshow loops that folder.
@@ -914,6 +962,13 @@ ApplicationWindow {
         interval: app.slideshowSeconds * 1000
         repeat: true
         onTriggered: if (!slideshowSkipTimer.running) app.slideshowStep()
+    }
+    Timer { // the time of the slide and a little more
+        objectName: "slideshowDownloadTimer"
+        interval: app.slideshowSeconds * 1000 + 3000
+        repeat: true
+        running: app.slideshowOn && app.fetching
+        onTriggered: app.slideshowGo(true)
     }
     Timer {
         id: slideshowSkipTimer
@@ -1018,6 +1073,8 @@ ApplicationWindow {
         else if (id === "zoom-400") canvas.zoomTo(4)
         else if (id === "zoom-lock") { canvas.zoomLock = !canvas.zoomLock; wakeHud() }
         else if (id === "navigator") navigatorOn = !navigatorOn
+        // VIEW-07: at actual size and below nothing on screen changes, so the notice says what the key did.
+        else if (id === "exact-pixels") { viewer.exactPixels = !viewer.exactPixels; deleteFlow.showNotice(viewer.exactPixels ? qsTr("Enlarged photos show exact pixels.") : qsTr("Enlarged photos are smooth."), "info") }
         // INPUT-02
         else if (id === "hold-actual") canvas.actualSize() // reached without its key: nothing to release, so just show 1:1
         else if (id === "copy-image") {
@@ -1174,8 +1231,10 @@ ApplicationWindow {
             // None while photos are compared, which frees its texture. It stays visible for that, behind them.
             image: app.comparing ? null : viewer.animationController && viewer.animationController.active && !viewer.animationController.frameImage.isNull ? viewer.animationController.frameImage : viewer.photo
             background: "#191919" // photo backdrop, deliberately independent of the interface palette
+            nearest: viewer.exactPixels
             focus: !app.gridMode
             visible: app.paneAvailable("preview")
+            onSilentPhotoLeftOut: deleteFlow.showNotice(qsTr("The graphics card stopped each time it showed the photo on the other screen, so that screen leaves it out. To try again, open the photo here."), "alert")
             // Keyboard route into the auto-hiding filmstrip: Tab wakes the HUD and focuses the current photo's cell.
             // Shift+Tab: keyboard route into the folder tree (shows it when hidden).
             Keys.onBacktabPressed: event => {
@@ -1216,7 +1275,7 @@ ApplicationWindow {
                 }
             }
             // A handler for one key takes it unless it says otherwise; without the strip Tab goes on.
-            Keys.onTabPressed: event => event.accepted = recoveryState.focusFirst(Qt.TabFocusReason) || app.focusAfterPhoto()
+            Keys.onTabPressed: event => event.accepted = leftOutPhoto.focusButton(Qt.TabFocusReason) || app.focusAfterLeftOut()
             Accessible.name: qsTr("Photo canvas")
             Accessible.description: app.openFailed ? app.fillText(qsTr("%1. %2"), [viewer.fileName, app.failureReason]) : viewer.fileName.length ? app.fillText(qsTr("%1, %2 by %3 pixels"), [viewer.fileName, viewer.imageWidth, viewer.imageHeight]) : qsTr("Open or drop a photo to begin")
         }
@@ -1231,7 +1290,12 @@ ApplicationWindow {
             anchors.bottom: canvas.bottom
             anchors.bottomMargin: Theme.gapLg
             z: 20
-            visible: viewer.animationController && viewer.animationController.active && app.paneAvailable("preview") && !app.gridMode
+            visible: viewer.animationController && viewer.animationController.active && app.paneAvailable("preview") && !app.gridMode && !previewLoadingPanel.downloading
+        }
+        LeftOutPhoto {
+            id: leftOutPhoto
+            view: canvas; covered: previewLoadingPanel.downloading; photoName: app.leafName(app.previewItem); z: 21
+            leave: forward => { if (forward) return app.focusAfterLeftOut(); canvas.forceActiveFocus(Qt.BacktabFocusReason); return true }
         }
         MouseArea {
             id: interaction
@@ -1390,31 +1454,73 @@ ApplicationWindow {
             objectName: "previewLoading"
             x: app.paneRect("preview").x; y: app.paneRect("preview").y
             width: app.paneRect("preview").width; height: app.paneRect("preview").height
-            visible: app.combinedMode && app.paneAvailable("preview") && app.previewState === "loading" && app.previewLoadingShown
-            color: Qt.alpha(Theme.background, viewer.imageWidth > 0 ? 0.55 : 1)
+            visible: app.combinedMode && app.paneAvailable("preview") && app.previewState === "loading" && app.previewLoadingShown || downloading
+            // A download can take long. The photo before it would pass for this one, so it goes.
+            readonly property bool downloading: app.fetching && !app.comparing && app.paneAvailable("preview") && app.pathKey(app.previewSubject) === app.pathKey(viewer.filePath)
+            color: Qt.alpha(Theme.background, viewer.imageWidth > 0 && !downloading ? 0.55 : 1)
             z: 1
             Rectangle {
-                anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: Theme.gapLg }
-                width: Math.min(parent.width - 2 * Theme.gapMd, loadingRow.implicitWidth + 2 * Theme.gapMd)
-                height: Theme.controlHeight
-                radius: Theme.radiusControl
+                id: progressBox
+                objectName: "previewProgress"
+                readonly property bool downloading: previewLoadingPanel.downloading
+                readonly property var area: app.combinedMode || app.isDetached("preview") ? app.paneRect("preview") : app.workspace._clear
+                visible: app.combinedMode || downloading
+                // Beside the button a narrow preview or large text leaves the sentence only a few letters. Then the button goes below it.
+                readonly property real beside: area.width - 3 * Theme.gapMd - Theme.gapXs - Theme.iconSize - 2 * Theme.gapSm - stopDownloadButton.implicitWidth
+                readonly property bool stacked: downloading && beside < Math.min(loadingText.implicitWidth, 14 * Theme.textSmall)
+                readonly property int lines: Math.max(1, Math.floor((area.height - 2 * Theme.gapXs - 2 * Theme.gapMd - (stacked ? stopDownloadButton.implicitHeight + Theme.gapSm : 0)) / (1.5 * Theme.textSmall)))
+                // In the window: above the progress of a copy, if that is in the same place, and above the marks and what a key did there.
+                // In a low window there is no room above a high marks bar. That one goes meanwhile.
+                readonly property real boxX: area.x + (area.width - width) / 2
+                readonly property bool needsBarsPlace: downloading && cullingBar.y - Theme.gapSm - height < area.y + Theme.gapXs
+                readonly property real lowest: Math.min(area.y + area.height - Theme.gapLg, downloading ? Math.max(area.y + Theme.gapXs + height, cullingBar.noticeFloor - Theme.gapSm) : Infinity) - height
+                readonly property bool overCopy: downloading && transferHud.visible && !app.isDetached("preview")
+                    && boxX < transferHud.x + transferHud.width && boxX + width > transferHud.x && lowest < transferHud.y + transferHud.height && lowest + height > transferHud.y - Theme.gapSm
+                readonly property real boxY: overCopy ? Math.max(area.y + Theme.gapXs, transferHud.y - Theme.gapSm - height) : lowest
+                x: boxX - parent.x
+                y: boxY - parent.y
+                readonly property int end: downloading && !stacked ? Theme.gapXs : Theme.gapMd // beside the text, the button's own edge is the margin
+                width: Math.min(area.width - 2 * Theme.gapMd, Math.ceil(loadingRow.implicitWidth) + 1 + Theme.gapMd + end) // the spare pixel keeps a whole line from wrapping
+                height: !downloading ? Theme.controlHeight : stacked ? loadingRow.implicitHeight + 2 * Theme.gapMd
+                    : Math.max(stopDownloadButton.implicitHeight + 2 * Theme.gapXs, loadingText.implicitHeight + 2 * Theme.gapSm)
+                radius: downloading ? Theme.radiusCard : Theme.radiusControl // the button's corners are inside these
                 color: Theme.surface
                 border.width: Theme.borderWidth
                 border.color: Theme.border
-                RowLayout {
+                GridLayout {
                     id: loadingRow
-                    anchors.centerIn: parent
-                    width: Math.min(implicitWidth, parent.width - 2 * Theme.gapMd)
-                    spacing: Theme.gapSm
+                    columns: progressBox.stacked ? 2 : 3
+                    columnSpacing: Theme.gapSm
+                    rowSpacing: Theme.gapSm
+                    x: stopDownloadButton.mirrored ? parent.end : Theme.gapMd // x itself isn't mirrored
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width - Theme.gapMd - parent.end
                     UiIcon { name: "spinner"; color: Theme.muted }
                     Label {
+                        id: loadingText
+                        objectName: "previewProgressText"
                         textFormat: Text.PlainText
                         Layout.fillWidth: true
-                        text: qsTr("Loading %1…").arg(app.leafName(app.previewSubject))
-                        elide: Text.ElideMiddle
+                        text: previewLoadingPanel.downloading ? viewer.status : qsTr("Loading %1…").arg(app.leafName(app.previewSubject))
+                        wrapMode: progressBox.downloading ? Text.Wrap : Text.NoWrap
+                        maximumLineCount: progressBox.downloading ? progressBox.lines : 1
+                        elide: progressBox.downloading ? Text.ElideNone : Text.ElideMiddle
                         color: Theme.text
                         font.pixelSize: Theme.textSmall
                         Accessible.role: Accessible.AlertMessage
+                    }
+                    UiButton { // for mouse and touch. The keyboard has Escape, so the focus stays where it is.
+                        id: stopDownloadButton
+                        objectName: "stopDownload"
+                        variant: "outline"
+                        visible: previewLoadingPanel.downloading
+                        Layout.columnSpan: progressBox.stacked ? 2 : 1
+                        Layout.fillWidth: progressBox.stacked
+                        focusPolicy: Qt.NoFocus
+                        implicitHeight: Math.max(44, Theme.controlHeight)
+                        text: qsTr("Stop")
+                        Accessible.name: qsTr("Stop the download")
+                        onClicked: app.stopDownload()
                     }
                 }
             }
@@ -1428,7 +1534,7 @@ ApplicationWindow {
             readonly property real clearBottom: Math.min(clear.y + clear.height, animationBar.visible ? animationBar.y : Infinity, transferHud.visible && !detached ? transferHud.y : Infinity)
             host: app
             area: Qt.rect(clear.x, clear.y, Math.max(0, clearRight - clear.x), Math.max(0, clearBottom - clear.y))
-            allowed: app.hudVisible && !app.gridMode && !app.focusMode && !app.layoutEditing && !app.slideshowOn && !app.comparing && app.paneAvailable("preview") && !statusToast.needsBarsPlace
+            allowed: app.hudVisible && !app.gridMode && !app.focusMode && !app.layoutEditing && !app.slideshowOn && !app.comparing && app.paneAvailable("preview") && !statusToast.needsBarsPlace && !progressBox.needsBarsPlace
                      && recoveryState.end + Theme.gapXs <= y
             pointed: interaction.containsMouse
             z: 20
@@ -1449,7 +1555,7 @@ ApplicationWindow {
             text: app.plainStatus(app.changedStatus)
             visible: app.changedShown && !app.comparing
             ownTabOrder: app.combinedMode
-            onKeyboardLeft: forward => { if (forward) app.focusAfterPreview(); else canvas.forceActiveFocus(Qt.BacktabFocusReason) }
+            onKeyboardLeft: forward => { if (forward) app.focusAfterPreview(); else app.focusBackToPhoto() }
         }
         RecoveryState { // E4
             id: recoveryState
@@ -1466,7 +1572,7 @@ ApplicationWindow {
             room: Qt.rect(area.x, area.y, area.width, area.height)
             messageEnd: previewStatePanel.y + stateColumn.y + stateColumn.drawnHeight
             tipFor: (text, id) => app.withShortcut(text, id)
-            leave: forward => { if (forward) return app.focusAfterPhoto(); canvas.forceActiveFocus(Qt.BacktabFocusReason); return true }
+            leave: forward => { if (forward) return app.focusAfterPhoto(); app.focusBackToPhoto(); return true }
             onWanted: id => app.invoke(id)
             onKeysLost: app.keepKeys()
         }
@@ -1665,7 +1771,7 @@ ApplicationWindow {
         parent: app.isDetached("preview") && app.detachedHosts.preview ? app.detachedHosts.preview.paneContent : app.contentItem
         readonly property real scaleFactor: viewer.imageWidth > 0 ? Math.min(160 / viewer.imageWidth, 120 / viewer.imageHeight) : 1
         readonly property bool zoomedIn: viewer.imageWidth > 0 && (app.navRect.width < viewer.imageWidth - 1 || app.navRect.height < viewer.imageHeight - 1)
-        visible: app.navigatorOn && !app.comparing && app.paneAvailable("preview") && zoomedIn && !app.layoutEditing
+        visible: app.navigatorOn && !app.comparing && app.paneAvailable("preview") && zoomedIn && !app.layoutEditing && !previewLoadingPanel.downloading
         width: Math.round(viewer.imageWidth * scaleFactor) + 2 * Theme.borderWidth
         height: Math.round(viewer.imageHeight * scaleFactor) + 2 * Theme.borderWidth
         x: canvas.x + canvas.width - width - Theme.gapMd
@@ -1701,14 +1807,14 @@ ApplicationWindow {
         objectName: "photoGrid"
         host: app
         goTo: app.combinedMode && app.previewSource === "opened" ? viewer.filePath : ""
-        onCursorMoved: { app.previewSource = "cursor"; app.schedulePreview() }
+        onCursorMoved: { app.previewSource = "cursor"; app.pickPreview() }
         x: app.paneRect("grid").x; y: app.paneRect("grid").y
         width: app.paneRect("grid").width; height: app.paneRect("grid").height
         visible: app.paneAvailable("grid")
         inputEnabled: !app.modalOpen
         // Combined view: Enter on a photo moves keys to the preview and stays combined; Escape does the same.
         onItemActivated: { previewDebounce.stop(); if (app.combinedMode) app.focusPane("preview"); else app.showCanvas() }
-        onDismissed: { if(app.stopWaiting())return;if(app.layoutEditing)app.layoutEditing=false;else if(app.combinedMode)app.focusPane("preview");else app.showCanvas() }
+        onDismissed: { if(app.stopDownload()||app.stopWaiting())return;if(app.layoutEditing)app.layoutEditing=false;else if(app.combinedMode)app.focusPane("preview");else app.showCanvas() }
         onFoldersRequested: { if (!viewer.treeVisible) viewer.treeVisible = true; else treePanel.focusList() }
         onContextRequested: (x, y, row) => app.openGridMenu(x, y, row)
         yields: app.remapped
@@ -2011,7 +2117,7 @@ ApplicationWindow {
             : ""
         visible: text.length > 0 && !app.layoutEditing && !app.modalOpen
         x: area.x + (area.width - width) / 2
-        y: area.y + area.height - height - Theme.gapLg
+        y: (app.downloadRect ? app.downloadRect.y - Theme.gapSm : area.y + area.height - Theme.gapLg) - height
         width: Math.max(0, Math.min(implicitWidth, area.width - 2 * Theme.gapMd))
         wrapMode: Text.Wrap
         color: Theme.text
@@ -2523,7 +2629,7 @@ ApplicationWindow {
         arrangementMode: app.layoutEditing
         onResizeCommitted: extent => paneLayout.resize("tree", extent)
         visible: width > 0 && height > 0
-        onDismissed: { if(app.stopWaiting())return;if(app.layoutEditing)app.layoutEditing=false;app.focusContent() }
+        onDismissed: { if(app.stopDownload()||app.stopWaiting())return;if(app.layoutEditing)app.layoutEditing=false;app.focusContent() }
         // Hiding a focused panel must not strand keyboard input on an invisible item.
         onVisibleChanged: if (!visible && !app.modalOpen) app.focusContent()
     }
@@ -2554,6 +2660,7 @@ ApplicationWindow {
         objectName: "deleteFlow"
         host: app
         noticeFloor: transferHud
+        noticeClear: app.downloadRect
         ownTabOrder: app.combinedMode
         onNoticeLeft: forward => { if (forward) app.focusAfterNotice(); else app.focusBeforeNotice() }
         anchors.fill: parent
@@ -2602,6 +2709,7 @@ ApplicationWindow {
         anchors.fill: parent
         onClosed: if (!app.modalOpen) Qt.callLater(app.focusContent)
     }
+    UnseenClosing { id: unseenClosing; flow: transferFlow; trash: deleteFlow; marks: savingMarks; view: canvas; window: app } // D3
     TransferHud { // COPY-MOVE-01 (F020) async file copy and move progress HUD
         id: transferHud
         objectName: "transferHud"
@@ -2769,7 +2877,7 @@ ApplicationWindow {
         readonly property bool inBar: paned && gridSummary.visible && !gridSummary.truncated
         readonly property var area: app.combinedMode && rendererFault.length > 0 ? app.paneRect("preview") : app.workspace._clear
         x: area.x+(area.width-width)/2
-        y: (cullingBar.shown && !cullingBar.detached ? cullingBar.y-Theme.gapSm : area.y+area.height-Theme.gapLg)-height
+        y: (app.downloadRect ? app.downloadRect.y-Theme.gapSm : cullingBar.shown && !cullingBar.detached ? cullingBar.y-Theme.gapSm : area.y+area.height-Theme.gapLg)-height
         width: Math.max(0,Math.min(area.width-2*Theme.gapMd,statusText.implicitWidth+2*Theme.gapLg))
         height: statusText.implicitHeight + 2 * Theme.gapSm + Theme.gapXxs
         radius: Theme.radiusCard
@@ -2782,6 +2890,7 @@ ApplicationWindow {
         // The canvas already says this, and keeps saying it when the bars hide.
         readonly property bool onCanvas: (app.openFailed && viewer.status === app.failureStatus) || (app.changedUnread && viewer.status === app.changedStatus)
             || (recoveryState.lost && (viewer.status === viewer.directoryError || viewer.status === viewer.recovery.lostFolderText))
+            || app.downloadRect !== null // CLOUD-FILES: the box of the download says it
             || (emptyState.visible && emptyState.mode === "empty" && [qsTranslate("Status", "No supported images in this folder. Hidden photos were left out; you can show them in Settings, under Browsing."), "No supported images in this folder."].indexOf(viewer.status) >= 0) // E4
         readonly property bool waiting: viewer.recovery.waitingFolder.length > 0 && !emptyState.visible && !inBar // E4: also when the bars are hidden
         // Above a high marks bar in a low window there is no room for it. That bar goes meanwhile, because this says how to stop waiting.
@@ -2789,7 +2898,7 @@ ApplicationWindow {
         // C2A: what a key did, or a notice above the bar, has this place meanwhile. Above a high bar in a low window there is none.
         // The message about a folder that is waited for only makes way for the moment that a key needs: a notice goes above it.
         readonly property bool stepsAside: rendererFault.length === 0 && !cullingBar.detached && (cullingBar.saying || (!waiting && cullingBar.shown && (deleteFlow.shownNotice.length > 0 || y < area.y)))
-        visible: rendererFault.length > 0 || !stepsAside && (waiting || !paned && !app.comparing && (viewer.loading
+        visible: rendererFault.length > 0 || !stepsAside && (waiting || !paned && !app.comparing && (viewer.loading && app.downloadRect === null
                  || ((viewer.status.length > 0 || app.rawPreviewShown) && app.hudVisible && !onCanvas && !(emptyState.visible && defaultHint))))
         Label {
             textFormat: Text.PlainText
@@ -2806,9 +2915,15 @@ ApplicationWindow {
     }
     // F040 reference window: the pinned photo in its own window, with its own view (fit, wheel zoom, drag pan). It never
     // follows the main window's navigation; closing it, Escape or "Close the reference window" unpins.
+    // D3: Qt never draws in a window again whose first try found no graphics card, so another one takes its place. This object
+    // stays, the window doesn't: a delayed call goes with the object that it was written in.
+    Instantiator { id: referenceMaker
+    function renew() { active = false; Qt.callLater(() => { referenceMaker.active = true }) }
     Window {
         id: referenceWindow
         objectName: "referenceWindow"
+        transientParent: app
+        function graphicsAnew() { referenceMaker.renew() }
         width: 720; height: 520; minimumWidth: 320; minimumHeight: 240
         visible: viewer.referenceName.length > 0
         title: qsTr("Reference — %1").arg(viewer.referenceName)
@@ -2846,6 +2961,7 @@ ApplicationWindow {
             // not at the next pin (Qt otherwise keeps a hidden window's scene graph).
             releaseWhenHidden: true
             background: "#191919"
+            nearest: viewer.exactPixels
             focus: true
             Accessible.name: qsTr("Reference photo %1").arg(viewer.referenceName)
             // The main window's keys work here too. These are for the reference, and a mark would go to a photo that isn't this one.
@@ -2895,6 +3011,8 @@ ApplicationWindow {
             onDoubleClicked: referenceCanvas.fit("shrink")
             onWheel: wheel => { referenceCanvas.zoomAt(Math.pow(1.0015, wheel.pixelDelta.y !== 0 ? wheel.pixelDelta.y * 3 : wheel.angleDelta.y), wheel.x, wheel.y); wheel.accepted = true }
         }
+        LeftOutPhoto { view: referenceCanvas; photoName: viewer.referenceName; z: 2 }
+    }
     }
     FileDialog {
         id: openDialog

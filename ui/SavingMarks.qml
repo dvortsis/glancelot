@@ -16,15 +16,28 @@ Item {
     property bool wentWrong: false
     property int lostId: 0 // the first notice about lost marks while it waits
     readonly property bool modal: dialog.visible
+    readonly property string message: dialog.message
+    property real askedUnseen: 0 // D3: when it was first said in the message of the graphics card
     signal closed()
+    signal leftToRead() // the marks are done, and a notice keeps the window open
 
+    // D3: the warning can't have been read yet. This stays true for a second only, so that closing again also works once the card is back.
+    function saidJustNow() { return askedUnseen > 0 && Math.abs(Date.now() - askedUnseen) < 1000 }
     function mayClose() {
         if (!viewer.culling.saving) return true
-        if (dialog.visible && (closeAnyway || viewer.culling.stalled)) { stopWaiting(); dialog.close(); return true }
+        if (dialog.visible && (closeAnyway || (viewer.culling.stalled && !saidJustNow()))) { stopWaiting(); dialog.close(); return true }
         if (!waiting) { wentWrong = false; lostId = 0; waiting = true; patience.restart() }
         return false
     }
-    function stopWaiting() { waiting = false; patience.stop() }
+    // D3: nothing can be drawn in the window, so UnseenClosing.qml says the question elsewhere, at once. Closing again is the answer,
+    // but not by a key that is held or pressed twice.
+    function mayCloseUnseen() {
+        if (askedUnseen > 0 && !saidJustNow()) { stopWaiting(); dialog.close(); return true }
+        if (askedUnseen === 0) askedUnseen = Date.now()
+        if (!dialog.visible) { patience.stop(); patience.triggered() }
+        return false
+    }
+    function stopWaiting() { waiting = false; askedUnseen = 0; patience.stop() }
     Connections {
         target: viewer.culling
         function onNotice(text, alert) { if (alert) flow.wentWrong = true }
@@ -37,7 +50,7 @@ Item {
             flow.stopWaiting()
             dialog.close()
             // A notice has to be read first. One about marks that were saved after all has gone by now.
-            if (!flow.wentWrong && !(flow.lostId > 0 && viewer.culling.stillLost(flow.lostId))) flow.host.close()
+            if (!flow.wentWrong && !(flow.lostId > 0 && viewer.culling.stillLost(flow.lostId))) flow.host.close(); else flow.leftToRead()
         }
         function onStalledChanged() { if (dialog.opened && viewer.culling.stalled) body.Accessible.announce(dialog.message) }
     }

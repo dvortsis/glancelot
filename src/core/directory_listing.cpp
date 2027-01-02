@@ -71,7 +71,7 @@ DirectoryListing listDirectory(const fs::path& directory, const SortSpec& sort, 
         if (attributes & FILE_ATTRIBUTE_DEVICE) continue;
         DirectoryEntry entry;
         entry.path = directory / data.cFileName;
-        entry.link = (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+        entry.link = detail::leadsElsewhere(data);
         entry.hidden = (attributes & FILE_ATTRIBUTE_HIDDEN) || name.front() == L'.';
         const bool folder = (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
         entry.kind = folder ? EntryKind::Folder : (!entry.link && isSupportedImage(entry.path) ? EntryKind::Image : EntryKind::File);

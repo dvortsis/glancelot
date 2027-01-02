@@ -1,5 +1,6 @@
 #include "glancelot/perf_trace.hpp"
 #include "../core/perf_context.hpp"
+#include "../core/link_policy.hpp"
 #include "../core/photo_extensions.hpp"
 #include "fs_monitor.hpp"
 #include <QPointer>
@@ -18,6 +19,8 @@
 #include "decode_client.hpp"
 #include "decode_ladder.hpp"
 #include "decoder_ahead.hpp"
+#include "online_fetch.hpp"
+#include "opened_online.hpp"
 #include "glancelot/raw_preview.hpp"
 #include "glancelot/command_registry.hpp"
 #include "binding_validation.hpp"
@@ -54,6 +57,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeySequence>
+#include <QLocale>
 #include <QProcess>
 #include <QSaveFile>
 #include <QScopedValueRollback>
@@ -146,6 +150,7 @@ struct ViewerController::Private {
     qreal textScale{1.0};
     bool reducedMotion{false};
     bool highContrast{false}, largeTargets{false};
+    bool exactPixels{false};
     quint64 generation{}, navigationGeneration{};
     quint64 revealRequest{};              // the newest "Reveal in File Manager"
     Navigator nav;
@@ -247,6 +252,17 @@ struct ViewerController::Private {
     QTimer decodeStart;
     bool decodeAwaitingBaseline{},decodeStartedWithoutBaseline{};
     QString lateLook; // the file as the watcher's late first look saw it, while the decode that began before that still runs
+    // CLOUD-FILES. The content of this photo is only online, so reading it would download it. That happens only for a person who
+    // asked for this very photo, and after a step only when they stay on it: a held key downloads nothing on its way.
+    enum class Wish { None, Stay, Now };
+    std::optional<Wish> nextWish;         // for the next open(), which decides by itself without one
+    Wish wish{};                          // for the photo of this generation
+    bool keepReason{};                    // the same photo is opened again because something about it has changed on disk
+    QString offerReason;                  // why it isn't here: what stopped or failed the last download, until somebody asks again
+    bool sameOnDisk{};                    // it is opened again, and its size and its time are what they were
+    quint64 offered{},fetched{};          // the generation that says how to download it, and the one that has done so
+    glancelot::detail::OnlineFetch online{q};
+    QTimer fetchRest{q};
     bool quietDecode{}; // EN-11: a late-baseline refresh of a shown image keeps the newer status line.
     std::unique_ptr<fs_watch::Monitor> monitor;
     std::optional<fs_watch::Observation> pendingObservation;
@@ -318,7 +334,7 @@ struct ViewerController::Private {
         return {};
     }
     QString storageProfile{"auto"};
-    struct NavigationResult { Navigator navigator; std::optional<std::filesystem::path> destination; QString message; bool directoryVisit{}, directoryFailed{}, sortCompletion{}, firstPhoto{}, orderComplete{}, folderLost{}, folderDenied{}; };
+    struct NavigationResult { Navigator navigator; std::optional<std::filesystem::path> destination; QString message; bool directoryVisit{}, directoryFailed{}, sortCompletion{}, firstPhoto{}, orderComplete{}, folderLost{}, folderDenied{}; bool step{}; /* somebody steps to it */ };
     // `stepIn`: the folder that the job only steps in, so it takes the order that shows there without waiting (SortKeyScope).
     struct NavigationJob { quint64 token{}, sequence{}; bool scan{}; std::function<NavigationResult()> work; QString emptyMessage; QString stepIn{}; };
     // F-123: the search for the next folder ahead has navigationPool to itself, and what the person asked for has stepPool. So a
@@ -568,7 +584,7 @@ struct ViewerController::Private {
             goToFolder(move.folder);return;
         }
         recoveryUx.end(End::Arrived);
-        if(!shown){const AutomaticMove same(this);q->open(move.photo);} // that move, not another one
+        if(!shown){const AutomaticMove same(this);if(move.kind==Move::Kind::History)nextWish=Wish::Stay;q->open(move.photo);} // that move, not another one
         emit q->photoOpened(tabs?path:move.photo,false);
         if(tabs)emit q->stateChanged();
         serveStep();
@@ -644,8 +660,9 @@ struct ViewerController::Private {
     const QMetaObject::Connection savesBeforeTheMarks=QObject::connect(qApp,&QCoreApplication::aboutToQuit,q,[this]{writePosition(true);});
     glancelot::SidecarService sidecarService; // C1B
     glancelot::CullingController culling{sidecarService,{ // C2A
-        // C3: of the photos side by side it is the selected one. Else a photo that didn't open can still be rejected.
-        [this]{return compare.isOpen()?compare.activePath():!image.isNull()?shownPath:loading?QString{}:path;},
+        // C3: of the photos side by side it is the selected one. Else a photo that didn't open can still be rejected. So can one that is
+        // being downloaded: the picture from before is covered then, and a mark must not go to a photo that nobody sees.
+        [this]{return compare.isOpen()?compare.activePath():online.active()?path:!image.isNull()?shownPath:loading?QString{}:path;},
         [this]{return path;},
         [this]{return !q->navigating();},
         [this]{q->next();},
@@ -789,6 +806,8 @@ struct ViewerController::Private {
             decodeAwaitingBaseline=false;decodeStartedWithoutBaseline=true;decode(path,generation);
         });
         reloadSettle.setSingleShot(true);
+        fetchRest.setSingleShot(true);
+        QObject::connect(&fetchRest,&QTimer::timeout,q,[this]{startFetch();});
         earlyTimer.setObjectName("earlyFull");earlyTimer.setSingleShot(true);earlyTimer.setTimerType(Qt::PreciseTimer);
         QObject::connect(&earlyTimer,&QTimer::timeout,q,[this]{startEarlyFull(path,generation);});
         orderDue.setSingleShot(true);orderSettle.setSingleShot(true);
@@ -820,9 +839,10 @@ struct ViewerController::Private {
                     // revision are current; otherwise readAgain() validates them, quietly when an image is already shown.
                     decodeStartedWithoutBaseline=false;
                     const auto registered=fs_watch::sourceToken(value.imageAfter);
-                    // A decode that still runs says at its end which revision it read, and only then is it known to be outdated.
+                    // A decode that still runs says at its end which revision it read, and only then is it known to be outdated. A
+                    // download ends with a decode of its own.
                     if(loading&&decodeClient.active()&&!registered.isEmpty())lateLook=registered;
-                    else if(loading||!imageReady||registered.isEmpty()||registered!=shownToken)readAgain(); // the token also for pixels too large to cache
+                    else if(!fetching()&&(loading||!imageReady||registered.isEmpty()||registered!=shownToken))readAgain(); // the token also for pixels too large to cache
                 }
             }
             if(pendingObservation&&pendingObservation->scope==value.scope) {
@@ -1070,6 +1090,7 @@ struct ViewerController::Private {
         else reducedMotion = false;
         highContrast = object.value("highContrast").toBool(false);
         largeTargets = object.value("largeTargets").toBool(false);
+        exactPixels = object.value("nearest").toBool(false);
         if (object.value("storageProfile").isString()) {
             storageProfile = object.value("storageProfile").toString();
             IoScheduler::instance().setProfile(parseStorageProfile(storageProfile));
@@ -1095,6 +1116,7 @@ struct ViewerController::Private {
             else if(name=="reducedMotion")values[name]=reducedMotion;
             else if(name=="highContrast")values[name]=highContrast;
             else if(name=="largeTargets")values[name]=largeTargets;
+            else if(name=="nearest")values[name]=exactPixels;
             else if(name=="storageProfile")values[name]=storageProfile;
         }
         const auto deferred=std::make_shared<bool>(false);
@@ -1153,6 +1175,7 @@ struct ViewerController::Private {
         ++metadataGeneration;pendingMetadata.reset();metadataStop.request_stop();metadataModel.clear();
         animationController.clear();
         cancelLookahead();lateLook.clear();
+        fetchRest.stop();online.cancel();
         finishDecodeTrace(std::uint8_t(traceFlags | (perfGeneration != generation ? glancelot::perf::Stale : 0)));
         decodeStart.stop();
         stopWaiting();
@@ -1316,6 +1339,7 @@ struct ViewerController::Private {
             const auto found=discover?discover(direction,cancelToken):navCopy.folder(direction);
             if(!found)return std::nullopt;
             const QString file=displayPath(*found);
+            if(glancelot::detail::isOnlineOnly(*found)&&!glancelot::detail::OpenedOnline::has(file,fs_watch::contentVersion(*found)))return std::nullopt; // reading it ahead would download it
             const auto stamp=glancelot::detail::fileStamp(file);
             return Neighbour{*found,stamp.file?QStringLiteral("%1:%2:").arg(stamp.size).arg(stamp.modified.toMSecsSinceEpoch())+file:QString{}};
         });
@@ -1323,15 +1347,16 @@ struct ViewerController::Private {
     }
     // `unreadable`: the worker read the file and refused it, rather than running out of memory, time or luck.
     // `canPass`: the same file may open later without changing. `memory`: there was no room for it.
-    void fail(const QString& given,bool unreadable=false,bool canPass=false,bool memory=false) {
+    // `offering`: only its content is missing here, and a press brings it.
+    void fail(const QString& given,bool unreadable=false,bool canPass=false,bool memory=false,bool offering=false) {
         // The file may have been replaced before the late first look, so read it once more. Not after a timeout or for want of memory.
         if(!std::exchange(lateLook,{}).isEmpty()&&(unreadable||!canPass)){readAgain();return;}
         // E4: never blame the file when its drive is away.
         const bool drive=(unreadable||canPass)&&!memory,lost=drive&&reachNow()==Reach::Lost;
         const QString message=lost?lostReason():given;
         const bool empty=observedFile&&(observedFile->directory||(observedFile->regular&&observedFile->size==0));
-        failure={path,unreadable&&!canPass&&!lost&&!empty?glancelot::RecoveryUx::formatItemOf(path):QString(),
-            lost||((canPass||!unreadable)&&!observedGone),drive,lost};
+        failure={path,unreadable&&!canPass&&!lost&&!empty&&!offering?glancelot::RecoveryUx::formatItemOf(path):QString(),
+            lost||((canPass||!unreadable||offering)&&!observedGone),drive,lost};
         if(lost)canPass=true;
         trace(qPrintable("failure: "+message));
         const bool background=quietDecode,again=rereading;
@@ -1374,10 +1399,66 @@ struct ViewerController::Private {
         if(token!=generation)return;
         emit q->stateChanged();
     }
+    bool fetching() const { return fetchRest.isActive()||online.active(); }
+    // The worker says that the content of the photo is only online.
+    void contentIsOnline() {
+        lateLook.clear(); // nothing of it has been read yet
+        const auto offerText=QCoreApplication::translate("Status","This photo is only online. Press F5 to download it.");
+        if(quietDecode){fail(offerText);return;}
+        if(reloading&&sameOnDisk&&showsCurrentPath()) { // only its content has left this computer: the picture on screen is still right
+            cancel();
+            loading=false;imageReady=true;shownGeneration=generation;status=firstTierStatus;
+            displayManager.updatePhoto(path,photo(),generation);
+            emit q->imageChanged();emit q->stateChanged();
+            loadMetadata(path,generation);
+            return;
+        }
+        if(wish==Wish::None||fetched==generation){offerContent(offerReason.isEmpty()?offerText:offerReason);return;}
+        finishDecodeTrace(glancelot::perf::Failed);
+        retire(decodeClient);
+        fetchRest.start(wish==Wish::Now?0:int(std::max<qint64>(0,glancelot::detail::OnlineFetch::restMs-currentSince.elapsed())));
+    }
+    // It isn't downloaded, for this reason, until somebody asks for it.
+    void offerContent(const QString& message) { wish=Wish::None;offered=generation;offerReason=message;fail(message,true,false,false,true); }
+    // Somebody asks for the photo that is open already, without opening it again.
+    void wantContent() {
+        if(wish!=Wish::None||(offered!=generation&&!loading))return;
+        wish=Wish::Stay;offerReason.clear();
+        if(offered!=generation)return; // the worker hasn't said yet where its content is
+        offered=0;loading=true;
+        fetchRest.start(0);
+    }
+    void startFetch() {
+        const auto token=generation;
+        QString program;QStringList arguments;
+#ifdef GLANCELOT_FS_WATCH_TESTING
+        if(testHooks){program=testHooks->decoderProgram;arguments=testHooks->decoderArguments;}
+#endif
+        online.start(path,program,arguments,{[this](qint64 bytes,qint64 total) {
+            constexpr qint64 mega=1000*1000;
+            if(total<2*mega)return;
+            const auto now=QCoreApplication::translate("Status","Downloading this photo: %1 of %2 MB. Press Esc to stop.").arg(QLocale().toString(bytes/mega),QLocale().toString(total/mega));
+            if(status!=now){status=now;emit q->stateChanged();}
+        },[this,token] {
+            fetched=token;status=QCoreApplication::translate("Status","Opening %1…").arg(QFileInfo(path).fileName());
+            emit q->viewCommand(QStringLiteral("fetch-ends"));
+            if(token!=generation)return;
+            emit q->stateChanged();
+            decode(path,token,true);
+        },[this](const QString& reason){offerContent(glancelot::detail::fetchReasonText(reason));}});
+        if(!online.active())return; // it couldn't even start, and the reason is on screen
+#ifdef GLANCELOT_FS_WATCH_TESTING
+        if(testHooks&&testHooks->workerStarted)testHooks->workerStarted(online.runningProcess(),"fetch",path);
+#endif
+        status=QCoreApplication::translate("Status","Downloading this photo. Press Esc to stop.");
+        emit q->viewCommand(QStringLiteral("fetch-begins")); // Main.qml: the photo before it makes room, and Esc stops this
+        if(token==generation)emit q->stateChanged();
+    }
+    void stopFetch() { if(fetching())offerContent(QCoreApplication::translate("Status","You stopped the download. Press F5 to download this photo.")); }
     void retryLater() { static constexpr int pace[]{2000,5000,15000}; reloadSettle.start(pace[std::min(reloadTries++,2)]); }
     bool showsCurrentPath() const { return !image.isNull()&&!path.isEmpty()&&fs_watch::key(shownPath)==fs_watch::key(path); }
     // Reads the photo on screen again after a change on disk. A retry the user asked for counts as an open.
-    void reopen(const QString& target,bool manual=false) { reloadOpen=!manual&&showsCurrentPath(); q->open(target); }
+    void reopen(const QString& target,bool manual=false,bool same=false) { sameOnDisk=same&&imageReady; reloadOpen=!manual&&showsCurrentPath(); keepReason=!manual&&fs_watch::key(target)==fs_watch::key(path); if(manual)nextWish=Wish::Now; q->open(target); }
     static constexpr int kReloadSettleMs=3000,kReloadWaitMs=2000;
     static bool windowShown() {
         const auto windows=QGuiApplication::topLevelWindows();
@@ -1399,7 +1480,7 @@ struct ViewerController::Private {
     // The decoder process speaks fixed English for logs. This is what the person sees: what happened and what to do.
     // Whether what the worker says can pass without a change of the file.
     static bool passes(const QString& detail) {
-        return detail.contains(QLatin1String("changed while decoding"))||detail.contains(QLatin1String("Cannot read this file"));
+        return detail.contains(QLatin1String("changed while decoding"))||detail.contains(QLatin1String("Cannot read this file"))||detail==QLatin1String(glancelot::detail::kOnlineOnly);
     }
     bool workerCanPass(const QString& detail) const {
         return passes(detail)&&!(detail.contains(QLatin1String("Cannot read this file"))&&observedFile&&observedFile->directory);
@@ -1523,11 +1604,11 @@ struct ViewerController::Private {
     void retryFailed() {
         // A tab that hasn't arrived is on its way until that move ends. So the whole way is tried again: a move of another kind would
         // leave it without an end, and what is on screen may be the previous tab's photo.
-        if(away()){goToTarget();return;}
+        if(away()){if(tab==Tab::Away&&!pendingImage.isEmpty())nextWish=Wish::Now;goToTarget();return;} // CLOUD-FILES: the person asks for it
         const AutomaticMove automatic(this);
         recoveryUx.begin(Move::Kind::Photo);
         glancelot::refreshSortKeys(q->directory());
-        q->open(path);doubtOrder();
+        nextWish=Wish::Now;q->open(path);doubtOrder(); // an automatic move, but the person asks for it
         photoRetried=true;monitor->refresh(); // if it is gone, the next one opens
     }
     void observe(bool restart=false) {
@@ -1546,6 +1627,8 @@ struct ViewerController::Private {
         const bool retried=value.forced&&std::exchange(photoRetried,false);
         if(manual)for(const auto& folder:{value.directory,displayPath(nav.snapshot().directory)})if(!folder.isEmpty())glancelot::refreshSortKeys(folder);
         const auto& current=*value.after;
+        const bool arriving=!manual&&fetching(); // what has changed is that its content comes in; the download ends with a decode
+        const bool same=value.imageBefore.known&&value.imageAfter.known&&value.imageBefore.size==value.imageAfter.size&&value.imageBefore.modified==value.imageAfter.modified;
         // A proven original identity wins even when a new object already reused
         // its former pathname. Matching was performed on the monitor worker.
         if(!value.renamedDirectory.isEmpty()) {
@@ -1573,8 +1656,8 @@ struct ViewerController::Private {
             if(value.subsequent||value.forced)emit q->filesInvalidated();
             const bool changed=value.imageBefore.known&&value.imageAfter.known&&!(value.imageBefore==value.imageAfter);
             if(value.forced||value.fileEvent||changed)orderDoubt=fs_watch::key(value.directory);
-            if(!path.isEmpty()&&value.imageAfter.known&&((value.forced&&!retried)||value.fileEvent||changed)) {
-                cache.clear();notifyCacheChanged();const auto target=path;reopen(target,manual);
+            if(!path.isEmpty()&&!arriving&&value.imageAfter.known&&((value.forced&&!retried)||value.fileEvent||changed)) {
+                cache.clear();notifyCacheChanged();const auto target=path;reopen(target,manual,same);
             }
             return;
         }
@@ -1608,8 +1691,8 @@ struct ViewerController::Private {
             // The folder's entries can be older than the photo on screen. What counts is whether that one has changed.
             const bool revisionChanged=value.imageBefore.known?!(value.imageBefore==at->revision):value.before&&value.before->entries.contains(oldKey)&&
                 !(value.before->entries[oldKey].revision==at->revision);
-            if(revisionChanged||value.fileEvent||(value.forced&&!retried)) {
-                const auto target=path;reopen(target,manual);return;
+            if(!arriving&&(revisionChanged||value.fileEvent||(value.forced&&!retried))) {
+                const auto target=path;reopen(target,manual,same);return;
             }
         }
         // Unrelated membership changes only have the folder listed again, without reopening the unchanged current image.
@@ -2010,7 +2093,7 @@ struct ViewerController::Private {
         if (result.sourceToken.isEmpty()) cache.removeSource(source);
         notifyCacheChanged();
         finishDecodeTrace(glancelot::perf::None,std::uint64_t(image.sizeInBytes()));
-        loading=false; imageReady=true;
+        loading=false; imageReady=true; offerReason.clear();
         if(!refinementPending)decodeClient.stopDeadline(); // a Fit's worker must end too: the whole photo waits for it
         const auto described=colourNotice(about);
         if(refine ? status==firstTierStatus||(detailRetrying&&status==detailStatus) : !std::exchange(quietDecode,false))status=described;
@@ -2150,6 +2233,7 @@ struct ViewerController::Private {
         handlers.failed=[this,refine,scaled,step,token,file,fresh](glancelot::detail::DecodeFailure failure,const QString& detail) {
             using glancelot::detail::DecodeFailure;
             trace(qPrintable("failure detail: "+QString::number(int(failure))+" "+detail));
+            if(failure==DecodeFailure::WorkerError&&detail==QLatin1String(glancelot::detail::kOnlineOnly)&&!refine){contentIsOnline();return;}
             const bool memory=failure==DecodeFailure::Headroom||failure==DecodeFailure::Admission||failure==DecodeFailure::TransferBuffer;
             if(refine&&failure==DecodeFailure::Admission){refineWhenAdmitted();return;} // no limit and no message: a first step is shown
             const auto wait=[&] {
@@ -2352,7 +2436,7 @@ struct ViewerController::Private {
                 emit q->currentStorageTypeChanged();
                 if(!loading && imageReady) scheduleLookahead();
                 if(result.folderLost) { lookedFolder=folderKey(nav.snapshot().directory); lookedWell=false; lookedReach=Reach::Lost; tellRecovery(); }
-                if(result.destination) { navigationOpen=true; q->open(displayPath(*result.destination)); navigationOpen=false; emit q->photoOpened(path,result.directoryVisit||result.firstPhoto); }
+                if(result.destination) { if(result.step)nextWish=Wish::Stay; navigationOpen=true; q->open(displayPath(*result.destination)); navigationOpen=false; emit q->photoOpened(path,result.directoryVisit||result.firstPhoto); }
                 else if(result.sortCompletion) {
                     // A partial order says so until the rest is in; that must not replace what has been said since.
                     if(nav.sortPartial())sortingFeedback=status=sortingStatus(nav.sort());
@@ -2617,7 +2701,7 @@ struct ViewerController::Private {
             if(marks&&destination&&destination->parent_path()==here.parent_path()&&!marks->shows(displayPath(*destination)))
                 return NavigationResult{before,std::nullopt,*destination==here?QCoreApplication::translate("Status","No other photo here matches the filter.")
                     :QCoreApplication::translate("Status","The marks of this folder are still being read. Try again in a moment.")};
-            NavigationResult result{std::move(copy),destination};
+            NavigationResult result{std::move(copy),destination};result.step=true;
             if(!destination) { // E4: the end of the folder, or is the folder itself away?
                 const auto& folder=result.navigator.snapshot().directory; // not by its time: the top folder of a FAT volume has none
                 result.folderLost=!folder.empty()&&outOfReach(folder);
@@ -3001,7 +3085,8 @@ QString ViewerController::status() const{return !d->safeMode?d->status:d->status
 bool ViewerController::loading() const{return d->loading;}
 bool ViewerController::imageReady() const{return d->imageReady;}
 bool ViewerController::navigating() const{return d->recoveryUx.moving()||d->navigationBusy||d->navigationSettling||d->pendingNavigation.has_value()||!d->navigationIntents.empty();}
-bool ViewerController::isCurrentImage(const QString& path) const {
+bool ViewerController::isCurrentImage(const QString& path) const { return d->imageReady&&isOpenPhoto(path); }
+bool ViewerController::isOpenPhoto(const QString& path) const {
     auto key=[](const QString& value){
         auto clean=QDir::cleanPath(QDir::fromNativeSeparators(value));
 #ifdef Q_OS_WIN
@@ -3009,7 +3094,7 @@ bool ViewerController::isCurrentImage(const QString& path) const {
 #endif
         return clean;
     };
-    return d->imageReady && key(path)==key(d->path);
+    return !d->path.isEmpty()&&key(path)==key(d->path);
 }
 int ViewerController::currentIndex() const{return d->nav.snapshot().row+1;}
 int ViewerController::fileCount() const{return int(d->nav.snapshot().files.size());}
@@ -3162,6 +3247,8 @@ void ViewerController::open(const QString& value){
     // Consume the caller's intent once: decode may wait for registration, while
     // a nested explicit open must not inherit the navigation-only cache policy.
     const bool fromNavigation=std::exchange(d->navigationOpen,false),reload=std::exchange(d->reloadOpen,false);
+    if(!std::exchange(d->keepReason,false))d->offerReason.clear();
+    auto wish=std::exchange(d->nextWish,std::nullopt).value_or(fromNavigation||d->automaticMoves>0?Private::Wish::None:Private::Wish::Now);
     if(!fromNavigation){d->explicitPositionIntent=true;d->restorePending=false;d->noteUserMove(Private::Move::Kind::Photo);}
     d->directoryError.clear();
     const QUrl url(value);const QString path=name_guard::absolutePath(url.isLocalFile()?url.toLocalFile():value);
@@ -3178,6 +3265,7 @@ void ViewerController::open(const QString& value){
         }
     }
     d->removedPaths.clear();
+    if(wish==Private::Wish::None&&path==d->path&&d->loading)wish=d->wish; // loaded again while somebody waits for it
     const bool copyWaits=path==d->path&&d->copyRequest==Private::CopyRequest::Waiting;
     d->reloading=reload;d->reloadTold=false;d->shortOfMemory.clear();d->retryRequested=d->photoRetried=false;d->reloadSettle.stop();
     d->observedFile.reset();d->observedGone=false;
@@ -3185,6 +3273,7 @@ void ViewerController::open(const QString& value){
     ++d->generation; d->cancel(); ++d->openSerial; // F015: a tab switch settles only on an image opened after it began
     if(copyWaits)d->copyRequest=Private::CopyRequest::Waiting; // the photo that is loaded again is still the one to copy
     d->cacheReuseAllowed=fromNavigation;
+    d->wish=wish;
     d->path=path;d->loading=true;d->imageReady=false;d->status=QCoreApplication::translate("Status","Opening %1…").arg(QFileInfo(path).fileName());
     d->observe(true);d->pendingObservation.reset();
     d->decodeAwaitingBaseline=true;d->decodeStartedWithoutBaseline=false;d->decodeStart.start();
@@ -3192,11 +3281,17 @@ void ViewerController::open(const QString& value){
     if(!fromNavigation&&d->automaticMoves==0)emit photoOpened(path,false); // navigation and the tab code send their own
     if(!fromNavigation||!d->standsAt(path))d->scan(path,d->generation);
 }
+void ViewerController::preview(const QString& file,bool wanted){
+    if(d->offered==d->generation&&!d->recoveryUx.moving()&&isOpenPhoto(file)){if(wanted)d->wantContent();return;}
+    d->nextWish=wanted?Private::Wish::Stay:Private::Wish::None;
+    open(file);
+}
 void ViewerController::next(){d->step(1,false);}void ViewerController::previous(){d->step(-1,false);}
 void ViewerController::nextFolder(){d->step(1,true);}void ViewerController::previousFolder(){d->step(-1,true);}
 void ViewerController::trigger(const QString& id){
     if(id=="next")next();else if(id=="previous")previous();else if(id=="next-folder")nextFolder();else if(id=="previous-folder")previousFolder();
     else if(id=="refresh"){if(d->tab==Private::Tab::Unavailable)d->retryTarget();else if(d->failedNow())d->retryFailed();else{d->retryRequested=true;d->observe();d->monitor->refresh();}} // F015: F5 retries an unavailable tab
+    else if(id=="download-photo")d->wantContent();else if(id=="stop-download")d->stopFetch(); // from Main.qml; neither has a key of its own
     else if(id=="filmstrip")setFilmstripVisible(!d->filmstrip);
     else if(id=="sort"){const char* cycle[]={"name","modified","size","shuffle"};int at=0;for(int i=0;i<4;++i)if(sortKey()==cycle[i])at=i;setSortKey(cycle[(at+1)%4]);}
     else if(id=="sort-reverse")setSortDescending(!d->sortSpec.descending);
@@ -3444,6 +3539,13 @@ void ViewerController::setSortKey(const QString& key){
 void ViewerController::setSortDescending(bool descending){auto next=d->sortSpec;next.descending=descending;d->changeSort(next);}
 void ViewerController::setBoundaryMode(const QString& value){if(value!="continue"&&value!="stop"&&value!="loop")return;d->boundary=value;d->nav.setBoundary(boundaryValue(value));if(!d->save({"boundary"}))d->status=QCoreApplication::translate("Status","Boundary mode changed; settings could not be saved.");emit stateChanged();}
 void ViewerController::setWheelMode(const QString& value){if(value!="navigate"&&value!="zoom"&&value!="pan")return;d->wheel=value;if(!d->save({"wheel"}))d->status=QCoreApplication::translate("Status","Wheel behavior changed; settings could not be saved.");emit stateChanged();}
+bool ViewerController::exactPixels() const { return d->exactPixels; }
+void ViewerController::setExactPixels(bool on) {
+    if (on == d->exactPixels) return;
+    d->exactPixels = on;
+    if (!d->save({"nearest"})) d->status = QCoreApplication::translate("Status", "Pixel display changed for this session; settings could not be saved.");
+    emit stateChanged();
+}
 qreal ViewerController::textScale() const { return d->textScale; }
 void ViewerController::setTextScale(qreal scale) {
     const qreal clamped = std::clamp(scale, 0.75, 2.0);
@@ -3652,7 +3754,7 @@ void ViewerController::reconcileRenamedPath(const QString& oldPath, const QStrin
     d->cache.clear();d->notifyCacheChanged();
     const auto image=remap(d->path);
     const auto folder=remap(directory());
-    if(!image.isEmpty())open(image);
+    if(!image.isEmpty()){d->nextWish=d->loading?d->wish:Private::Wish::None;open(image);} // a new name is no wish for its content
     else if(!folder.isEmpty())navigateDirectory(folder);
     else {d->observe();d->monitor->refresh();}
     d->doubtOrder();

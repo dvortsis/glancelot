@@ -41,6 +41,7 @@ Item {
     function reasonForNone() { return viewer.loading ? qsTr("The photo is still loading. Press the key again when it shows.") : qsTr("Open a photo first.") }
     function mark(id) {
         if (!hasPhoto) { noticeRequested(reasonForNone(), "info", false, undefined); return }
+        if (host.heldBack) { noticeRequested(host.heldBackText, "info", false, undefined); return } // D3
         host.wakeHud() // the bar stays while it is used, by touch too
         if (culling.advance && !host.comparing) host.stopSlideshow()
         culling.markShown(id, !host.comparing) // says so itself when it can't. The next photo would end a comparison
@@ -70,7 +71,7 @@ Item {
             feedback.text = text
             feedbackTimer.restart()
         }
-        function onUnreviewedFound(path) { if (!bar.host.gridScope && !bar.host.comparing) viewer.open(path) }
+        function onUnreviewedFound(path) { if (!bar.host.gridScope && !bar.host.comparing) viewer.preview(path, true) } // CLOUD-FILES: fetched like the photo of a step
         function onNoneUnreviewed(text) { if (!bar.host.gridScope && !bar.host.comparing) bar.noticeRequested(text, "info", false, undefined) }
         function onNotice(text, alert, keep) { bar.noticeRequested(text, keep ? "warning" : alert ? "alert" : "info", keep, undefined) }
         function onTold(id, text, about) {

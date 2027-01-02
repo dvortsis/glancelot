@@ -10,9 +10,11 @@ Start at the top. Each runbook puts its most valuable check first, so you can st
 | --- | --- | --- | --- |
 | [Explorer, clipboard and Recycle Bin](windows-integration.md) | Any Windows PC | 30 min; the first four checks take 10 | FS-01, META-09, SYS-06, SYS-01 |
 | [Exact pixels and display scaling](pixels-and-scaling.md) | Any Windows PC | 15 min | VIEW-04, UX-01 |
+| [Clean photos and speed on a real graphics card](photo-quality.md) | Any Windows PC with its normal graphics card | 15 min | VIEW-05, VIEW-07 |
 | [Opening photos](decoding.md) | Any Windows PC | 10 min | PERF-04, META-04, SYS-02 |
 | [Second monitor](second-monitor.md) | Two monitors; different scaling and refresh rate are best | 15 min, plus 15 min optional | UX-10, VIEW-04, UX-01 |
 | [Storage](storage.md) | A USB stick; a hard disk and a network share if you have them | 10 min with the stick; 10 more each for the disk and the share | PERF-05, NAV-08, FS-01 |
+| [Photos that are only in OneDrive](ONEDRIVE.md) | A Windows PC signed in to OneDrive | 10 min | NAV-08 |
 | [Text size](text-size.md) | Any Windows PC | 10 min | UX-11 |
 | [Trackpad and wheel](trackpad.md) | A laptop trackpad; a mouse with a wheel | 10 min | IN-03 |
 | [Keyboards and input methods](keyboards.md) | Any Windows PC; you add keyboard layouts in Windows | 20 min | IN-01 |

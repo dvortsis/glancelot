@@ -1,13 +1,31 @@
 #pragma once
 #include "glancelot/photo_image.hpp"
 #include "canvas_texture_admission.hpp"
+#include <atomic>
 #include <memory>
 #include <QQuickRhiItem>
 #include <QImage>
 #include <QColor>
 #include <QVariantMap>
+#include <QtQml/qqml.h>
 #include <QPointer>
 #include <QQuickWindow>
+#include <QStringList>
+
+namespace glancelot::render { enum class PhotoState; } // graphics_watch.hpp
+
+// D3: `item.ImageCanvas.careful` in QML is true from the program's first loss of the graphics card on. Then no animation may run on the
+// render thread any more, because it would go on in a window that is stopped. Attached, so that whoever has the canvas has it too.
+class GraphicsMotion : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(bool careful READ careful NOTIFY carefulChanged)
+public:
+    explicit GraphicsMotion(QObject* parent);
+    ~GraphicsMotion() override;
+    bool careful() const;
+signals:
+    void carefulChanged();
+};
 
 // All viewport distances are logical pixels; zoom is physical pixels per source pixel.
 class ImageCanvas : public QQuickRhiItem {
@@ -25,6 +43,11 @@ class ImageCanvas : public QQuickRhiItem {
     Q_PROPERTY(QString backdrop READ backdrop WRITE setBackdrop NOTIFY appearanceChanged)
     Q_PROPERTY(bool nearest READ nearest WRITE setNearest NOTIFY appearanceChanged)
     Q_PROPERTY(QString rendererError READ rendererError NOTIFY rendererErrorChanged)
+    // D3: the photo isn't drawn, because the graphics card stopped (graphics_watch.hpp). Left out: until tryPhotoAgain(). Held back:
+    // until the card has held for some seconds. Waiting: another photo is tried first, so it takes longer.
+    Q_PROPERTY(bool photoLeftOut READ photoLeftOut NOTIFY photoStateChanged)
+    Q_PROPERTY(bool photoHeldBack READ photoHeldBack NOTIFY photoStateChanged)
+    Q_PROPERTY(bool photoWaiting READ photoWaiting NOTIFY photoStateChanged)
     // Opt-in for canvases in windows that are hidden while unused (the F040 reference window). Qt keeps a hidden
     // window's scene graph by default, so the renderer would keep its pixel copy, texture and texture-admission
     // reservation. When true, the canvas makes its window's scene graph non-persistent and releases the window's
@@ -36,6 +59,10 @@ class ImageCanvas : public QQuickRhiItem {
 public:
 #ifdef GLANCELOT_CANVAS_TESTING
     static inline bool testRefuseTextures{}; // the graphics card has no memory for a better tier
+    // D3: what every canvas of the program has made and drawn.
+    struct TestCounts { std::atomic<int> pipelines, textures, uploads, draws; }; // zero from the start
+    static inline TestCounts testCounts;
+    QString testGraphicsName() const { return m_graphicsName; }
 #endif
     explicit ImageCanvas(QQuickItem* parent = nullptr);
     ~ImageCanvas() override;
@@ -57,6 +84,15 @@ public:
     bool nearest() const { return m_nearest; }
     void setNearest(bool value);
     QString rendererError() const { return m_rendererError; }
+    bool photoLeftOut() const;
+    bool photoHeldBack() const;
+    bool photoWaiting() const;
+    Q_INVOKABLE void tryPhotoAgain();
+    Q_INVOKABLE static bool windowIsBlind(QQuickWindow* window); // nothing new can be shown, not even a question
+    Q_INVOKABLE static void closingStops(QQuickWindow* window, const QString& sentence, bool show); // for the message that is shown then
+    static GraphicsMotion* qmlAttachedProperties(QObject* object);
+    // An output for others to look at: it shows no message, and the other canvases say what happened to its photo.
+    void setSilent(bool silent) { m_silent=silent; }
     bool releaseWhenHidden() const { return m_releaseWhenHidden; }
     void setReleaseWhenHidden(bool value);
     // Per-canvas GPU texture admission limit (default 256 MiB). Owners of several canvases lower it
@@ -108,6 +144,8 @@ signals:
     void loupeChanged();
     void zoomLockChanged();
     void releaseWhenHiddenChanged();
+    void photoStateChanged();
+    void silentPhotoLeftOut(); // a silent canvas left out a photo that no other one shows
 protected:
     QQuickRhiItemRenderer* createRenderer() override;
     void geometryChange(const QRectF&, const QRectF&) override;
@@ -126,8 +164,24 @@ private:
     qreal dpr() const;
     void refreshFit();
     void askForDetail();
+    // D3: what graphics_watch.hpp knows the photo by. The frames of an animation have no name and keep that of their photo.
+    QString m_graphicsName;
+    QString m_leftOutName; // m_graphicsName, if that photo is left out
+    QString m_drawnName; // the photo that the card drew last, or none. Written by the renderer while the GUI thread waits
+    static inline QList<ImageCanvas*> s_canvases;
+    int m_drawnIn{}; // the generation of renderers (GraphicsWatch) that has had the photo; 0: none
+    glancelot::render::PhotoState m_photoState{};
+    bool m_silent{};
+    static QStringList photosInView(bool drawn);
+    void followGraphics();
+    void tellOthers();
     QSize sourceSize() const { return m_photo.size(); } // all geometry is in these pixels
     glancelot::PhotoImage m_photo;
+    // D3: the smaller pixels that are on screen while m_photo is too large for the graphics card. Only then: without them the
+    // photo could not be drawn again after its texture was lost. Written by the renderer while the GUI thread waits.
+    void keepDrawable(const glancelot::PhotoImage& photo);
+    glancelot::PhotoImage m_drawable;
+    glancelot::resource::Reservation m_drawableBytes;
     QImage m_outputColorLut;
     qreal m_zoom{1};
     qreal m_lastDpr{1};
@@ -144,5 +198,4 @@ private:
     qint64 m_textureBudget{256LL * 1024 * 1024};
     std::shared_ptr<CanvasTextureAdmission> m_gpuAdmission=std::make_shared<CanvasTextureAdmission>();
 };
-
-
+QML_DECLARE_TYPEINFO(ImageCanvas, QML_HAS_ATTACHED_PROPERTIES)
