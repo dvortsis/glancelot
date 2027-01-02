@@ -363,14 +363,14 @@ private slots:
         QVERIFY(allWritten(media));
     }
     void theBarFits_data() {
-        QTest::addColumn<QSize>("size"); QTest::addColumn<double>("text"); QTest::addColumn<bool>("large"); QTest::addColumn<bool>("contrast");
-        QTest::newRow("usual") << kLarge << 1.0 << false << false;
-        QTest::newRow("smallest window") << kSmall << 1.0 << false << false;
-        QTest::newRow("smallest window, 200 % text") << kSmall << 2.0 << false << false;
-        QTest::newRow("smallest window, 200 % text, large controls, high contrast") << kSmall << 2.0 << true << true;
+        QTest::addColumn<QSize>("size"); QTest::addColumn<double>("text"); QTest::addColumn<bool>("large"); QTest::addColumn<bool>("contrast"); QTest::addColumn<int>("rows");
+        QTest::newRow("usual") << kLarge << 1.0 << false << false << 1;
+        QTest::newRow("smallest window") << kSmall << 1.0 << false << false << 2; // with the tag's button the count has no room beside the marks
+        QTest::newRow("smallest window, 200 % text") << kSmall << 2.0 << false << false << 4;
+        QTest::newRow("smallest window, 200 % text, large controls, high contrast") << kSmall << 2.0 << true << true << 4;
     }
     void theBarFits() {
-        QFETCH(QSize, size); QFETCH(double, text); QFETCH(bool, large); QFETCH(bool, contrast);
+        QFETCH(QSize, size); QFETCH(double, text); QFETCH(bool, large); QFETCH(bool, contrast); QFETCH(int, rows);
         Photos media(2); QVERIFY(openPhotos(media));
         h->viewer.setTextScale(text); h->viewer.setLargeTargets(large); h->viewer.setHighContrast(contrast); h->window->resize(size);
         press(Qt::Key_6); press(Qt::Key_P);
@@ -382,7 +382,7 @@ private slots:
         const QRectF bar = place(part("cullingBar")), window({0, 0}, QSizeF(size));
         QVERIFY(window.contains(bar)); QVERIFY2(bar.height() < 0.6 * size.height(), qPrintable(QString::number(bar.height())));
         QList<QRectF> taken;
-        for (const char* name : {"cullingStar1", "cullingStar5", "cullingPick", "cullingReject", "cullingLabel-red", "cullingLabel-yellow", "cullingLabel-green", "cullingLabel-blue", "cullingNextUnreviewed", "cullingAdvanceButton"}) {
+        for (const char* name : {"cullingStar1", "cullingStar5", "cullingPick", "cullingReject", "cullingTag", "cullingLabel-red", "cullingLabel-yellow", "cullingLabel-green", "cullingLabel-blue", "cullingNextUnreviewed", "cullingAdvanceButton"}) {
             auto* button = part(name); QVERIFY2(button && button->isVisible(), name);
             const QRectF where = place(button);
             QVERIFY2(bar.contains(where), name); QVERIFY2(where.width() >= (large ? 44 : 24) && where.height() >= (large ? 44 : 24), name);
@@ -390,7 +390,9 @@ private slots:
             for (const QRectF& other : taken) QVERIFY2(!other.adjusted(0.5, 0.5, -0.5, -0.5).intersects(where), name);
             taken << where;
         }
-        if (text == 1.0) QCOMPARE(taken.back().y(), taken.front().y()); // one row where there is room
+        QList<qreal> lines; // one row where there is room, and never more than the bar counts on
+        for (const QRectF& where : taken) if (std::none_of(lines.cbegin(), lines.cend(), [&](qreal y) { return qAbs(y - where.y()) < 1; })) lines << where.y();
+        QVERIFY2(lines.size() <= rows, qPrintable(QString("%1 rows").arg(lines.size())));
         auto* toast = part("statusToast");
         QVERIFY(!toast->isVisible() || place(toast).top() >= place(part("topBar")).bottom()); // no room, no note
         QVERIFY(allWritten(media));
