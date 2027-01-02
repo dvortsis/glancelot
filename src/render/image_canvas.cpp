@@ -567,6 +567,12 @@ void ImageCanvas::setImageValue(const QVariant& value) {
     if (value.metaType()==QMetaType::fromType<glancelot::PhotoImage>()) setPhoto(value.value<glancelot::PhotoImage>());
     else setPhoto(value.value<QImage>());
 }
+QVariant ImageCanvas::frameOf(const QVariant& photo,const QVariant& frame) {
+    glancelot::PhotoImage shown(frame.value<QImage>());
+    const auto of=photo.value<glancelot::PhotoImage>();
+    shown.identity=of.identity; shown.sourceToken=of.sourceToken;
+    return QVariant::fromValue(shown);
+}
 void ImageCanvas::keepDrawable(const glancelot::PhotoImage& photo) {
     m_drawable={}; m_drawableBytes.release();
     if (photo.isNull()) return;
@@ -622,11 +628,14 @@ void ImageCanvas::askForDetail() {
 }
 void ImageCanvas::setPhoto(const glancelot::PhotoImage& value) {
     if (value.cacheKey()==m_photo.cacheKey()) return;
+    // The next picture of an animation that can't be shown: the same message would come back at once.
+    const bool frame=!value.isNull() && value.revision==0;
     if (value.samePhoto(m_photo)) {
         // The card was lost and the next renderer has not been here yet. If this one is too large, it draws the smaller pixels again.
         const bool fresh=m_photoState!=PhotoState::Drawn || (m_drawnIn && m_drawnIn!=glancelot::render::GraphicsWatch::generation(window()));
         if (m_drawable.isNull() && fresh && value.refines(m_photo)) keepDrawable(m_photo);
-        m_photo=value; reportRendererError({});
+        if (frame) keepDrawable({}); else reportRendererError({});
+        m_photo=value;
         emit imageChanged(); update();
         return;
     }
@@ -638,8 +647,7 @@ void ImageCanvas::setPhoto(const glancelot::PhotoImage& value) {
     else if (value.identity!=0) m_graphicsName=QStringLiteral("photo %1").arg(value.identity);
     else if (m_graphicsName.isEmpty()) m_graphicsName=QStringLiteral("canvas %1").arg(quintptr(this));
     endLoupe(); m_photo=value; m_rotation=0; m_pan={}; m_fitMode="shrink";
-    // The next frame of an animation that can't be shown: the same message would come back at once.
-    if (value.isNull() || value.identity!=0) reportRendererError({});
+    if (!frame) reportRendererError({});
     followGraphics(); refreshFit();
     if (keepZoom) { m_zoom=lockedZoom; m_fitMode.clear(); emit viewChanged(); }
     emit imageChanged(); update();

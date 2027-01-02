@@ -1254,7 +1254,7 @@ ApplicationWindow {
             x: app.paneRect("preview").x; y: app.paneRect("preview").y
             width: app.paneRect("preview").width; height: app.paneRect("preview").height
             // None while photos are compared, which frees its texture. It stays visible for that, behind them.
-            image: app.comparing ? null : viewer.animationController && viewer.animationController.active && !viewer.animationController.frameImage.isNull ? viewer.animationController.frameImage : viewer.photo
+            image: app.comparing ? null : viewer.animationController && viewer.animationController.active && !viewer.animationController.frameImage.isNull ? canvas.frameOf(viewer.photo, viewer.animationController.frameImage) : viewer.photo
             background: "#191919" // photo backdrop, deliberately independent of the interface palette
             nearest: viewer.exactPixels
             focus: !app.gridMode

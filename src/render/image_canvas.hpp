@@ -74,6 +74,9 @@ public:
     void setPhoto(const glancelot::PhotoImage& photo);
     QVariant imageValue() const { return QVariant::fromValue(m_photo); }
     void setImageValue(const QVariant& value);
+    // ANIMATION-PLACE: a picture of an animation, or a page, as a PhotoImage of that photo. So the next one keeps the view, as a better
+    // tier does, unless it has another size. Its contents have no revision (0), so that it never counts as more detail of the one before.
+    Q_INVOKABLE static QVariant frameOf(const QVariant& photo, const QVariant& frame);
     qreal zoom() const { return m_zoom; }
     QString fitMode() const { return m_fitMode; }
     int rotation() const { return m_rotation; }
@@ -169,7 +172,7 @@ private:
     qreal dpr() const;
     void refreshFit();
     void askForDetail();
-    // D3: what graphics_watch.hpp knows the photo by. The frames of an animation have no name and keep that of their photo.
+    // D3: what graphics_watch.hpp knows the photo by. The pictures of an animation have that of their photo (frameOf).
     QString m_graphicsName;
     QString m_leftOutName; // m_graphicsName, if that photo is left out
     QString m_drawnName; // the photo that the card drew last, or none. Written by the renderer while the GUI thread waits
