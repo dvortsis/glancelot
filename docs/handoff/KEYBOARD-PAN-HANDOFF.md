@@ -1,6 +1,6 @@
 # KEYBOARD-PAN handoff: move a zoomed photo with the keyboard
 
-- Branch `claude/keyboard-pan`, draft PR 210 on `lead/integrate-27`. Code tip: `188a3d96`. What comes after it changes only this file.
+- Branch `claude/keyboard-pan`, draft PR 210 on `lead/integrate-27`. Code tip: `3b7bf0b0`. What comes after it changes only this file.
 - Exact base: `a1ee5ab72ee445241acde54e75f4bd30debbc145` (`lead/integrate-27` when the branch was cut). That branch has moved on since; a trial merge with it has no conflict.
 - **Nothing had been compiled or run when this was written.** Two runs wait in the line of the Linux machine. Don't review or batch the head before the first one is green.
 
@@ -48,9 +48,11 @@ Shift+Left, Shift+Right, Shift+Up and Shift+Down, in the scope `canvas`.
 
 | Run | Tests | Expected |
 | --- | --- | --- |
-| Linux, `plain` | `keyboard_pan_ui`, `command_routing`, `command_list_ui`, `input_ui`, `input_layout_ui`, `keys_ui`, `compare_panes_ui`, `translation_coverage_ui`, `window_start_ui`, `shortcuts_help`, `failed_open_ui`, `folder_grid` | All green |
-| Linux, `faults` | `keyboard_pan_ui`, `shortcuts_help`, `failed_open_ui` | All three red, as in the next table |
+| Linux, `plain` | `keyboard_pan_ui`, `keyboard_pan_scaled_ui`, `command_routing`, `command_list_ui`, `input_ui`, `input_layout_ui`, `keys_ui`, `compare_panes_ui`, `translation_coverage_ui`, `window_start_ui`, `shortcuts_help`, `failed_open_ui`, `folder_grid` | All green |
+| Linux, `faults` | `keyboard_pan_ui`, `keyboard_pan_scaled_ui`, `shortcuts_help`, `failed_open_ui` | All four red, as in the next table |
 | Windows, `plain` and `faults` | The same | The same. Planned, not queued by this session |
+
+`keyboard_pan_scaled_ui` is the same program with its two measuring tests on a display at 200 % scale. Its start checks that the scale is on. The other tests zoom to 200 % on a display at 100 %.
 
 The patch sets one fault for each test of `keyboard_pan_ui`, by the test's name, so they can't hide each other. Every test must be red there, in every row; only `initTestCase` and `cleanupTestCase` stay green.
 
@@ -72,6 +74,8 @@ The patch sets one fault for each test of `keyboard_pan_ui`, by the test's name,
 | `aTextFieldKeepsThem` | The field drops the key. Text fields are protected three ways, so the fault is in the field and not in the shortcut |
 | `aSliderKeepsThem` | The slider doesn't claim the key |
 | `anotherKeyTakesOver` | The old key still works |
+| `keyboard_pan_scaled_ui`: `aPressShowsATenthMore` (6 rows) | The step counts the display's own pixels, so it is twice as long |
+| `keyboard_pan_scaled_ui`: `theEdgeOfThePhotoStopsAtTheEdgeOfTheView` (3 rows) | The limit counts the display's own pixels |
 | `shortcuts_help` | One of the four rows is missing |
 | `failed_open_ui` | The four aren't on the list of commands that need a photo |
 
