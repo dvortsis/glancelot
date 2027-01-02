@@ -2,7 +2,7 @@
 
 Written for: the lead and the reviewer of batch 21. Implementer: a Claude Code (Opus) subagent. It did not review this packet.
 
-**Its tests are green on Windows, except for one that was skipped, and were green on Linux in batch 21.** Three test functions were red on the way, each through the test itself; the app didn't change for them. The fixes are on `claude/e5-batch21-fix`. The last of them (`91870ec1`) still needs a fresh review and its Linux run. The packet is approved by reading (docs/verification/E5-REQ-REVIEW.md on `claude/review-e5-req`, at the code tip). What is still open is marked "PENDING" below.
+**Merged on January 1, 2027 in PR 171, and its tests are green on Linux and Windows.** Three test functions were red on the way, each through the test itself; the app didn't change for them. The reviews are docs/verification/E5-REQ-REVIEW.md and docs/verification/BATCH-21-REVIEW.md. One thing is still open and marked "PENDING" below: the run with faults on Linux.
 
 | | |
 | --- | --- |
@@ -147,15 +147,18 @@ With the fix (`win-e5-91870ec1`, step "keys"), all 8 programs passed:
 8/8 Test #122: input_layout_ui ..................   Passed   51.57 sec
 ```
 
-`input_layout_ui`: 18 passed, 0 failed, 1 skipped. The skipped one is `theGeneratedKeysAreTheSystemsOwn`: the session over SSH could load none of the layouts, not even the US one.
+`input_layout_ui`: 18 passed, 0 failed, 1 skipped. The skipped one is `theGeneratedKeysAreTheSystemsOwn`: the session over SSH could load none of the layouts, not even the US one. On the machine's own desktop it passed (`desk-b21-011345`, the batch at `0e052ba3`), so the made-up keyboards agree with the real layouts of Windows. That run was before the last fix and had the same one red function as `win-b21-0e052ba3`.
 
 ### Linux with the last fix
 
-<!-- PENDING: results of e5-91870ec1 -->
-**PENDING.** `input_layout_ui` at `91870ec1` waits in the line.
-<!-- /PENDING -->
+`input_layout_ui` passed in two later joined runs whose heads have `91870ec1` in them. Other packets have added to the test file since. Both runs ended red through other programs.
 
-None of my own Linux runs without faults before that one got as far as building. They were taken out of the line when the code changed or when a joined run took their place.
+```text
+b1f6f74c: 124/142 Test #129: input_layout_ui ...................   Passed   34.89 sec
+5952c9a4: 123/178 Test #132: input_layout_ui ...................   Passed   18.44 sec
+```
+
+None of my own Linux runs without faults got as far as building. They were taken out of the line when the code changed or when a joined run took their place.
 
 ## Fail-before evidence
 
@@ -209,8 +212,7 @@ With the guard taken out, `altGrTypesAndRunsNothing` stops at the press itself: 
 
 ## Unverified
 
-- **The Linux runs at `91870ec1`**, until their marked places are filled.
-- **The made-up keyboards against the real Windows layouts.** `theGeneratedKeysAreTheSystemsOwn` was skipped over SSH. A run on the machine's own desktop may load the layouts.
+- **The run with faults on Linux**, until its marked place is filled.
 - **Real keyboards.** The tests run offscreen, where Qt's Windows keyboard code isn't loaded, so no run proves what Windows sends for AltGr. An earlier version had the wrong value for it, and only reading Qt's source showed that.
 - **Real input methods, Alt+Tab and the Windows key while recording**, and holds on a real key. docs/runbooks/keyboards.md has the steps for these and for the layouts.
 - **Linux desktops:** X11, Wayland, and which combinations each desktop keeps.
