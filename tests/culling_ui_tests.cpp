@@ -254,6 +254,7 @@ private slots:
         QVERIFY2(spoken(pane(0)).endsWith("Rated 4 of 5"), qPrintable(spoken(pane(0)))); QVERIFY2(spoken(pane(1)).endsWith("Rated 2 of 5, Picked, Red label"), qPrintable(spoken(pane(1))));
         QVERIFY2(spoken(pane(2)).endsWith("Rejected"), qPrintable(spoken(pane(2))));
         QVERIFY2(barAndFeedback().isEmpty(), qPrintable(barAndFeedback()));
+        QTRY_VERIFY_WITH_TIMEOUT(isWritten(photos[2]), kWait); // or both keys become one write, which has nothing to say
         press(Qt::Key_U); QTRY_VERIFY_WITH_TIMEOUT(!showsInPane(2, "compareRating"), kWait);
         // No other photo came into the window, and the one that isn't compared has nothing.
         QVERIFY(flag(*h, "comparing")); QCOMPARE(h->viewer.filePath(), photos[0]); QCOMPARE(h->viewer.compare()->property("photoCount").toInt(), 3);
