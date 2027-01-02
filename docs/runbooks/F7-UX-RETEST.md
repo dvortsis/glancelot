@@ -35,11 +35,11 @@ if (Test-Path $f7) { Write-Host "$f7 already exists. Rename it first." } else {
 
 | Task | Do this | Pass when |
 | --- | --- | --- |
-| F1 | Press **Ctrl+O** and open `day1\photo-01.jpg`. | The number 1 shows. |
-| F2 | Press **G**, then **Ctrl+F**, type `07`, and open the photo that is left. | One match, then the number 7 shows. |
-| F3 | Clear the filter. Press **Ctrl+B** for the folder panel, **Tab** into it, and open `day2` with the arrows and **Enter**. Then go back with **Alt+Left**. | Both folders show, in order. |
-| F4 | In `day1`, press **Ctrl+Shift+P**, choose **Add current folder to favorites**. Open `day2`, then return to `day1` through the favorite. | You get back with keys only. |
-| F5 | Find the key for renaming with **F1**. | You read **F2** for **Rename**. |
+| Find 1 | Press **Ctrl+O** and open `day1\photo-01.jpg`. | The number 1 shows. |
+| Find 2 | Press **G**, then **Ctrl+F**, type `07`, and open the photo that is left. | One match, then the number 7 shows. |
+| Find 3 | Clear the filter. Press **Ctrl+B** for the folder panel, **Tab** into it, and open `day2` with the arrows and **Enter**. Then go back with **Alt+Left**. | Both folders show, in order. |
+| Find 4 | In `day1`, press **Ctrl+Shift+P**, choose **Add current folder to favorites**. Open `day2`, then return to `day1` through the favorite. | You get back with keys only. |
+| Find 5 | Find the key for renaming with **F1**. | You read **F2** for **Rename**. |
 
 ## Inspect
 
@@ -62,7 +62,7 @@ Open `day1` in the grid (**G**).
 | C1 | **Home**, **Shift+Right**, then **Alt+C**. Press **Right** and **Left** to change side, **L** to move both or one, then **Escape**. | Two photos side by side, the selected side is visible, and **Escape** returns. |
 | C2 | Open `photo-03` and press **3**; **Right**, **X**; **Right**, **P**; **N**. | Stars, rejected and pick show on the photos, and **N** goes to an unmarked one. |
 | C3 | Press **Ctrl+Shift+M** and choose the rejected photos with the arrows and **Enter**. Then choose all again. | Only the rejected photo, then all of them. |
-| C4 | Press **Ctrl+Backspace** and read the question. **Escape** first; then again and confirm. Restore the file from the Recycle Bin. | The question names only the rejected photo. The file comes back with its mark. |
+| C4 | Press **Ctrl+Backspace** and read the question. **Escape** first; then again and confirm. In the Recycle Bin, restore the photo and its `.xmp` file. | The question names only the rejected photo and its `.xmp` file. Both come back, and the mark shows again. |
 
 ## Organise
 
@@ -82,12 +82,16 @@ Still in `day1`.
 | --- | --- | --- |
 | R1 | Open `day2`, go to `3-text.jpg`, then press **Right**. | A clear message, then the next photo. |
 | R2 | With `day2` open, rename `day2` to `day2-gone` in Explorer. Press **Right** a few times. Rename it back and press **F5**. If Explorer refuses the rename, write that down. | A message that says what helps, then the photos again, without restarting. |
-| R3 | Delete one photo in `keepers` with **Delete** and confirm. Restore it from the Recycle Bin. | The file is back and shows. |
-| R4 | Press **Ctrl+Shift+P**, choose **New tab**, and open another folder there. Press **Ctrl+Shift+Esc**, choose `glancelot.exe` and **End task**. Start Glancelot again. | A notice "Glancelot closed unexpectedly while 2 tabs were open." with **Restore**, reachable by **Tab**, brings both back. |
+| R3 | Delete one photo in `keepers` with **Delete** and confirm. Restore it from the Recycle Bin, with its `.xmp` file if one went with it. | The file is back and shows. |
+| R4 | Press **Ctrl+Shift+P**, choose **New tab**, and open another folder there. Press **Ctrl+Shift+Esc**, choose `glancelot.exe` and **End task**. Start Glancelot again from the Start menu. | Both tabs come back by themselves. |
+
+Then **R5**: **End task** once more, and this time start Glancelot by opening a photo: in Explorer, right-click it and choose **Open with > Glancelot**.
+
+**Pass when:** the photo opens, and a notice "Glancelot closed unexpectedly while 2 tabs were open." has a **Restore** button that you can reach with **Tab**. It brings the tabs back beside the photo.
 
 ## In the browser (extra, Docker only)
 
-Only with a Docker server that runs Glancelot as in [DOCKER.md](../DOCKER.md), with copies of test photos as its photo folder. The photo folder is read-only there, so do F2, F3, F5, I1, I2, I4, C1 only, by keyboard, with 200% text. Keys that your browser keeps for itself, such as **Ctrl+N**, are a finding only if no other key does the job. No server? Mark **I don't have that**.
+Only with a Docker server that runs Glancelot as in [DOCKER.md](../DOCKER.md), with copies of test photos as its photo folder. The photo folder is read-only there, so do Find 2, Find 3, Find 5, I1, I2, I4 and C1 only, by keyboard, with 200% text. Keys that your browser keeps for itself, such as **Ctrl+N**, are a finding only if no other key does the job. No server? Mark **I don't have that**.
 
 ## Clean up
 
@@ -99,11 +103,11 @@ Commit from **Settings > About** (the SHA): ______________________   Date: _____
 
 | Task | Pass | Fail | I don't have that | Severity (P1, P2, P3) | Finding ID | What happened |
 | --- | --- | --- | --- | --- | --- | --- |
-| F1 | ☐ | ☐ | ☐ | | | |
-| F2 | ☐ | ☐ | ☐ | | | |
-| F3 | ☐ | ☐ | ☐ | | | |
-| F4 | ☐ | ☐ | ☐ | | | |
-| F5 | ☐ | ☐ | ☐ | | | |
+| Find 1 | ☐ | ☐ | ☐ | | | |
+| Find 2 | ☐ | ☐ | ☐ | | | |
+| Find 3 | ☐ | ☐ | ☐ | | | |
+| Find 4 | ☐ | ☐ | ☐ | | | |
+| Find 5 | ☐ | ☐ | ☐ | | | |
 | I1 | ☐ | ☐ | ☐ | | | |
 | I2 | ☐ | ☐ | ☐ | | | |
 | I3 | ☐ | ☐ | ☐ | | | |
@@ -122,4 +126,5 @@ Commit from **Settings > About** (the SHA): ______________________   Date: _____
 | R2 | ☐ | ☐ | ☐ | | | |
 | R3 | ☐ | ☐ | ☐ | | | |
 | R4 | ☐ | ☐ | ☐ | | | |
-| Browser: F2, F3, F5, I1, I2, I4, C1 | ☐ | ☐ | ☐ | | | |
+| R5 | ☐ | ☐ | ☐ | | | |
+| Browser: Find 2, 3, 5, I1, I2, I4, C1 | ☐ | ☐ | ☐ | | | |
