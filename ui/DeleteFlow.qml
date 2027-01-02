@@ -38,6 +38,7 @@ Item {
     property bool withStars: false
     property var plannedPaths: []
     property var leftOut: ({})
+    property var starsLeft: ({}) // the last such answer without the photos that have stars: what the switch would add
     property int unclear: 0              // that no filter shows
     property int halves: 0               // that stay because of the other file of their pair
     property int settleId: 0
@@ -229,7 +230,7 @@ Item {
         requestFolder = folder || ""
         phase = "planning"
         markFilter = filter; withStars = false; confirming = false; changedText = ""
-        leftOut = ({}); halves = 0
+        leftOut = ({}); starsLeft = ({}); halves = 0
         plan()
         confirmDialog.open()
     }
@@ -276,6 +277,7 @@ Item {
             const switching = deleteWithStars.activeFocus
             flow.halves = 0
             if (flow.markFilter.length) flow.leftOut = now
+            if (flow.markFilter.length && !flow.withStars) flow.starsLeft = now
             if (switching && !deleteWithStars.visible) confirmDialog.focusWithRing(secondary)
             flow.planFor(now.paths)
         }
@@ -616,8 +618,8 @@ Item {
                 UiSwitch {
                     id: deleteWithStars
                     objectName: "deleteWithStars"
-                    readonly property int unread: flow.leftOut.starsUnread || 0
-                    readonly property int photos: (flow.leftOut.stars || 0) + unread
+                    readonly property int unread: flow.starsLeft.starsUnread || 0
+                    readonly property int photos: (flow.starsLeft.stars || 0) + unread
                     visible: photos > 0 || flow.withStars
                     checked: flow.withStars
                     opacity: flow.replanning ? Theme.disabledOpacity : 1 // not disabled: that would take the keyboard away from it

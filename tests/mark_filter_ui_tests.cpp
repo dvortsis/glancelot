@@ -224,7 +224,7 @@ private slots:
         QVERIFY(asks());
         QCOMPARE(culling->filter(), QString("rejected"));
         QCOMPARE(showing(), QStringList({"p2", "p3", "p5", "p6"}));    // the grid behind it has them
-        QCOMPARE(targets(), QStringList({"p2.png", "p2.xmp", "p5.png", "p5.xmp", "p6.png", "p6.xmp"}));
+        QCOMPARE(targets(), QStringList({"p2.png", "p2.png.xmp", "p5.png", "p5.png.xmp", "p6.png", "p6.png.xmp"}));
         // The question says what they are, where they are, and that their sidecars go as well.
         const QString folder = QFileInfo(media.dir.path()).fileName();
         QVERIFY2(question().startsWith("Move 3 rejected photos in “" + folder + "” to the "), qPrintable(question()));
@@ -245,10 +245,10 @@ private slots:
         QVERIFY(seenPart("deleteLeftOut")->property("text").toString().contains("doesn't match"));
         QCOMPARE(bin->taken(), QStringList());
         clickSeen("deleteConfirm");
-        QTRY_COMPARE_WITH_TIMEOUT(bin->taken(), QStringList({"p2.png", "p2.xmp", "p3.png", "p3.xmp", "p6.png", "p6.xmp"}), kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(bin->taken(), QStringList({"p2.png", "p2.png.xmp", "p3.png", "p3.png.xmp", "p6.png", "p6.png.xmp"}), kWait);
         QTRY_VERIFY_WITH_TIMEOUT(!h->fileOperations.busy() && !h->object("deleteConfirmation")->property("visible").toBool(), kWait);
         for (const int i : {0, 3, 4}) QCOMPARE(contentOf(media.path(i)), media.bytes[media.path(i)]);
-        QVERIFY(QFile::exists(media.dir.filePath("p4.xmp")) && QFile::exists(media.dir.filePath("p5.xmp")));
+        QVERIFY(QFile::exists(media.dir.filePath("p4.png.xmp")) && QFile::exists(media.dir.filePath("p5.png.xmp")));
         mark(media.path(0), "rate-2");                                 // nothing holds marks back afterwards
         QVERIFY(allWritten(media));
     }
@@ -266,8 +266,8 @@ private slots:
         clickSeen("deleteConfirm"); if (QTest::currentTestFailed()) return;
         const auto closed = qScopeGuard([this] { QMetaObject::invokeMethod(h->object("deleteResults"), "close"); });
         QTRY_VERIFY_WITH_TIMEOUT(h->object("deleteResults")->property("opened").toBool(), kWait);
-        QCOMPARE(bin->taken(), QStringList({"p3.png", "p3.xmp"}));
-        QVERIFY(QFile::exists(media.path(1)) && QFile::exists(media.dir.filePath("p2.xmp")));
+        QCOMPARE(bin->taken(), QStringList({"p3.png", "p3.png.xmp"}));
+        QVERIFY(QFile::exists(media.path(1)) && QFile::exists(media.dir.filePath("p2.png.xmp")));
         QStringList reasons;
         for (auto* reason : namedAll(h->window, "deleteFailureReason")) reasons << reason->property("text").toString();
         QCOMPARE(reasons.size(), 2);
@@ -297,7 +297,7 @@ private slots:
         QVERIFY(both && both->hasActiveFocus() && !both->property("checked").toBool());
         QCOMPARE(focus.size(), 0); QCOMPARE(seen.size(), 0);
         // With nothing left to switch it goes, and the keyboard is at Cancel, not nowhere.
-        QVERIFY(QFile::remove(media.dir.filePath("p2.xmp")));
+        QVERIFY(QFile::remove(media.dir.filePath("p2.png.xmp")));
         press(Qt::Key_Space); QTRY_VERIFY_WITH_TIMEOUT(deletion()->property("withStars").toBool(), kWait); QVERIFY(asks());
         press(Qt::Key_Space); QTRY_VERIFY_WITH_TIMEOUT(!deletion()->property("withStars").toBool(), kWait); QVERIFY(asks());
         QVERIFY(!seenPart("deleteWithStars"));
@@ -338,7 +338,7 @@ private slots:
     void aSidecarThatGoesTakesItsRejectionAlong() {
         Photos media(3);
         QVERIFY(writeAll(media.dir.filePath("p2.xmp"), contentOf(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/tests/fuzz/corpus/xmp/darktable-list-handwritten.xmp"))));
-        QVERIFY(openGrid(media, 3));
+        QVERIFY(openGrid(media, 4));                   // the grid lists the sidecar as well
         QTRY_COMPARE_WITH_TIMEOUT(tileStars(media.path(1)), -1, kWait);
         const auto role = [&](int which) { return h->fileGrid.data(h->fileGrid.index(h->fileGrid.rowOf(media.path(1))), which); };
         QTRY_COMPARE_WITH_TIMEOUT(role(DirectoryEntryModel::RatingRole), QVariant(-1), kWait); // the row has it from the sidecar
@@ -361,7 +361,8 @@ private slots:
         h->monitor.setControllerWindow(h->window);
         QVERIFY(h->monitor.detachPane("preview", h->viewer.displayManager()->displays().first().id));
         const auto back = qScopeGuard([&] { h->monitor.redockPane("preview"); QTRY_VERIFY_WITH_TIMEOUT(h->canvas()->window() == h->window, kWait); });
-        QTRY_VERIFY_WITH_TIMEOUT(h->canvas()->window() && h->canvas()->window() != h->window && bar->property("detached").toBool(), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(h->canvas()->window() && h->canvas()->window() != h->window, kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(bar->parentItem()->property("detached").toBool(), kWait); // the bar's surface is a part of it
         h->viewer.trigger("delete-current-file");
         QVERIFY(asks());
         QVERIFY(!bar->isEnabled());

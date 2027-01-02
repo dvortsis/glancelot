@@ -50,6 +50,7 @@ const Reasoned kReasoned[] = {
     {"src/app/file_lock.hpp", "", 2, "a lock file beside the settings, a window's state or a journal record"},
     {"src/app/file_operation_service.cpp", "DeleteItem(item.p, sink)", 1, "isTarget has just compared the item with what was checked"},
     {"src/app/file_operation_service.cpp", "if (file.moveToTrash())", 1, "not on Windows"},
+    {"src/app/file_operation_service.cpp", "real_.moveToTrash(target)", 3, "FilesThenSidecars hands on what executeDeletion gives it, which asks about each path right before"},
     {"src/app/mutation_journal.cpp", "CreateFileW(glancelot::detail::systemPath(", 1, "heldOpen opens and closes it to learn whether another program has it; nothing changes"},
     {"src/app/mutation_service.cpp", "::open(target.constData(), O_CREAT", 1, "not on Windows"},
     {"src/app/mutation_service.cpp", "::rename(source.constData(), target.constData())", 1, "not on Windows"},
@@ -73,7 +74,7 @@ const Reasoned kReasoned[] = {
     {"src/app/sidecar_service.cpp", "partial.open(QIODevice::WriteOnly", 1, kRecordedFirst},
     {"src/app/sidecar_service.cpp", "QFile::remove(intent.partialPath);", 1, kRecordedFirst},
     {"src/app/viewer_controller.cpp", "file.open(QIODevice::Append)", 1, "a trace file that a developer names in the environment"},
-    {"src/app/instance_router_line.cpp", "", 10, "a name it has made itself, in its own folder among the settings or in the user's runtime folder"},
+    {"src/app/instance_router_line.cpp", "", 11, "a name it has made itself, in its own folder among the settings or in the user's runtime folder"},
     {"src/app/shell_associations.cpp", "", 6, "not on Windows; the app's own two files in the user's data folder"},
     {"src/app/window_slot.cpp", "", 4, kOwnFolder},
 };

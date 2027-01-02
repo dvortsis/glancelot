@@ -2930,7 +2930,7 @@ private slots:
         QFETCH(QString, what);
         QFETCH(bool, late);
         KeptCopy kept;
-        kept.nameless = true;
+        kept.nameless = what != "in use"; // there the other program keeps it from any name. It can open the copy only once it is closed for one
         kept.late = late;
         QVERIFY2(kept.run(what, move), qPrintable(kept.said));
         QCOMPARE(kept.there.size(), 1);
