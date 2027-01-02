@@ -1,4 +1,5 @@
 #include "glancelot/mutation_service.hpp"
+#include "display_text.hpp"
 #include "../core/read_target.hpp"
 #include "glancelot/seen_files.hpp"
 #include "name_guard.hpp"
@@ -46,6 +47,7 @@ QString clean(const QString& path) {
 }
 
 QString nameIn(const QString& path) { return path.section(QLatin1Char('/'), -1); }
+QString shownName(const QString& path) { return glancelot::detail::displayName(nameIn(path)); } // for sentences
 
 // Why the item at this path isn't renamed, whatever the new name is. Empty when nothing speaks against it.
 QString renameRefusal(const QString& path) {
@@ -169,10 +171,11 @@ bool mayShare(const std::filesystem::path& from, const std::filesystem::path& to
 }
 // The line that the dialog shows before the rename. Nothing is asked, because it may be what the person wants.
 QString sharingText(const Shared& shared, const QString& newName) {
+    using glancelot::detail::displayName;
     QStringList said;
-    if (shared.files.size() == 1) said << QCoreApplication::translate("Rename", "“%1” will share these ratings.").arg(shared.files.front());
-    else if (!shared.files.isEmpty()) said << QCoreApplication::translate("Rename", "“%1” and other files with this name will share these ratings.").arg(shared.files.front());
-    if (!shared.ratings.isEmpty()) said << QCoreApplication::translate("Rename", "“%1” will show the ratings of “%2”.").arg(newName, shared.ratings.join(QStringLiteral("”, “")));
+    if (shared.files.size() == 1) said << QCoreApplication::translate("Rename", "“%1” will share these ratings.").arg(displayName(shared.files.front()));
+    else if (!shared.files.isEmpty()) said << QCoreApplication::translate("Rename", "“%1” and other files with this name will share these ratings.").arg(displayName(shared.files.front()));
+    if (!shared.ratings.isEmpty()) said << QCoreApplication::translate("Rename", "“%1” will show the ratings of “%2”.").arg(displayName(newName), displayName(shared.ratings.join(QStringLiteral("”, “"))));
     return said.join(QLatin1Char(' '));
 }
 // Which of them another file needs as well, by the rule of a delete and a move. Looks at the folder once, if there are any, and shows it to
@@ -228,7 +231,7 @@ QString whyNotAlong(const std::vector<Along>& along, const QString& parent, cons
         given << one.to;
         if (taken) collisions.append(QVariantMap{{"path", one.from}, {"target", one.to}});
         if (!why.isEmpty()) continue;
-        if (taken) why = QCoreApplication::translate("Rename", "The .xmp file with the ratings would be called “%1”, and that name is taken. Choose another name.").arg(nameIn(one.to));
+        if (taken) why = QCoreApplication::translate("Rename", "The .xmp file with the ratings would be called “%1”, and that name is taken. Choose another name.").arg(shownName(one.to));
         else if (!validateName(parent, nameIn(one.to), one.from).value(QStringLiteral("valid")).toBool())
             why = QCoreApplication::translate("Rename", "This name is too long for the .xmp file with the ratings. Choose a shorter one.");
     }
@@ -767,9 +770,9 @@ QVariantMap performRename(const QString& sourcePath, const QString& newName, Jou
             return one == now.end() ? QString() : *one;
         };
         if (const QString name = untold(around.shared.files, confirmed->shared.files); !name.isEmpty())
-            result[QStringLiteral("error")] = QCoreApplication::translate("Rename", "It wasn't renamed, because “%1” has come into this folder and would share these ratings. Press Rename again if that is right.").arg(name);
+            result[QStringLiteral("error")] = QCoreApplication::translate("Rename", "It wasn't renamed, because “%1” has come into this folder and would share these ratings. Press Rename again if that is right.").arg(glancelot::detail::displayName(name));
         else if (const QString ratings = untold(around.shared.ratings, confirmed->shared.ratings); !ratings.isEmpty())
-            result[QStringLiteral("error")] = QCoreApplication::translate("Rename", "It wasn't renamed, because “%1” has come into this folder and it would show those ratings. Press Rename again if that is right.").arg(ratings);
+            result[QStringLiteral("error")] = QCoreApplication::translate("Rename", "It wasn't renamed, because “%1” has come into this folder and it would show those ratings. Press Rename again if that is right.").arg(glancelot::detail::displayName(ratings));
         if (!result.value(QStringLiteral("error")).toString().isEmpty()) return result;
     }
     for (const bool copies : {false, true}) for (const Along& one : along) {
@@ -845,22 +848,22 @@ QVariantMap performRename(const QString& sourcePath, const QString& newName, Jou
     const bool whole = std::all_of(steps.begin(), steps.end(), [](const Step& step) { return step.copies() || step.at == step.from; });
     if (whole) {
         QString error = broken == &photo ? photo.why
-            : QCoreApplication::translate("Rename", "The file keeps its name, because its .xmp file “%1” couldn't be renamed with it. %2").arg(nameIn(broken->from), broken->why);
+            : QCoreApplication::translate("Rename", "The file keeps its name, because its .xmp file “%1” couldn't be renamed with it. %2").arg(shownName(broken->from), broken->why);
         // Our copy has its name and couldn't be removed again. Nothing is lost, but it would be read for a photo that gets that name.
         for (const Step& step : steps) if (step.copies() && step.at == step.to)
-            error += QLatin1Char(' ') + QCoreApplication::translate("Rename", "The copy “%1” couldn't be removed from this folder. Delete it if you don't need it.").arg(nameIn(step.to));
+            error += QLatin1Char(' ') + QCoreApplication::translate("Rename", "The copy “%1” couldn't be removed from this folder. Delete it if you don't need it.").arg(shownName(step.to));
         result[QStringLiteral("error")] = error;
     } else {
         result[QStringLiteral("stranded")] = true; // something isn't under its old name, and only this says what
         if (broken == &photo) {
             result[QStringLiteral("error")] = QCoreApplication::translate("Rename", "The rename stopped halfway, and the old name couldn't be put back. The item is now called “%1”, in “%2”. Nothing in it was changed.")
-                .arg(nameIn(photo.at), QDir::toNativeSeparators(parentDir));
+                .arg(shownName(photo.at), glancelot::detail::displayName(QDir::toNativeSeparators(parentDir)));
             photo.why = result.value(QStringLiteral("error")).toString();
         } else {
             QStringList ratings;
-            for (const Step& step : steps) if (&step != &photo) ratings << nameIn(step.copies() && step.at.isEmpty() ? step.from : step.at);
+            for (const Step& step : steps) if (&step != &photo) ratings << shownName(step.copies() && step.at.isEmpty() ? step.from : step.at);
             result[QStringLiteral("error")] = QCoreApplication::translate("Rename", "The rename stopped halfway, and not every old name could be put back. The file is now called “%1”, and its ratings are in “%2”. Nothing in them was changed.")
-                .arg(nameIn(photo.at), ratings.join(QStringLiteral("”, “")));
+                .arg(shownName(photo.at), ratings.join(QStringLiteral("”, “")));
         }
         if (photo.at == photo.to) { // the program follows it
             result[QStringLiteral("newPath")] = cleanTarget;

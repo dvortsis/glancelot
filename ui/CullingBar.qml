@@ -299,7 +299,7 @@ Item {
             width: Math.min(implicitWidth, parent.width - 2 * Theme.gapMd)
             textFormat: Text.PlainText
             elide: Text.ElideMiddle
-            text: feedback.elsewhere ? bar.host.fillText(qsTr("%1: %2"), [bar.host.leafName(feedback.path), feedback.text]) : feedback.text
+            text: feedback.elsewhere ? bar.host.fillText(qsTr("%1: %2"), [bar.host.shownName(feedback.path), feedback.text]) : feedback.text
             color: Theme.text
             font.pixelSize: Theme.textSmall
         }

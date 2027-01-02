@@ -321,9 +321,9 @@ private slots:
         QCOMPARE(saved["layoutPresets"].toObject()["Future"].toObject(),future);
         QCOMPARE(saved["layoutPresets"].toObject()["Old"].toObject()["note"].toString(),QString("kept"));
         QVERIFY(glancelot::updateSettings([](QJsonObject& s){s["layoutPresets"]=QJsonArray{1,2};}).ok());
-        QVERIFY(!model.savePreset("Anything"));QVERIFY(model.feedback().contains("preserved"));QVERIFY(!model.deletePreset("Anything"));
-        QVERIFY(glancelot::readSettings(saved).ok());QCOMPARE(saved["layoutPresets"],QJsonValue(QJsonArray{1,2}));
-        QCOMPARE(model.presetNames(),(QStringList{"Default","Review","Browse"}));
+        QVERIFY(!model.deletePreset("Anything"));QCOMPARE(model.presetNames(),(QStringList{"Default","Review","Browse"}));
+        QVERIFY(model.savePreset("Anything"));QVERIFY(model.feedback().contains("kept in")); // tests/unreadable_presets_tests.cpp has the rest
+        QCOMPARE(model.presetNames(),(QStringList{"Default","Review","Browse","Anything"}));
         qunsetenv("GLANCELOT_CONFIG_DIR");
     }
     // Review round 1: a pane layout preset that already shared its name with a display workspace preset before names

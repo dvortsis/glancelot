@@ -8,7 +8,7 @@ namespace glancelot::detail {
 // The version of the photo protocol (probe, reply, decoded, revision, error). Every message of the worker carries it as
 // "protocol", errors too, so a viewer paired with a worker of another version can say so. Workers up to December 2026 sent
 // none. Raise it with every change to the arguments, to a message or to the reply. The thumbnail server is separate.
-inline constexpr int kDecodeProtocolVersion = 7;
+inline constexpr int kDecodeProtocolVersion = 8;
 
 // What the worker answers, for a photo and for a thumbnail, about a file whose content is only online: reading it would download
 // it. `--fetch path` reads such a file to its end and keeps nothing of it: "fetching" with "bytes" of "total" now and then, and
@@ -31,6 +31,13 @@ inline constexpr qint64 kMaxHeldBytes = 5 * kMaxPictureBytes;
 // "color" in the worker's "decoded" message for a photo in CMYK that has no usable profile. The viewer tells the person then; the
 // other texts say what is usual.
 inline constexpr char kPlainInk[] = "CMYK without a colour profile; colours may differ";
+
+// The same for a JPEG file without a profile whose EXIF data names Adobe RGB (1998). The information panel says it.
+inline constexpr char kAdobeRgbByExif[] = "Adobe RGB by the EXIF data, converted to sRGB";
+
+// The ends of two errors that the viewer has a sentence of its own for.
+inline constexpr char kEndsEarly[] = "the file ends before the picture does.";
+inline constexpr char kNoValidSize[] = "it has no valid size.";
 
 // The long edges a Fit decode may ask for: the powers of two from kFitBucketMinEdge to kFitBucketMaxEdge.
 constexpr bool isFitBucket(int edge) {

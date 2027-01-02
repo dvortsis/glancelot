@@ -1217,16 +1217,16 @@
         <translation>[À ñéwér vérsîõñ õf Glàñçélõt sàvéd à prését wîth thàt ñàmé. Çhõõsé àñõthér ñàmé.]</translation>
     </message>
     <message>
-        <source>Saved layout presets are unreadable and were preserved; reset settings to save new presets.</source>
-        <translation>[Sàvéd làýõût préséts àré ûñréàdàblé àñd wéré présérvéd; rését séttîñgs tõ sàvé ñéw préséts.]</translation>
-    </message>
-    <message>
         <source>A display workspace preset already uses that name. Choose another name.</source>
         <translation>[À dîsplàý wõrkspàçé prését àlréàdý ûsés thàt ñàmé. Çhõõsé àñõthér ñàmé.]</translation>
     </message>
     <message>
         <source>A newer version of Glancelot saved that preset; it was preserved and not applied.</source>
         <translation>[À ñéwér vérsîõñ õf Glàñçélõt sàvéd thàt prését; ît wàs présérvéd àñd ñõt àpplîéd.]</translation>
+    </message>
+    <message>
+        <source>The preset wasn&apos;t saved: the presets from before can&apos;t be read, and there is no room to keep them elsewhere. Check “%1”, then try again.</source>
+        <translation>[Thé prését wàsñ&apos;t sàvéd: thé préséts frõm béfõré çàñ&apos;t bé réàd, àñd théré îs ñõ rõõm tõ kéép thém élséwhéré. Çhéçk “%1”, théñ trý àgàîñ.]</translation>
     </message>
 </context>
 <context>
@@ -2012,6 +2012,10 @@
     <message>
         <source>Stop the download</source>
         <translation>[Stõp thé dõwñlõàd]</translation>
+    </message>
+    <message>
+        <source>This photo is incomplete: part of its picture data is missing. Look for another copy of the file.</source>
+        <translation>[Thîs phõtõ îs îñçõmplété: pàrt õf îts pîçtûré dàtà îs mîssîñg. Lõõk fõr àñõthér çõpý õf thé fîlé.]</translation>
     </message>
 </context>
 <context>
@@ -4343,6 +4347,18 @@
     <message>
         <source>This photo is only online and couldn&apos;t be downloaded. Check your internet connection and the program that syncs its folder, then try again.</source>
         <translation>[Thîs phõtõ îs õñlý õñlîñé àñd çõûldñ&apos;t bé dõwñlõàdéd. Çhéçk ýõûr îñtérñét çõññéçtîõñ àñd thé prõgràm thàt sýñçs îts fõldér, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>Your saved layout presets couldn&apos;t be read, so the list starts again without them. They are kept in “%1”.</source>
+        <translation>[Ýõûr sàvéd làýõût préséts çõûldñ&apos;t bé réàd, sõ thé lîst stàrts àgàîñ wîthõût thém. Théý àré képt îñ “%1”.]</translation>
+    </message>
+    <message>
+        <source>This photo can&apos;t be shown, because its file ends too early. Copy or download it again, or try another copy.</source>
+        <translation>[Thîs phõtõ çàñ&apos;t bé shõwñ, béçàûsé îts fîlé éñds tõõ éàrlý. Çõpý õr dõwñlõàd ît àgàîñ, õr trý àñõthér çõpý.]</translation>
+    </message>
+    <message>
+        <source>This photo can&apos;t be shown, because its size can&apos;t be read. The file is damaged. Try another copy of it.</source>
+        <translation>[Thîs phõtõ çàñ&apos;t bé shõwñ, béçàûsé îts sîzé çàñ&apos;t bé réàd. Thé fîlé îs dàmàgéd. Trý àñõthér çõpý õf ît.]</translation>
     </message>
 </context>
 <context>
@@ -6832,6 +6848,10 @@
         <source>Only uncompressed colour files of version 2.</source>
         <translation>[Õñlý ûñçõmprésséd çõlõûr fîlés õf vérsîõñ 2.]</translation>
     </message>
+    <message>
+        <source>Converted from Adobe RGB, which the photo&apos;s details name</source>
+        <translation>[Çõñvértéd frõm Àdõbé RGB, whîçh thé phõtõ&apos;s détàîls ñàmé]</translation>
+    </message>
 </context>
 <context>
     <name>CapabilityPage</name>
@@ -7367,6 +7387,14 @@
         <source>This photo is only online.</source>
         <translation>[Thîs phõtõ îs õñlý õñlîñé.]</translation>
     </message>
+    <message>
+        <source>This photo can&apos;t be shown, because its file ends too early. Try another copy of it.</source>
+        <translation>[Thîs phõtõ çàñ&apos;t bé shõwñ, béçàûsé îts fîlé éñds tõõ éàrlý. Trý àñõthér çõpý õf ît.]</translation>
+    </message>
+    <message>
+        <source>This photo can&apos;t be shown, because its size can&apos;t be read. The file is damaged.</source>
+        <translation>[Thîs phõtõ çàñ&apos;t bé shõwñ, béçàûsé îts sîzé çàñ&apos;t bé réàd. Thé fîlé îs dàmàgéd.]</translation>
+    </message>
 </context>
 <context>
     <name>CompareFlow</name>
@@ -7571,6 +7599,18 @@
     <message>
         <source>Download this photo (Enter)</source>
         <translation>[Dõwñlõàd thîs phõtõ (Éñtér)]</translation>
+    </message>
+    <message>
+        <source>Incomplete: part of its picture data is missing</source>
+        <translation>[Îñçõmplété: pàrt õf îts pîçtûré dàtà îs mîssîñg]</translation>
+    </message>
+    <message>
+        <source>Incomplete</source>
+        <translation>[Îñçõmplété]</translation>
+    </message>
+    <message>
+        <source>Part of the picture data is missing. Look for another copy of the file.</source>
+        <translation>[Pàrt õf thé pîçtûré dàtà îs mîssîñg. Lõõk fõr àñõthér çõpý õf thé fîlé.]</translation>
     </message>
 </context>
 <context>

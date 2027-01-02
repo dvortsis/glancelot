@@ -24,6 +24,8 @@ class RecoveryUx final : public QObject {
     Q_PROPERTY(bool folderDenied READ folderDenied NOTIFY changed)
     // The folder that is shown has photos, but only hidden ones, and those are left out.
     Q_PROPERTY(bool onlyHidden READ onlyHidden NOTIFY changed)
+    // INCOMPLETE-PHOTO: the photo that is shown lacks a part of its picture data.
+    Q_PROPERTY(bool incomplete READ incomplete NOTIFY changed)
     // `moving`: the newest move hasn't ended. `waitingFolder`: the folder that it asks for, once that takes long enough to say so.
     // `asking`: nothing is shown meanwhile.
     Q_PROPERTY(bool moving READ moving NOTIFY changed)
@@ -32,6 +34,7 @@ class RecoveryUx final : public QObject {
 public:
     struct Facts {
         bool retryHelps{}, folderLost{}, folderDenied{}, onlyHidden{}, blank{}; // `blank`: nothing is on screen that the open move leaves there
+        bool incomplete{};
         QString skip, formatItem;
         bool operator==(const Facts&) const = default;
     };
@@ -46,6 +49,7 @@ public:
     static QString lostFolderText();
     bool folderDenied() const { return m_facts.folderDenied; }
     bool onlyHidden() const { return m_facts.onlyHidden; }
+    bool incomplete() const { return m_facts.incomplete; }
     bool asking() const { return m_facts.blank && moving(); }
     void set(const Facts& facts);
     static QString formatItemOf(const QString& file);

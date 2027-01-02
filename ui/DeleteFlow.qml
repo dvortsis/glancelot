@@ -63,7 +63,7 @@ Item {
     readonly property int photosGoing: going.photos
     readonly property int sidecarsGoing: going.sidecars
     readonly property string folderName: {
-        const name = host && requestFolder.length > 0 ? host.leafName(requestFolder) || requestFolder : ""
+        const name = host && requestFolder.length > 0 ? displayNames.of(host.leafName(requestFolder) || requestFolder) : ""
         return name.length > 40 ? name.slice(0, 20) + "…" + name.slice(-19) : name
     }
     // And of those that go: photos of a format in which Glancelot doesn't look for the stars given in the camera.
@@ -150,12 +150,12 @@ Item {
                   readOnlyVolume: "It's on a read-only drive.",
                   unsupportedPath: "A name in its path ends in a dot or a space. Rename it with the app or system that made it, then try again.",
                   pathTooLong: "Its path is too long for the " + trashName + ". Shorten the name of a folder above it, then try again.",
-                  pathInsideTooLong: "The path of “" + inside + "” in it is too long for the " + trashName + ". Shorten a folder name in that path, then try again.",
+                  pathInsideTooLong: "The path of “" + displayNames.of(inside) + "” in it is too long for the " + trashName + ". Shorten a folder name in that path, then try again.",
                   notChecked: "Not everything in it could be checked, so it can't be moved. Make sure you can open every folder in it, then try again.",
                   anotherFile: qsTr("It's another file by now, so it stays in place. Check it, then try again."),
                   anotherFolder: qsTr("It's another folder by now, so it stays in place. Check it, then try again."),
                   changedSinceSeen: qsTr("It changed after it was shown here, so it stays in place. Check it, then try again."),
-                  needed: qsTr("It stays in place, because “%1” may need it.").arg(message),
+                  needed: qsTr("It stays in place, because “%1” may need it.").arg(displayNames.of(message)),
                   folderUnread: qsTr("It stays in place, because its folder couldn't be read."),
                   special: "It's a device or system file." })[reason] || "It can't be moved."
     }
@@ -493,7 +493,7 @@ Item {
             const kept = failed.filter(r => r.kept === "needed").length
             if (moved > 0 && kept > 0 && kept === failed.length && !unread)
                 flow.showNotice((moved === 1 ? qsTr("Moved 1 item to the %1. You can restore it from there.").arg(flow.trashName) : qsTr("Moved %1 items to the %2. You can restore them from there.").arg(moved).arg(flow.trashName))
-                                + " " + (kept === 1 ? qsTr("“%1” stays, because another file may need it.").arg(failed[0].name) : qsTr("%1 .xmp files stay, because other files may need them.").arg(kept.toLocaleString(Qt.locale(), "f", 0))), "warning") // a screen reader says it too
+                                + " " + (kept === 1 ? qsTr("“%1” stays, because another file may need it.").arg(displayNames.of(failed[0].name)) : qsTr("%1 .xmp files stay, because other files may need them.").arg(kept.toLocaleString(Qt.locale(), "f", 0))), "warning") // a screen reader says it too
             else if (failed.length === 0)
                 flow.showNotice(moved === 1 ? qsTr("Moved 1 item to the %1. You can restore it from there.").arg(flow.trashName) : qsTr("Moved %1 items to the %2. You can restore them from there.").arg(moved).arg(flow.trashName), "success")
             else if (flow.questionOpen || flow.otherResults) flow.resultsWait = true
@@ -577,12 +577,12 @@ Item {
                             UiIcon { name: modelData.link ? "link" : (modelData.kind === "folder" ? "folder" : "file"); color: Theme.muted }
                             Label {
                                 textFormat: Text.PlainText
-                                text: modelData.name
+                                text: displayNames.of(modelData.name)
                                 elide: Text.ElideMiddle
                                 color: Theme.text
                                 font.pixelSize: Theme.textBody
                                 Layout.fillWidth: true
-                                Accessible.name: modelData.name + (modelData.kind === "folder" ? ", folder" : ", file") + (modelData.link ? ", link" : "")
+                                Accessible.name: text + (modelData.kind === "folder" ? ", folder" : ", file") + (modelData.link ? ", link" : "")
                             }
                             Label { textFormat: Text.PlainText; visible: modelData.link; text: qsTr("link only"); color: Theme.muted; font.pixelSize: Theme.textCaption }
                         }
@@ -671,8 +671,8 @@ Item {
                         required property var modelData
                         spacing: 0
                         Layout.fillWidth: true
-                        Label { textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
-                        Caption { text: flow.rejectionText(modelData.reason, modelData.message, modelData.path) + (!modelData.sidecars ? "" : " " + (modelData.reason === "missing" ? qsTr("Its ratings stay in the folder: %1.") : qsTr("Its ratings stay with it: %1.")).arg(modelData.sidecars)) }
+                        Label { textFormat: Text.PlainText; text: displayNames.of(modelData.name); elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
+                        Caption { text: flow.rejectionText(modelData.reason, modelData.message, modelData.path) + (!modelData.sidecars ? "" : " " + (modelData.reason === "missing" ? qsTr("Its ratings stay in the folder: %1.") : qsTr("Its ratings stay with it: %1.")).arg(displayNames.of(modelData.sidecars))) }
                     }
                 }
                 Caption { visible: flow.rejected.length > flow.shownNames; text: "and " + (flow.rejected.length - flow.shownNames) + " more" }
@@ -793,7 +793,7 @@ Item {
                     spacing: Theme.gapSm
                     Layout.fillWidth: true
                     UiIcon { name: modelData.kept ? "info" : "alert"; color: modelData.kept ? Theme.muted : Theme.danger }
-                    Label { textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; font.weight: Font.Medium; Layout.fillWidth: true }
+                    Label { textFormat: Text.PlainText; text: displayNames.of(modelData.name); elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; font.weight: Font.Medium; Layout.fillWidth: true }
                 }
                 Caption {
                     objectName: "deleteFailureReason"
@@ -803,7 +803,7 @@ Item {
                 }
                 Label {
                     textFormat: Text.PlainText
-                    text: modelData.path
+                    text: displayNames.of(modelData.path)
                     elide: Text.ElideMiddle
                     color: Theme.muted
                     font.family: Theme.monoFamily

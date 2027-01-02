@@ -988,6 +988,8 @@ private slots:
         QTest::newRow("gone") << error("Cannot read this file") << "failed" << "no longer available";
         QTest::newRow("changed") << error("File changed while decoding") << "failed" << "changed while it was opening";
         QTest::newRow("damaged") << error("Image decode failed") << "failed" << "damaged";
+        QTest::newRow("cut short") << error("Image decode failed: the file ends before the picture does.") << "failed" << "ends too early";
+        QTest::newRow("no size") << error("Image decode failed: it has no valid size.") << "failed" << "size can't be read";
         QTest::newRow("no preview") << error("RAW preview extraction failed: none") << "failed" << "RAW file";
         QTest::newRow("beyond the decoder") << error("Image is larger than 256 MiB") << "tooLarge" << "67 megapixels";
         QTest::newRow("something else") << error("?") << "failed" << "went wrong";

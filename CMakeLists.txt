@@ -428,6 +428,10 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/Batch26JoinTests.cmake) # batch 26
   include(cmake/KeysTests.cmake) # BUTTON-SPACE, BACK-STOPS-FOLDER-STEP, KEY-REPEAT-PAN
   include(cmake/ClipboardUiTests.cmake) # CLIPBOARD-FIX; uses a function of the line above
+  include(cmake/AdobeRgbTests.cmake) # ADOBE-RGB-EXIF
+  include(cmake/IncompletePhotoTests.cmake) # INCOMPLETE-PHOTO
+  include(cmake/DisplayNamesTests.cmake) # CLEAN-TEXT; also adds src/app/display_names.hpp to glancelot_platform
+  include(cmake/UnreadablePresetsTests.cmake) # PRESETS-UNREADABLE
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   if(NOT GLANCELOT_FUZZ) # the fuzz target opens no images

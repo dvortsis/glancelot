@@ -122,7 +122,7 @@ Item {
         destinationField.select(destinationField.text.length - name.length, end)
     }
     function present(outcome) {
-        const name = leaf(outcome.destination)
+        const name = displayNames.of(leaf(outcome.destination))
         phase = "ready"
         switch (outcome.status) {
         case "written":
@@ -329,7 +329,7 @@ Item {
                             objectName: "exportPaths"
                             implicitWidth: 120
                             Layout.fillWidth: true
-                            model: [qsTr("Full paths"), qsTr("Relative to “%1”").arg(flow.leaf(flow.rootFolder))]
+                            model: [qsTr("Full paths"), qsTr("Relative to “%1”").arg(displayNames.of(flow.leaf(flow.rootFolder)))]
                             Accessible.name: qsTr("Paths")
                         }
                     }
@@ -416,7 +416,7 @@ Item {
                         objectName: "exportResultText"
                         text: {
                             if (!flow.result) return ""
-                            const name = flow.leaf(flow.result.destination)
+                            const name = displayNames.of(flow.leaf(flow.result.destination))
                             if (flow.result.status === "nothingToExport")
                                 return flow.result.replacing ? qsTr("Nothing could be exported, so “%1” was not changed.").arg(name)
                                                              : qsTr("Nothing could be exported, so “%1” was not created.").arg(name)
@@ -433,7 +433,7 @@ Item {
                     Caption {
                         objectName: "exportResultPath"
                         visible: !flow.nothingExported
-                        text: flow.result ? flow.result.destination : ""
+                        text: flow.result ? displayNames.of(flow.result.destination) : ""
                         wrapMode: Text.WrapAnywhere
                     }
                     ColumnLayout { // items left out, each with its reason
@@ -456,7 +456,7 @@ Item {
                                 required property var modelData
                                 spacing: 0
                                 Layout.fillWidth: true
-                                Label { textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
+                                Label { textFormat: Text.PlainText; text: displayNames.of(modelData.name); elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
                                 Caption { objectName: "exportSkipReason"; text: flow.reasonText(modelData.reason) }
                             }
                         }
@@ -513,7 +513,7 @@ Item {
                     textFormat: Text.PlainText
                     objectName: "exportReplaceQuestion"
                     visible: flow.phase === "replace"
-                    text: flow.result ? qsTr("“%1” already exists. Replace it with this export?").arg(flow.shortName(flow.leaf(flow.result.destination))) : ""
+                    text: flow.result ? qsTr("“%1” already exists. Replace it with this export?").arg(flow.shortName(displayNames.of(flow.leaf(flow.result.destination)))) : ""
                     color: Theme.text
                     font.pixelSize: Theme.textBody
                     wrapMode: Text.Wrap

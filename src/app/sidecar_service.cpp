@@ -1,4 +1,5 @@
 #include "sidecar_service.hpp"
+#include "display_text.hpp"
 #include "../core/link_policy.hpp"
 #include "../core/read_target.hpp"
 #include "../worker/sidecar_protocol.hpp"
@@ -991,7 +992,7 @@ private:
         }
         if (failing && result_.note.isEmpty() && !kept_.told.contains(folder)) {
             kept_.told.insert(folder);
-            result_.note = QCoreApplication::translate("Sidecar", "Your change is saved, but the drive reported an error for the folder “%1”. Check the drive, or make a backup of your photos.").arg(QDir::toNativeSeparators(folder));
+            result_.note = QCoreApplication::translate("Sidecar", "Your change is saved, but the drive reported an error for the folder “%1”. Check the drive, or make a backup of your photos.").arg(glancelot::detail::displayName(QDir::toNativeSeparators(folder)));
         }
         targets_[item.target].said = item.said;
         settle(item.target, code, code == Code::Unconfirmed ? why : held ? intent.backupPath : QString());

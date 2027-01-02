@@ -316,11 +316,11 @@ Item {
     }
     function failureText(error, destination) {
         if (error.startsWith("NotRecorded: ")) return error.substring(13) // a whole sentence, translated by the service
-        const folder = folderOf(destination || "")
+        const folder = displayNames.of(folderOf(destination || ""))
         // An unfinished copy has a temporary name, which nobody would look for in the folder.
         const unfinished = error.match(/\.~gl[0-9a-f]{8}\.tmp/)
         const place = unfinished ? folder + (/[\\/]$/.test(folder) ? "" : folder.includes("\\") ? "\\" : "/") + unfinished[0]
-            : Qt.platform.os === "windows" ? (destination || "").replace(/\//g, "\\") : destination || "" // with its name, which can have a number
+            : displayNames.of(Qt.platform.os === "windows" ? (destination || "").replace(/\//g, "\\") : destination || "") // with its name, which can have a number
         if (error.startsWith("SourceUnknown"))
             return qsTr("The original couldn't be checked after copying. The copy is “%1”. Check the original before you delete anything.").arg(place)
         if (error.startsWith("CopyUnconfirmed") && unfinished)
@@ -403,7 +403,7 @@ Item {
         if (error.startsWith("CannotConfirm")) return qsTr("It wasn't moved, because this drive can't confirm that files are saved. You can copy it there instead.")
         if (error.startsWith("NotConfirmed")) return qsTr("It wasn't moved, because Glancelot couldn't check whether the copy was saved. You can try again, or copy it there instead.")
         if (error.startsWith("Copy verification failed")) return qsTr("The copy didn't match the original, so it was removed. The original is unchanged.")
-        return error
+        return displayNames.of(error)
     }
     // Whether a move stopped partway because the folder isn't known to be the same one any more.
     function stoppedAtFolder(error) { return /^Incomplete: (Missing|Unreadable|Changed|LinkKept|LinkUnknown)/.test(error) }
@@ -714,7 +714,7 @@ Item {
                             UiIcon { name: modelData.link ? "link" : (modelData.kind === "folder" ? "folder" : "file"); color: Theme.muted }
                             Label {
                                 textFormat: Text.PlainText
-                                text: modelData.name
+                                text: displayNames.of(modelData.name)
                                 elide: Text.ElideMiddle
                                 color: Theme.text
                                 font.pixelSize: Theme.textBody
@@ -724,7 +724,7 @@ Item {
                                 textFormat: Text.PlainText
                                 objectName: "transferRenamedTo"
                                 visible: text.length > 0
-                                text: [flow.renamed[modelData.path] ? qsTr("as %1").arg(flow.renamed[modelData.path]) : "", modelData.copied ? qsTr("a copy, it also stays") : ""].filter(part => part).join(", ")
+                                text: [flow.renamed[modelData.path] ? qsTr("as %1").arg(displayNames.of(flow.renamed[modelData.path])) : "", modelData.copied ? qsTr("a copy, it also stays") : ""].filter(part => part).join(", ")
                                 elide: Text.ElideMiddle
                                 color: Theme.muted
                                 font.pixelSize: Theme.textCaption
@@ -755,8 +755,8 @@ Item {
                 id: transferDestination
                 objectName: "transferDestination"
                 visible: flow.phase === "confirm" && !transferSubject.complete
-                text: flow.destinationMissing ? qsTr("This folder no longer exists: %1").arg(flow.summary.destination)
-                                              : qsTr("To %1").arg(flow.summary ? flow.summary.destination : "")
+                text: flow.destinationMissing ? qsTr("This folder no longer exists: %1").arg(displayNames.of(flow.summary.destination))
+                                              : qsTr("To %1").arg(flow.summary ? displayNames.of(flow.summary.destination) : "")
                 wrapMode: Text.WrapAnywhere
             }
             AssetCompanions {
@@ -786,10 +786,10 @@ Item {
                     readonly property string other: first ? first.sharedWith[0] || first.ratings : "" // what it would share them with
                     readonly property bool more: flow.collisions.length > 1
                     text: first && first.arriving ? flow.host.fillText(more ? qsTr("Files from different folders have the same name, such as “%1” and “%2”.")
-                                                                            : qsTr("“%1” and “%2” are from different folders and have the same name."), [other, first.arriving])
-                        : first && more ? qsTr("Files with the same name are already in this folder, such as “%1”.").arg(other)
-                        : first && first.ratings && other !== first.ratings ? flow.host.fillText(qsTr("“%1”, the ratings of “%2”, is already in this folder."), [first.ratings, other])
-                        : !more && flow.collisions.length > 0 ? qsTr("“%1” is already in this folder.").arg(first ? other : flow.collisions[0].name)
+                                                                            : qsTr("“%1” and “%2” are from different folders and have the same name."), [displayNames.of(other), displayNames.of(first.arriving)])
+                        : first && more ? qsTr("Files with the same name are already in this folder, such as “%1”.").arg(displayNames.of(other))
+                        : first && first.ratings && other !== first.ratings ? flow.host.fillText(qsTr("“%1”, the ratings of “%2”, is already in this folder."), [displayNames.of(first.ratings), displayNames.of(other)])
+                        : !more && flow.collisions.length > 0 ? qsTr("“%1” is already in this folder.").arg(displayNames.of(first ? other : flow.collisions[0].name))
                                                        : qsTr("%L1 of these names are already in this folder.").arg(flow.collisions.length)
                     color: Theme.text
                     font.pixelSize: Theme.textSmall
@@ -843,8 +843,8 @@ Item {
                         required property var modelData
                         spacing: 0
                         Layout.fillWidth: true
-                        Label { textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
-                        Caption { text: flow.rejectionText(modelData.reason, modelData.path, modelData.neededBy) + (modelData.sidecars ? " " + qsTr("Its ratings stay with it: %1.").arg(modelData.sidecars) : "") }
+                        Label { textFormat: Text.PlainText; text: displayNames.of(modelData.name); elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
+                        Caption { text: flow.rejectionText(modelData.reason, modelData.path, modelData.neededBy) + (modelData.sidecars ? " " + qsTr("Its ratings stay with it: %1.").arg(displayNames.of(modelData.sidecars)) : "") }
                     }
                 }
                 Caption { visible: flow.rejected.length > flow.shownNames; text: qsTr("and %L1 more").arg(flow.rejected.length - flow.shownNames) }
@@ -1006,7 +1006,7 @@ Item {
                     spacing: Theme.gapSm
                     Layout.fillWidth: true
                     UiIcon { name: modelData.warning ? "info" : "alert"; color: modelData.warning ? Theme.text : Theme.danger }
-                    Label { textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; font.weight: Font.Medium; Layout.fillWidth: true }
+                    Label { textFormat: Text.PlainText; text: displayNames.of(modelData.name); elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; font.weight: Font.Medium; Layout.fillWidth: true }
                     Label { // the state as a word, not only an icon colour
                         textFormat: Text.PlainText
                         objectName: "transferResultState"

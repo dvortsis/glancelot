@@ -123,7 +123,7 @@ Rectangle {
                 id: pane
                 required property int index
                 objectName: "comparePane-" + index
-                readonly property var row: view.rows.length > index ? view.rows[index] : ({ state: "empty", name: "", path: "", tier: "", message: "", scaled: false, opens: true })
+                readonly property var row: view.rows.length > index ? view.rows[index] : ({ state: "empty", name: "", path: "", tier: "", message: "", scaled: false, incomplete: false, opens: true })
                 readonly property string condition: row.state
                 readonly property int place: view.taken.indexOf(index)
                 readonly property bool current: view.session.activePane === index
@@ -133,7 +133,8 @@ Rectangle {
                 readonly property var marks: condition === "empty" || condition === "failed" ? null : (view.culling.revision, view.culling.marksOf(row.path))
                 readonly property int stars: marks && marks.rating !== undefined ? marks.rating : 0
                 readonly property bool raw: condition === "ready" && row.tier === "preview" // only RAW files have that tier
-                readonly property string detail: raw ? qsTr("RAW preview: shows the preview inside the file") : condition === "ready" && row.scaled === true ? qsTr("Scaled: shown with fewer pixels than the photo has") : ""
+                readonly property bool incomplete: condition === "ready" && row.incomplete === true
+                readonly property string detail: incomplete ? qsTr("Incomplete: part of its picture data is missing") : raw ? qsTr("RAW preview: shows the preview inside the file") : condition === "ready" && row.scaled === true ? qsTr("Scaled: shown with fewer pixels than the photo has") : ""
                 readonly property string marksText: [view.flow.grid.starsText(stars), view.flow.grid.markText(marks)].filter(text => text.length > 0).join(", ")
                 readonly property string progress: row.fetching === true ? qsTr("Downloading…") : qsTr("Loading…") // CLOUD-FILES
                 readonly property string trouble: condition === "ready" ? (photo ? photo.rendererError : "") : condition === "loading" ? "" : row.message || ""
@@ -146,7 +147,7 @@ Rectangle {
                 Accessible.focusable: true
                 Accessible.selectable: true
                 Accessible.selected: current
-                Accessible.name: view.host.fillText(qsTr("Photo %1 of %2: %3"), [place + 1, view.taken.length, row.name]) + (marksText.length ? ", " + marksText : "")
+                Accessible.name: view.host.fillText(qsTr("Photo %1 of %2: %3"), [place + 1, view.taken.length, displayNames.of(row.name)]) + (marksText.length ? ", " + marksText : "")
                 Accessible.description: trouble.length ? trouble : condition === "loading" ? progress : detail
                 Keys.onReturnPressed: event => { if (!event.isAutoRepeat) view.flow.enter(index) }
                 Keys.onEnterPressed: event => { if (!event.isAutoRepeat) view.flow.enter(index) }
@@ -181,7 +182,7 @@ Rectangle {
                             objectName: "compareName"
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
-                            text: pane.row.name
+                            text: displayNames.of(pane.row.name)
                             elide: Text.ElideMiddle
                             verticalAlignment: Text.AlignVCenter
                             color: pane.current ? Theme.text : Theme.muted
@@ -199,20 +200,20 @@ Rectangle {
                         Label {
                             textFormat: Text.PlainText
                             objectName: "compareTier"
-                            visible: pane.detail.length > 0 && caption.room >= 260
-                            text: pane.raw ? qsTr("RAW preview") : qsTr("Scaled")
-                            color: Theme.muted
+                            visible: pane.detail.length > 0 && caption.room >= (pane.incomplete ? 180 : 260)
+                            text: pane.incomplete ? qsTr("Incomplete") : pane.raw ? qsTr("RAW preview") : qsTr("Scaled")
+                            color: pane.incomplete ? Theme.text : Theme.muted
                             font.pixelSize: Theme.textCaption
                             Accessible.ignored: true
                             HoverHandler { id: tierHover }
                             ToolTip.visible: tierHover.hovered
                             ToolTip.delay: 600
-                            ToolTip.text: pane.raw ? qsTr("Shows the preview inside the file. The RAW data can have more detail.") : qsTr("Shown with fewer pixels than the photo has. Zoom in for more.")
+                            ToolTip.text: pane.incomplete ? qsTr("Part of the picture data is missing. Look for another copy of the file.") : pane.raw ? qsTr("Shows the preview inside the file. The RAW data can have more detail.") : qsTr("Shown with fewer pixels than the photo has. Zoom in for more.")
                         }
                         Label {
                             textFormat: Text.PlainText
                             objectName: "compareZoom"
-                            visible: pane.condition === "ready" && caption.room >= 180
+                            visible: pane.condition === "ready" && caption.room >= (pane.incomplete ? 260 : 180)
                             text: qsTr("%1%").arg(Math.round((pane.photo ? pane.photo.zoom : 1) * 100))
                             color: Theme.muted
                             font.pixelSize: Theme.textCaption
@@ -228,7 +229,7 @@ Rectangle {
                             cornerRadius: Theme.radiusSmall
                             Layout.preferredWidth: Theme.rowHeight - Theme.gapXs
                             Layout.preferredHeight: Theme.rowHeight - Theme.gapXs
-                            text: view.host.fillText(qsTr("Remove %1 from the comparison"), [pane.row.name])
+                            text: view.host.fillText(qsTr("Remove %1 from the comparison"), [displayNames.of(pane.row.name)])
                             tip: qsTr("Remove from the comparison. The file stays. (Del)")
                             onClicked: view.flow.remove(pane.index)
                         }

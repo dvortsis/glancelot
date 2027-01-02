@@ -114,7 +114,7 @@ ColumnLayout {
             delegate: ColumnLayout {
                 required property var modelData
                 readonly property string reason: root.reasonText(modelData)
-                readonly property string preview: root.previews[modelData.path] && root.previews[modelData.path] !== modelData.name ? root.previews[modelData.path] : ""
+                readonly property string preview: root.previews[modelData.path] && root.previews[modelData.path] !== modelData.name ? displayNames.of(root.previews[modelData.path]) : ""
                 width: rows.width
                 spacing: 0
                 RowLayout {
@@ -123,12 +123,12 @@ ColumnLayout {
                     spacing: Theme.gapSm
                     Label {
                         textFormat: Text.PlainText
-                        text: modelData.name
+                        text: displayNames.of(modelData.name)
                         elide: Text.ElideMiddle
                         color: Theme.text
                         font.pixelSize: Theme.textBody
                         Layout.fillWidth: true
-                        Accessible.name: modelData.name + ", " + root.roleText(modelData.role) + ", " + (modelData.included ? qsTr("Included") : root.excludedLabel)
+                        Accessible.name: text + ", " + root.roleText(modelData.role) + ", " + (modelData.included ? qsTr("Included") : root.excludedLabel)
                     }
                     Label { // a word, never colour alone, says what happens to it
                         textFormat: Text.PlainText

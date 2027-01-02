@@ -5,12 +5,14 @@ import Glancelot
 
 // FAILED-OPEN-CLEAR: over a picture whose file changed on disk into something that can't be read. The picture stays usable
 // below, so this takes no pointer input and no focus, and it stays until the photo can be read again or another one opens.
+// The same place says that a photo is incomplete, as calmly as that is meant.
 // With large text in a small window it grows to the room there is; only then does the rest scroll, by wheel, drag or keys.
 // Tab reaches it only then, and Tab or Escape leaves it.
 Rectangle {
     id: notice
     objectName: "changedPhotoNotice"
     property string text: ""
+    property bool calm: false // INCOMPLETE-PHOTO: something to know about the photo, and not a failure
     property real availableWidth: 0
     property real availableHeight: 0
     readonly property bool overflows: row.implicitHeight > scroller.height + 0.5
@@ -52,7 +54,7 @@ Rectangle {
             id: row
             width: scroller.width - (Theme.gapLg - Theme.gapXxs)
             spacing: Theme.gapSm
-            UiIcon { name: "alert"; color: Theme.danger; Layout.alignment: notice.overflows ? Qt.AlignTop : Qt.AlignVCenter }
+            UiIcon { name: notice.calm ? "info" : "alert"; color: notice.calm ? Theme.muted : Theme.danger; Layout.alignment: notice.overflows ? Qt.AlignTop : Qt.AlignVCenter }
             Label {
                 textFormat: Text.PlainText
                 objectName: "changedPhotoText"

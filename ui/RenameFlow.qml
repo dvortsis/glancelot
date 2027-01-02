@@ -79,10 +79,10 @@ Item {
     // For the question before the window closes: what is running or waits for its turn, by name, and whether something since then
     // didn't end well.
     readonly property bool running: renameRunning !== 0 || folderRunning !== 0 || renameWaiting || folderWaiting
-    readonly property string runningItem: renameRunning !== 0 ? leaf(renameRunningPath) : ""
-    readonly property string runningFolder: folderRunning !== 0 ? folderRunningName : ""
-    readonly property string waitingItem: renameWaiting ? leaf(renameTargetPath) : ""
-    readonly property string waitingFolder: folderWaiting ? newFolderField.text : ""
+    readonly property string runningItem: renameRunning !== 0 ? displayNames.of(leaf(renameRunningPath)) : ""
+    readonly property string runningFolder: folderRunning !== 0 ? displayNames.of(folderRunningName) : ""
+    readonly property string waitingItem: renameWaiting ? displayNames.of(leaf(renameTargetPath)) : ""
+    readonly property string waitingFolder: folderWaiting ? displayNames.of(newFolderField.text) : ""
     property bool endedBadly: false
     // What still has to be read, and waits for the open dialog to close.
     readonly property string waitingText: strandedReports.map(r => r.text).concat(laterNotices.filter(n => n.keep).map(n => n.text)).join("\n")
@@ -327,12 +327,12 @@ Item {
     function tellLater(text, keep, group) { laterNotices = laterNotices.concat([{ text: text, keep: keep, group: group }]); showLater() }
     // For a notice, where whole long names would push its button out of a small window.
     function brief(name) {
-        const letters = Array.from(name) // not UTF-16 units, which would cut some letters in two
-        return letters.length <= 40 ? name : letters.slice(0, 20).join("") + "…" + letters.slice(-19).join("")
+        const shown = displayNames.of(name), letters = Array.from(shown) // not UTF-16 units, which would cut some letters in two
+        return letters.length <= 40 ? shown : letters.slice(0, 20).join("") + "…" + letters.slice(-19).join("")
     }
     // `whole`: as a screen reader says it, with the whole names.
     function foldersUnconfirmed(names, whole) {
-        const said = whole ? names : names.map(brief)
+        const said = whole ? names.map(name => displayNames.of(name)) : names.map(brief)
         if (names.length === 1)
             return host.fillText(qsTr("The folder “%1” was created, but Glancelot couldn't confirm that it is saved, because the drive reported an error earlier. Free some space if the drive is full, then restart Glancelot."), said)
         const more = names.length - 3
@@ -508,7 +508,7 @@ Item {
             Label {
                 id: subjectName
                 textFormat: Text.PlainText
-                text: subject.name
+                text: displayNames.of(subject.name)
                 elide: Text.ElideMiddle
                 color: Theme.text
                 font.pixelSize: Theme.textBody
@@ -520,7 +520,7 @@ Item {
             id: subjectPlace
             textFormat: Text.PlainText
             visible: text.length > 0
-            text: subject.place
+            text: displayNames.of(subject.place)
             elide: Text.ElideMiddle
             color: Theme.muted
             font.pixelSize: Theme.textSmall
