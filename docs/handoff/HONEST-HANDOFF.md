@@ -64,7 +64,7 @@ Limits: a progressive JPEG that ends exactly between two scans gives no warning.
 
 ## CLEAN-TEXT: unusual characters in names
 
-A name can hold characters without a picture of their own, such as a line break or a mark for the direction of the text. They now show as a visible sign (�), on one line, in every place that shows a name or a path: title, tabs, header, tree, breadcrumbs, favourites, tiles, filmstrip, menus, questions, notices, results, the comparison, tooltips, the details and the texts for a screen reader.
+Unusual characters in names, those without a picture of their own, now show as a visible sign (�), on one line, in every place that shows a name or a path: title, tabs, header, tree, breadcrumbs, favourites, tiles, filmstrip, menus, questions, notices, results, the comparison, tooltips, the details and the texts for a screen reader.
 
 - One function does it: `displayName()` in `src/app/display_text.hpp`. QML calls it as `displayNames.of(name)`, a context property that `installViewerContext` sets.
 - Whatever works with a name keeps the true one. Copying a path, or the file name in the details, gives the true one. The field for the folder path and the field for a new name hold the true text too, because they are for editing.
@@ -99,7 +99,8 @@ Design skills: `application-interface-design` and `design-review` were read befo
 | The details don't name it | `capability`: `adobeRgbFromTheDetailsIsNamed` |
 | The decoder doesn't say that a file ends early | `picture_end`, `incomplete_photo_ui`, `failed_open_ui` (`png cut short`) |
 | A comparison doesn't pass it on | `compare_panes` |
-| Names are shown as they are | `display_names`, `display_names_ui`, `metadata_inspector`: `theFileNameIsCopiedAsItIs` |
+| Names are shown as they are | `display_names`, `display_names_ui` |
+| Copying the file name from the details gives the shown one | `metadata_inspector`: `theFileNameIsCopiedAsItIs` |
 
 `portable_settings` lost a row (an import no longer refuses because of presets that can't be read); `unreadable_presets` has the new behaviour. The pins in `failed_open_ui` and `pane_layout` changed for the same kind of reason.
 
