@@ -78,6 +78,34 @@ The ui-design-skills (application-interface-design, layout-spacing, component-ge
 - A sidecar that is only online is downloaded when a mark is written into it. Writing needs its content.
 - `claude/marks-exit`, a later batch, also changes the patience of `SavingMarks.qml`. What it does there has to stay in the handler of the timer, because `mayCloseUnseen()` calls that handler in a window that shows nothing.
 
+## Fixes after the review (`536ea72e..` this head)
+
+For `docs/verification/BATCH-26-JOIN-REVIEW.md` on `claude/review-batch-26`. `lead/integrate-25` is merged in at `8a2e2973`, without a conflict.
+
+| Finding | Now | Test in `batch26_join` |
+|---|---|---|
+| 1. A compared photo is downloaded again | Once its download has ended, whatever came of it, a photo isn't asked for any more. A later change on disk only offers it | `aDownloadThatEndedIsNoWishAnyMore`: a damaged photo, and one that stays only online |
+| 2. A double press on a drive that doesn't answer | The second press counts a second after the warning, and then also when the card is back | `closingUnseenWaitsForTheMarks`, rows "no answer, …" |
+| 3. The other questions | The same second for a rename, a new folder, a paste that is being checked and everything that is still to be read | `closingUnseenCanBeReadFirst`, five rows, and the row "they fail" of the test above |
+
+- **The second of finding 3 is asked for in `onClosing`** (`UnseenClosing.tooSoon()`), not at the two lines that the review names. `TransferFlow.mayClose()` runs before them. It lets the second press through by itself when its question "waiting" is open, and after a rename that failed.
+- **It also covers "Some marks couldn't be saved"**, which is a message to be read like the others, and a message that comes by itself: the second begins when it is said.
+- What closes the window by itself isn't held up: `asked` is taken back before `TransferFlow` closes it.
+- `closingWhileFilesAreMoved` in `tests/render_reuse_tests.cpp` closed the window right after a message came. It now closes it until it is gone.
+- All four cases of finding 2, a stuck drive each time: too soon without a picture, later without one, too soon with the card back, later with the card back. Without a loss (`askedUnseen` is 0) closing once more is enough, as before; `aDriveThatDoesntAnswerLetsTheWindowClose` in `culling_ui` has that.
+
+### For 1.1
+
+1. **One stuck download holds up the other panes** (note 6). Panes download one photo at a time, without a limit to how long.
+2. For a moment after a download, a mark goes to the photo before it (note 4).
+3. Esc in the tree's address field stops a download only at the second press (note 5).
+4. Two rare cases in which a photo is offered instead of downloaded (note 7): another program renames it meanwhile, or `previewDebounce` ends when the picked photo is open already.
+5. `aReadyDecoderTakesTheWord` doesn't show that the version is used (note 8).
+6. Found with these fixes: while files are being copied or moved and nothing can be drawn, the first press stops, the second warns, and a third counts at once, so a held key can leave an unfinished copy. The same second belongs there.
+7. Found with these fixes: a damaged photo that was on the drive when it was compared had no download. If its space is freed during the comparison, it is downloaded once without a press.
+
 ## Runs
 
 Queued for the head of this branch: the full Linux suite, and a run with thirteen faults in the joined code. In that one each function of the new test has to fail, and so do `nothingLiesOverTheDownload` and `thePreferencesAreRead`. Two things have no fail-before run: `retryHelps` in `aFailureSaysWhatHelps`, and Esc in the grid while both a folder and a download are waited for, which has no test. Not known until then: everything here. Only Windows can show the files of a real sync program, the creation times in `file_operations.cpp`, and whether a freed file is another version (`aFreedFileIsAnotherVersion`, and its line "ALLOCATED"). What a real loss of the graphics card does stays with the physical runbook.
+
+For the fixes two more are queued, `fix-plain` and `fix-faults`. Nothing of them has been compiled yet. In the plain run everything has to be green. With the faults only `batch26_join` runs, and red are both rows of `aDownloadThatEndedIsNoWishAnyMore`, all five of `closingUnseenCanBeReadFirst`, and of `closingUnseenWaitsForTheMarks` the rows "they fail" and the two with "no answer". All other functions stay green. The faults of a row show that the early press is refused. That a later press closes the window is checked in the plain run only.
