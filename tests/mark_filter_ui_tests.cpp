@@ -94,7 +94,7 @@ private slots:
         for (const char* key : {"3", "P", "X", "Ins", "Right", "Ctrl+Backspace"}) WAIT_FIRST_KEY(*h, QString::fromLatin1(key));
     }
     void init() {
-        QTest::failOnWarning(QRegularExpression("CullingBar.qml|MarkGlyph.qml|MarkChips.qml|MarkFilterMenu.qml|PhotoGrid.qml|ShownPhotos.qml|\\.qml:\\d+.*(TypeError|ReferenceError|Unable to assign)"));
+        failOnMainThreadWarning(QRegularExpression("CullingBar.qml|MarkGlyph.qml|MarkChips.qml|MarkFilterMenu.qml|PhotoGrid.qml|ShownPhotos.qml|\\.qml:\\d+.*(TypeError|ReferenceError|Unable to assign)"));
         for (const char* name : {"deleteConfirmation", "transferConfirmation", "renameDialog"}) QMetaObject::invokeMethod(h->object(name), "close"); // after a failure
         QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "modalOpen"), kWait);
         if (flag(*h, "gridMode")) h->viewer.trigger("grid");

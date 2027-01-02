@@ -23,7 +23,7 @@ struct Folder {
     }
 };
 // Every control of the header, in the order from left to right.
-const QStringList kControls{"gridParent", "gridInvertSelection", "gridClearSelection", "gridMoveToTrash", "gridKind-folder", "gridKind-image", "gridKind-file", "gridOpenFilterButton"};
+const QStringList kControls{"gridParent", "gridInvertSelection", "gridClearSelection", "gridMoveToTrash", "gridKind-folder", "gridKind-image", "gridKind-file", "gridMarkFilterButton", "gridOpenFilterButton"};
 QString textsIn(QQuickItem* root) {
     QStringList texts;
     QList<QQuickItem*> pending{root};
@@ -231,7 +231,8 @@ private slots:
             look(with + ", no match");
             plain(); QVERIFY(listed(kItems));
         }
-        for (const auto& name : kControls) QVERIFY2(seen.contains(name), qPrintable(name + " never showed"));
+        QVERIFY2(seen.contains("gridMarkFilterButton") || width != 1180, "in this width there is room for it"); // where there is none, the filter's line has it
+        for (const auto& name : kControls) QVERIFY2(seen.contains(name) || name == "gridMarkFilterButton", qPrintable(name + " never showed"));
         QVERIFY2(moved.isEmpty(), qPrintable(moved.join("; ")));
     }
 
@@ -256,7 +257,7 @@ private slots:
             for (const auto& id : kControls) {
                 auto* control = named(h->window, id); QVERIFY2(control, qPrintable(id));
                 if (!control->isVisible()) {
-                    QVERIFY2(count < 2 || id.startsWith("gridKind"), qPrintable(id + " is hidden"));
+                    QVERIFY2(count < 2 || id.startsWith("gridKind") || id == "gridMarkFilterButton", qPrintable(id + " is hidden"));
                     continue;
                 }
                 const QRectF box = inScene(control);
