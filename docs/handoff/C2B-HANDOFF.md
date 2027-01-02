@@ -2,7 +2,7 @@
 
 - **Branch:** `claude/c2b`, PR [dvortsis/glancelot#186](https://github.com/dvortsis/glancelot/pull/186) (draft), against `claude/grid-look`
 - **Exact base:** `f4a8ead55ddfa98e3f20d7c139dca559396b4d21`, the tip of `claude/grid-look` (PR 184)
-- **Code tip:** `5c40afa2f24d3acd9ccda0bd8257cc411f6ba513`. Only this document changed after it
+- **Code tip:** `35481c781848d174e6a0f7e8933ac2a8387b2f40`. Only this document changed after it
 - **State:** nothing has been compiled or tested yet. A Linux test run and a fault run are queued on the code tip, and the Windows runs are planned. See "Tests"
 
 | Commit | What |
@@ -10,6 +10,7 @@
 | `5eef2691` | the tag and the filter |
 | `57c59e43` | the file commands for the filtered photos, and marks that go before a file command |
 | `5c40afa2` | the dialog says when it reads the marks at the confirmation; a failed UI test leaves no dialog open |
+| `35481c78` | stars inside a photo that can't be read, or that nobody looks for; tests that cancel a waiting command |
 
 ## What a person sees
 
@@ -26,7 +27,7 @@
 **Commands for all photos that the filter shows**
 - "Move the rejected photos to the Recycle Bin" (**Ctrl+Backspace**), and without a key: move to the Recycle Bin, copy, cut, and copy the paths of all shown photos. They are in the filter's menu with their number, and in the command list. **Delete**, **Ctrl+C** and **Ctrl+X** mean what they meant.
 - They need the grid in view, a filter and no selection. Otherwise they say what is missing and do nothing. From the photo alone, Ctrl+Backspace opens the grid with the rejected photos; pressed again, it asks.
-- The confirmation is the existing one. It says how many photos stay and why, and has a switch for rejected photos that also have stars. It is off each time.
+- The confirmation is the existing one. It says how many photos stay and why, and has a switch for rejected photos that have stars or may have some. It is off each time. For CR3, RAF, ORF and RW2 it says for how many photos stars given in the camera aren't known.
 - If a mark changes while the question is open, nothing is moved. The question stays with a new list and says so.
 
 **Marks and file commands at the same time**
@@ -50,7 +51,25 @@
 | Hidden stars, from a rating before the rejection, count as stars | the person gave them | |
 | The marks are read again at the confirmation too, not only for the plan | the question can stay open for long | |
 
-What a photo's own file says about its stars has a gap. See "Open questions for the lead".
+### Stars inside a photo (decided by the lead)
+
+The header reader now passes on what the file itself says, as `MetaKeys::ownStars`:
+
+| The file | "Delete rejected photos" | Filters |
+|---|---|---|
+| has something that points to a rating and can't be read, or its metadata goes on past the 64 KB that are read, or it is damaged | stays, with a reason of its own. The switch includes it | unknown: neither Unreviewed nor any number of stars |
+| is of a format in which nobody looks for stars (CR3, RAF, ORF, RW2) | goes, and one line says for how many photos that is so | has none |
+| has nothing that points to a rating, such as an ordinary PNG | goes | has none |
+
+Details that follow from it:
+
+- Formats that the reader doesn't recognise, such as HEIC and AVIF, count as not searched too.
+- The Rejected filter can't show a photo without a sidecar whose rating can't be read, because that could be a rejection. It is counted behind the sign.
+- "Next unreviewed" still stops at a photo whose stars can't be read. Only the filter leaves it out.
+- If a sidecar rejects the photo and says "0 stars", the photo's own stars still keep it back. The sidecar's answer doesn't tell 0 from "not known" here, so the careful reading counts.
+- A mistake of the first version is fixed: in the app a sidecar's rejection took the place of the rating inside, so stars inside a rejected photo weren't noticed. `onlyCertainRejectionsAreTaken` now runs with the sidecars' say installed, as the app does.
+
+**Metadata past 64 KB in a JPEG isn't looked up.** Going on by the segment lengths would be little code, but it reads past `kMaxReadBytes`. META-ROLES promises that nothing does, a test in `meta_roles` holds it, and each read is admitted for that many bytes. So these photos are in the first row of the table. How often cameras write such files is unverified. The same goes for RAW files that are TIFF inside (CR2, NEF, ARW, DNG) if their XMP block lies past 64 KB: all of them would then stay, and be missing from Unreviewed. One real file of each is needed before the release. If it is common, a second read only for this command and the filters would help, without touching the sort order's reading.
 
 ## Files changed, against the grant
 
@@ -64,13 +83,15 @@ What a photo's own file says about its stars has a gap. See "Open questions for 
 - `tests/shortcuts_help_tests.cpp`: the numbers of rows
 - `CMakeLists.txt`: one include line and the two new QML files
 
+Granted later, for the stars inside a photo: `src/app/metadata_keys.cpp` and `.hpp`. With them `tests/meta_roles_tests.cpp`, a new column and rows, and `docs/contracts/META-ROLES.md`, the copy of the struct. The lead has accepted the edits in the list above.
+
 New: `src/app/mark_filter.hpp`, `ui/MarkFilterMenu.qml`, `ui/ShownPhotos.qml`, `cmake/MarkFilterTests.cmake` and two tests.
 
 **Added to a shared header**, `include/glancelot/directory_entry_model.hpp`: `setPhotoPass(std::shared_ptr<const QSet<QString>>)` and `Q_INVOKABLE QStringList photoPaths() const`. Nothing was changed or removed.
 
 ## Tests
 
-**Queued on Linux, on the code tip, expected green** (`ctest` names): `about_page_ui`, `animation_visibility_ui`, `asset_group_ui`, `b1_followup_opened_ui`, `b1_followup_targets_ui`, `b1_followup_ui`, `backdrop_keep_ui`, `cache`, `capability`, `capability_ui`, `close_clean_slow`, `command_handlers_ui`, `command_list_ui`, `command_routing`, `compare_panes`, `compare_panes_ui`, `contrast_ui`, `copy_move`, `culling_controller`, `culling_large_ui`, `culling_pairs_ui`, `culling_ui`, `decode_tier`, `diagnostics_folder_ui`, `dialog_frame_ui`, `directory_model`, `export_question_ui`, `export_ui`, `failed_open_ui`, `file_opening_ui`, `filter`, `folder_grid`, `folder_panel_ui`, `folder_tree`, `fs_watch_ui`, `grid_density`, `grid_header_ui`, `grid_search`, `handed_paths`, `hidden_items_ui`, `high_contrast_ui`, `info_pane_ui`, `input_layout_ui`, `input_ui`, `io_scheduler`, `kept_files_clear_ui`, `lasting_notice_ui`, `layout_presets_ui`, `literal_text_ui`, `long_paths`, `long_paths_ui`, `mark_filter`, `mark_filter_ui`, `menu_target_ui`, `meta_roles`, `meta_roles_ui`, `metadata_inspector_ui`, `monitor_customization`, `monitor_customization_ui`, `monitor_output`, `mutation`, `open_filter_ui`, `open_in_file_manager_ui`, `operation_journal_ui`, `pathbar_ui`, `perf_enum`, `perf_enum_ui`, `portable_settings`, `rating_badge_ui`, `recovery`, `recovery_controller`, `recovery_moves`, `recovery_ux`, `reference_pin`, `reference_pin_native`, `restart_report_ui`, `shortcuts_help`, `shown_file_identity`, `shown_file_identity_ui`, `stack_confirm_ui`, `step_without_listing`, `tab_file_name_ui`, `tabs_recovery`, `tabs_recovery_slow`, `themes`, `translation_coverage_ui`, `ui_settings`, `viewer_acceptance`, `window_slots`, and the four split runs of `b1_followup_opened_ui`.
+**Queued on Linux, on the code tip, expected green** (`ctest` names): `about_page_ui`, `animation_visibility_ui`, `asset_group_ui`, `b1_followup_opened_ui`, `b1_followup_targets_ui`, `b1_followup_ui`, `backdrop_keep_ui`, `cache`, `capability`, `capability_ui`, `close_clean_slow`, `command_handlers_ui`, `command_list_ui`, `command_routing`, `compare_panes`, `compare_panes_ui`, `contrast_ui`, `copy_move`, `culling_controller`, `culling_large_ui`, `culling_pairs_ui`, `culling_ui`, `decode_tier`, `diagnostics_folder_ui`, `dialog_frame_ui`, `directory_model`, `export_question_ui`, `export_ui`, `failed_open_ui`, `file_opening_ui`, `filter`, `folder_grid`, `folder_panel_ui`, `folder_tree`, `fs_watch_ui`, `grid_density`, `grid_header_ui`, `grid_search`, `handed_paths`, `hidden_items_ui`, `high_contrast_ui`, `info_pane_ui`, `input_layout_ui`, `input_ui`, `io_scheduler`, `kept_files_clear_ui`, `lasting_notice_ui`, `layout_presets_ui`, `literal_text_ui`, `long_paths`, `long_paths_ui`, `mark_filter`, `mark_filter_ui`, `menu_target_ui`, `meta_roles`, `meta_roles_ui`, `metadata_inspector_ui`, `monitor_customization`, `monitor_customization_ui`, `monitor_output`, `mutation`, `open_filter_ui`, `open_in_file_manager_ui`, `operation_journal_ui`, `pathbar_ui`, `perf_enum`, `perf_enum_ui`, `portable_settings`, `rating_badge_ui`, `raw_dates`, `recovery`, `recovery_controller`, `recovery_moves`, `recovery_ux`, `reference_pin`, `reference_pin_native`, `restart_report_ui`, `shortcuts_help`, `shown_file_identity`, `shown_file_identity_ui`, `sidecar_write`, `stack_confirm_ui`, `step_without_listing`, `tab_file_name_ui`, `tabs_recovery`, `tabs_recovery_slow`, `themes`, `translation_coverage_ui`, `ui_settings`, `viewer_acceptance`, `window_slots`, and the four split runs of `b1_followup_opened_ui`.
 
 That is every program that compiles a changed file, and the ones that only load the changed QML files.
 
@@ -78,10 +99,11 @@ That is every program that compiles a changed file, and the ones that only load 
 
 | Program | Red |
 |---|---|
-| `mark_filter` | `eachFilterShowsItsPhotos` (rows rejected and unmarked), `nothingCountsAsUnmarkedBeforeItIsRead`, `aTagIsInNoFile`, `aTagGoesWithItsPhoto`, `aMarkedPhotoStaysUntilThePersonGoesOn` (both rows), `aRefreshKeepsWhatShows`, `theFilterEndsWithTheFolderUnlessItIsPinned`, `theGridFollowsInPlace`, `onlyCertainRejectionsAreTaken`, `aFileCommandWaitsForTheMark`, `aPhotoOnItsWayTakesNoMark`, `aHalfThatIsNotChosenKeepsItsPair` |
-| `mark_filter_ui` | `aTagWritesNoFile`, `theGridShowsWhatTheFilterSays`, `nextGoesOnFromThePhotoThatWasMarked`, `oneKeyAfterTheOtherInTheGrid`, `theFilterIsInReach` (both rows), `rejectedPhotosGoThroughTheConfirmation`, `aPairIsNotTakenForOneHalf`, `theWordsSayWhatIsTaken`, `aMarkThatWaitsIsInTheList` (three rows) |
+| `mark_filter` | `eachFilterShowsItsPhotos` (rows rejected and unmarked), `nothingCountsAsUnmarkedBeforeItIsRead`, `aTagIsInNoFile`, `aTagGoesWithItsPhoto`, `aMarkedPhotoStaysUntilThePersonGoesOn` (both rows), `aRefreshKeepsWhatShows`, `theFilterEndsWithTheFolderUnlessItIsPinned`, `theGridFollowsInPlace`, `onlyCertainRejectionsAreTaken`, `aFileCommandWaitsForTheMark`, `aPhotoOnItsWayTakesNoMark`, `aHalfThatIsNotChosenKeepsItsPair`, `whatNobodyKnowsAboutStars` (all nine rows) |
+| `mark_filter_ui` | `aTagWritesNoFile`, `theGridShowsWhatTheFilterSays`, `nextGoesOnFromThePhotoThatWasMarked`, `oneKeyAfterTheOtherInTheGrid`, `theFilterIsInReach` (both rows), `rejectedPhotosGoThroughTheConfirmation`, `aPairIsNotTakenForOneHalf`, `theWordsSayWhatIsTaken`, `aMarkThatWaitsIsInTheList` (three rows), `theConfirmationSaysWhatNobodyKnows`, `aCancelledCommandStaysCancelled` (three rows), `cancelAfterAgreeingMovesNothing` |
+| `meta_roles` | `aMissingFileFails`, and of `whetherTheRatingIsKnown` the rows: CR3, RAF, ORF, RW2, no picture, the three damaged ones and the damaged JPEG, JPEG with its frame past the limit, another prefix, no whole number, EXIF 0 with an XMP rating that is no whole number, EXIF 99, PNG with its pixels past the limit, PNG with a text across the limit, WebP with XMP or EXIF announced and past the limit |
 
-Failure and cancellation: a contradiction, an unreadable sidecar, a mark taken back while the question is open, a write that doesn't get on, a selection, no filter, a set of which one half isn't rejected. No test cancels a command while it waits for a mark; the dialog's Cancel then drops the answer.
+Failure and cancellation: a contradiction, an unreadable sidecar, a mark taken back while the question is open, a write that doesn't get on, a selection, no filter, a set of which one half isn't rejected. Cancel while delete, move or rename waits for a mark, and after the person has agreed to a deletion.
 
 ## Unverified
 
@@ -91,16 +113,10 @@ Failure and cancellation: a contradiction, an unreadable sidecar, a mark taken b
 
 ## Likely conflicts
 
-`ui/PhotoGrid.qml` and `src/app/viewer_controller.cpp` with PR 185; `ui/DeleteFlow.qml` and `src/app/directory_entry_model.cpp` with PR 166; `ui/TransferFlow.qml` with PR 170; `ui/Main.qml` with PR 163. `translations/glancelot_en_XA.ts` with most: regenerate it.
+`ui/PhotoGrid.qml` and `src/app/viewer_controller.cpp` with PR 185; `ui/DeleteFlow.qml` and `src/app/directory_entry_model.cpp`, `src/app/metadata_keys.cpp`, `tests/meta_roles_tests.cpp` and `docs/contracts/META-ROLES.md` with PR 166; `ui/TransferFlow.qml` with PR 170; `ui/Main.qml` with PR 163. `translations/glancelot_en_XA.ts` with most: regenerate it.
 
 ## Open questions for the lead
 
-**A rating inside a photo that the details reader doesn't see.** "Delete rejected photos" keeps back photos that have stars, and "Unreviewed" those without. Both count "none found" as none, as the tiles and "next unreviewed" do. But the reader can miss one:
-
-- it looks at the first 64 KB of a file. A PNG, a WebP or a JPEG with large metadata is often not read to its end
-- a value of an unusual form is left aside
-- CR3, RAF, ORF and RW2 files are searched for the date only
-
-`MetaKeys::ratingKnown` is false in all of these cases, and can't tell a likely rating from an ordinary large file. If the command kept all of them back, it would keep back most PNG files. So they go if the person rejected them, and nothing says that there may be stars. They go to the trash, not for good. To tell the cases apart, `src/app/metadata_keys.*`, which isn't in this grant, would have to pass on its `hidden`. Should it?
+None.
 
 UI skills: `application-interface-design`, `layout-spacing`, `responsive-layout` and `iconography-ui` were read.
