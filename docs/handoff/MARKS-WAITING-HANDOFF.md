@@ -78,8 +78,6 @@ The plain run has `marks_waiting`, `kept_marks`, `kept_marks_ui`, `culling_contr
 
 ## Known gaps
 
-- If the drive with the settings takes longer than two seconds, a sidecar is written before the file knows of it.
-- A photo that is marked again in the first moment of a start, before the file of an earlier run has been read, isn't held back for the file.
 - Programs of others: as in `MARKS-AT-FORCED-EXIT-HANDOFF.md`.
 
 `ui-design-skills`: no control, text or layout changes, so none was needed.

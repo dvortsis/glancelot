@@ -4,6 +4,7 @@
 #include <QtTest>
 #include <QGuiApplication>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QScopeGuard>
 #include <QSemaphore>
 #include <QTemporaryDir>
@@ -352,12 +353,12 @@ private slots:
         QVERIFY(rig.start());
         QCOMPARE(rig.offers.size(), 1);
         rig.atWrite = [&] { const std::lock_guard lock(mutex); atWrite = contentOf(rig.config() + "/marks-to-save-1.json"); };
-        QCOMPARE(rig.culling->mark("rate-3", rig.photos), 1);
+        QCOMPARE(rig.culling->mark("rate-4", rig.photos), 1);            // not the 3 that the sidecar has: nothing would be written
         QTRY_VERIFY_WITH_TIMEOUT(rig.isQuiet() && rig.files().isEmpty(), kWait);
         const std::lock_guard lock(mutex);
         const auto known = kept_marks::decode(atWrite);
         QVERIFY(known);
-        QCOMPARE(wordsOf(known->marks), QStringList({"p00.jpg stars 3"}));
+        QCOMPARE(wordsOf(known->marks), QStringList({"p00.jpg stars 4"}));
     }
     // The drive with that file hangs. The marks are saved all the same.
     void aFileThatHangsHoldsNothingUp() {
@@ -442,7 +443,9 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(rig.culling->keptOffered(), !kept.isEmpty(), kWait);
         QCOMPARE(rig.culling->keptDamaged(), QString());
         QStringList names = QDir(rig.config()).entryList({"marks-to-save-*"}, QDir::Files | QDir::Hidden);
-        names.removeIf([](const QString& name) { return name.endsWith(".lock"); });
+        // One of 64 leftovers has no capital letter in its name and stays. What goes is in whatIsHalfWrittenGoes().
+        static const QRegularExpression small("\\.json\\.[a-z]{6}$");
+        names.removeIf([](const QString& name) { return name.endsWith(".lock") || small.match(name).hasMatch(); });
         QCOMPARE(names, kept.isEmpty() ? QStringList() : QStringList({"marks-to-save-1.json"}));
     }
     // Only what a window has left that is gone, and nothing that a person has put there.
