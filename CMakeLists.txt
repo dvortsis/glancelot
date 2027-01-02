@@ -419,6 +419,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/B9Tests.cmake) # B9 (F057)
   include(cmake/PersistedFormatTests.cmake) # F6
   include(cmake/QmlMemoryStartTests.cmake) # QML-GC-CRASH
+  include(cmake/WindowStartTests.cmake) # WINDOW-START-COST
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   if(NOT GLANCELOT_FUZZ) # the fuzz target opens no images
