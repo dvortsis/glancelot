@@ -81,11 +81,11 @@ private slots:
         Animation media; QVERIFY(openAnimation(media));
         if (name == "compareFit") QVERIFY(compared({media.gif, media.path(0)}));
         if (name.startsWith("culling")) { press(Qt::Key_3); QTRY_COMPARE_WITH_TIMEOUT(shownStars(), 3, kWait); } // brings its bar
-        if (name.startsWith("deleteNotice")) QMetaObject::invokeMethod(h->object("deleteFlow"), "keepNotice", Q_ARG(QVariant, "A message that stays."), Q_ARG(QVariant, "warning"));
+        if (name.startsWith("deleteNotice")) QMetaObject::invokeMethod(h->object("deleteFlow"), "keepNotice", Q_ARG(QVariant, QString("A message that stays.")), Q_ARG(QVariant, QString("warning")));
         QPointer<QQuickItem> button; QTRY_VERIFY_WITH_TIMEOUT((button = part(qPrintable(name))) && button->isVisible(), kWait);
         button->forceActiveFocus(Qt::TabFocusReason);
         QTRY_VERIFY_WITH_TIMEOUT(button->hasActiveFocus() && button->property("visualFocus").toBool(), kWait);
-        QSignalSpy clicked(button, SIGNAL(clicked())), played(h->viewer.animationController(), SIGNAL(playingChanged()));
+        QSignalSpy clicked(button.data(), SIGNAL(clicked())), played(h->viewer.animationController(), SIGNAL(playingChanged()));
         press(Qt::Key_Space);
         QCOMPARE(clicked.size(), 1); QCOMPARE(played.size(), 0);
         QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(media.gif).exists() && isWritten(media.gif), kWait);
