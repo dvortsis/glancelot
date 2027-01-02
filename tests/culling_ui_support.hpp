@@ -71,14 +71,18 @@ struct CullingWindow {
     QVariant marks(const QString& path, const char* what) const { return culling->marksOf(path).value(what); }
     bool isWritten(const QString& path) const { return !h->viewer.sidecarService()->pendingEdit(path).has_value(); }
     // What the file says, past everything the window knows.
-    int inFile(const QString& path) const {
-        const auto said = h->viewer.sidecarService()->reader()({path}, {});
-        return said.size() == 1 && said.front().known ? int(said.front().rating().value_or(-100)) : -100;
+    using Answer = std::vector<sidecar::PhotoMarks>;
+    Answer askFile(const QString& path) const { return h->viewer.sidecarService()->reader()({path}, {}); }
+    static int starsIn(const Answer& said) { return said.size() == 1 && said.front().known ? int(said.front().rating().value_or(-100)) : -100; }
+    static QString nameOf(const Answer& said) {
+        if (said.size() != 1) return "no answer";
+        return !said.front().known ? "unknown" : said.front().sidecars.isEmpty() ? "no sidecar" : said.front().hasStars ? "stars" : "no stars";
     }
-    // For the message of a check that failed: the last write of this photo, its sidecar at this moment, and what a reader says now and later.
-    QString reportOn(const QString& path) const {
+    int inFile(const QString& path) const { return starsIn(askFile(path)); }
+    // For the message of a check that failed: the last write of this photo, its sidecar at this moment, and what a reader said and says later.
+    QString reportOn(const QString& path, const Answer& first) const {
         const QFileInfo photo(path);
-        QStringList report{"files: " + QDir(photo.path()).entryList({photo.completeBaseName() + ".*", "*.tmp"}, QDir::Files | QDir::Hidden, QDir::Name).join(' ')};
+        QStringList report{"read: " + nameOf(first), "files: " + QDir(photo.path()).entryList({photo.completeBaseName() + ".*", "*.tmp"}, QDir::Files | QDir::Hidden, QDir::Name).join(' ')};
         for (const QString& name : {photo.completeBaseName() + ".xmp", photo.fileName() + ".xmp"}) {
             QFile file; const QString sidecar = photo.dir().filePath(name);
             const bool open = glancelot::detail::openSharedRead(file, sidecar);
@@ -88,8 +92,7 @@ struct CullingWindow {
         }
         const auto write = lastWrite.find(path);
         report << "write: " + (write == lastWrite.end() ? QString("none") : write->second);
-        const auto said = h->viewer.sidecarService()->reader()({path}, {});
-        report << QString("read: %1").arg(said.size() != 1 ? "no answer" : !said.front().known ? "unknown" : said.front().sidecars.isEmpty() ? "no sidecar" : "known");
+        report << "read again: " + nameOf(askFile(path));
         QElapsedTimer waited; waited.start();
         const bool later = QTest::qWaitFor([&] { return inFile(path) != -100; }, kWait);
         return (report << (later ? QString("%1 after %2 ms").arg(inFile(path)).arg(waited.elapsed()) : QString("nothing later"))).join("; ");

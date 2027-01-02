@@ -113,8 +113,9 @@ private slots:
         for (const auto& [photo, stars] : pressed) QTRY_VERIFY2_WITH_TIMEOUT(isWritten(photo), qPrintable(photo), kWait);
         for (int i = 0; i < 20; ++i) {
             const auto mine = pressed.find(media.path(i));
-            const int wanted = mine == pressed.end() ? -100 : mine->second, said = inFile(media.path(i));
-            if (said != wanted) QFAIL(qPrintable(QString("photo %1 has %2 instead of %3; %4").arg(i).arg(said).arg(wanted).arg(reportOn(media.path(i)))));
+            const int wanted = mine == pressed.end() ? -100 : mine->second;
+            const auto said = askFile(media.path(i));
+            if (starsIn(said) != wanted) QFAIL(qPrintable(QString("photo %1 has %2 instead of %3; %4").arg(i).arg(starsIn(said)).arg(wanted).arg(reportOn(media.path(i), said))));
         }
         QVERIFY(media.untouched());
     }
