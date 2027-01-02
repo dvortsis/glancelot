@@ -24,7 +24,17 @@ Changing a shortcut in Settings ran the same four loops, so that gets faster too
 
 ## Before and after
 
-Tag `measure2`, log `window-start-b0cfe456-measure2.log`, one build with switches that turn each fix off, both variables of `claude/qml-gc-crash` set (`QV4_FORCE_INTERPRETER=1`, `QV4_GC_TIMELIMIT=0`) for every process, the old commit included. **Not finished when this was written.** The table is the first one in the log: main before batch 22, batch 25 without the fixes, each fix alone, batch 25 with both. The goal is the old commit plus 5 %. A second table shows what Settings, its rows, the list of shortcuts and the displays dialog still cost. If "with both fixes" isn't several hundred ms below "without", the first cause is wrong.
+Linux, `b0cfe456`, tag `measure2`: one build with switches that turn each fix off, offscreen, 20 windows each after the first one, in turns. Every process had both variables of `claude/qml-gc-crash` set (`QV4_FORCE_INTERPRETER=1`, `QV4_GC_TIMELIMIT=0`), the old commit included. Median in ms:
+
+| | One window | Services | QML made |
+|---|---|---|---|
+| `main` before batch 22 | 1039 | 42 | 815 |
+| Batch 25, without the fixes | 1642 | 87 | 1287 |
+| Only the list kept | 771 | 84 | 459 |
+| Only the keys compared first | 1482 | 3 | 1232 |
+| **Batch 25, with both fixes** | **698** | 3 | 459 |
+
+So a window opens 944 ms sooner than without the fixes, and a third sooner than before batch 22. The first window of a process took 1532 to 2673 ms without the fixes and 754 to 974 ms with them. All 19 programs of the run passed.
 
 ## The check that stays
 
