@@ -250,6 +250,7 @@ private slots:
         QCOMPARE(said[3], QString("Glancelot keeps this mark and asks again at the next start.")); // the answer to closing it
         QCOMPARE(said[4], QString("This can wait, too."));
         QCOMPARE(report.seen, 1); QCOMPARE(keptFiles(settings).size(), 1);
+        culling->discardKept(); QTRY_VERIFY_WITH_TIMEOUT(keptFiles(settings).isEmpty(), kWait); // the offer is over for the next test
     }
 
     // MARKS-AT-FORCED-EXIT and D3. Nobody sees the window that says that marks are still being written. They are kept all the same.

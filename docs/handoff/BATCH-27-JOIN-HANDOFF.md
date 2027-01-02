@@ -9,6 +9,7 @@ Branch `lead/integrate-27`, PR 201 (draft), on `lead/integrate-26` at `ae5d83d2`
 | Kept marks (PR 192) | `5c46270d` | `019628a2` |
 | Ratings files (PR 195) | `28c9572d` | `41e1e333` |
 | Clear words, presets, Adobe RGB, incomplete photos (PR 196) | `2aab2a45` | `0b96b18c` |
+| `lead/integrate-25` once more | `e8fba10f` | `22ca324f`, no conflict |
 
 The packets have their own reviews. This lists what was written for the join, for the reviewer. Where only include lines, lists or tables of both sides stand one after the other, nothing is listed.
 
@@ -18,7 +19,7 @@ The packets have their own reviews. This lists what was written for the join, fo
 
 | Place | What both sides wanted | Now |
 |---|---|---|
-| `src/worker/main.cpp`, start of `main()` | No library from the current folder; the real state of files that are only online | `SetDllDirectoryW(L"")` is the first line, then `showOnlineOnlyFiles()` |
+| `src/worker/main.cpp`, start of `main()` | Both begin here | The line of keys first, then `showOnlineOnlyFiles()` |
 | `ui/HeldStep.qml`, `arrived()`; `src/app/recovery_ux.hpp`, `downloads`; `viewer_controller.cpp`, its facts and `contentIsOnline()` | A held key waits until each photo is shown; a photo that is only online is downloaded after a rest of 0.6 seconds | Found without a conflict: a held key would have stopped at the first such photo and downloaded it. Now it goes by, in the photo view and in a comparison, and only where the person stops is downloaded. `viewer.recovery.downloads` says that the wait or the download is on |
 | `ui/PhotoGrid.qml`, tile, tooltip, label, list row | ", cut" and a paler tile; "online only" and a new request for the picture | Both, in this order: name, marks, "online only", "cut" |
 | `ui/Main.qml`, `commandBlockedReason()` | Commands on a photo that nobody sees are held back; `kept-marks` has its own reason | Held back first, then `kept-marks` |
@@ -76,7 +77,7 @@ The packets have their own reviews. This lists what was written for the join, fo
 ## Known and left
 
 - The offer to save kept marks names a photo as it was called when the offer came. After a rename the mark goes to the right photo, and the window of the command "Marks that weren't saved" has the new name; the notice still says the old one.
-- A photo goes to the Recycle Bin even when its `.xmp` file is only online and stays. The result says so. This was read and has no test, because the tests don't use the real Recycle Bin.
+- A photo goes to the Recycle Bin even when its `.xmp` file is only online and stays. The result says so, and the ratings are where the photo comes back to when it is restored. This was read and has no test: the check is where the real Recycle Bin is used.
 - The commit `16b435d5` has the line `Task: SIDECAR-LEFTOVERS`. It belongs to `SIDECARS`. Changing it would need a forced push.
 
 ## Runs
