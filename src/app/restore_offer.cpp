@@ -1,4 +1,5 @@
 #include "restore_offer.hpp"
+#include "display_text.hpp"
 #include "fs_revision.hpp"
 #include "glancelot/viewer_controller.hpp"
 #include <QDir>
@@ -71,6 +72,6 @@ void RestoreOffer::restore() {
 QString RestoreOffer::name() const {
     if (tabs_.isEmpty()) return {};
     const QString folder = tabs_.at(active_).folder, leaf = QFileInfo(folder).fileName();
-    return leaf.isEmpty() ? QDir::toNativeSeparators(folder) : leaf; // a drive has no name
+    return glancelot::detail::displayName(leaf.isEmpty() ? QDir::toNativeSeparators(folder) : leaf); // a drive has no name
 }
 }

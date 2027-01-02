@@ -24,6 +24,7 @@
 #include "key_input.hpp"
 #include "recovery_session.hpp"
 #include "recovery_tabs.hpp"
+#include "display_text.hpp"
 #include "drive_look.hpp" // E4
 #include "recovery_ux.hpp"
 #include "restore_offer.hpp" // B9 (F057)
@@ -452,7 +453,7 @@ struct ViewerController::Private {
         if(how==End::Cancelled)directoryError.clear();
         listAgain();emit q->stateChanged();
     }
-    static QString openingFolder(const QString& folder) { return QCoreApplication::translate("Status","Opening folder %1…").arg(QFileInfo(folder).fileName()); }
+    static QString openingFolder(const QString& folder) { return QCoreApplication::translate("Status","Opening folder %1…").arg(glancelot::detail::displayName(QFileInfo(folder).fileName())); }
     // Whether the result of this navigation job is still waited for.
     bool counts(quint64 job) const { return job!=0&&job==navigationGeneration&&(pendingNavigation||(navigationBusy&&navigationSequence==job)); }
     void stopJobs() {
@@ -565,7 +566,7 @@ struct ViewerController::Private {
     }
     // The tab didn't arrive: nothing of the previous tab stays on screen or under watch, so nothing can
     // reopen it into this tab. The pending position stays the target's stored location.
-    QString unavailableText() const { return QCoreApplication::translate("Status","This tab's folder is unavailable: %1. Retry when it is back, or open another photo.").arg(QDir::toNativeSeparators(pendingFolder)); }
+    QString unavailableText() const { return QCoreApplication::translate("Status","This tab's folder is unavailable: %1. Retry when it is back, or open another photo.").arg(glancelot::detail::displayName(QDir::toNativeSeparators(pendingFolder))); }
     void showUnavailable(const QString& why) {
         stopJobs();
         ++generation;cancel();
@@ -2519,7 +2520,7 @@ struct ViewerController::Private {
     static NavigationResult refusal(Navigator stays,const QString& folder) {
         std::error_code error;
         const std::filesystem::directory_iterator readable(glancelot::detail::systemPath(nativePath(folder)),error);
-        const QString name=QFileInfo(folder).fileName(),shown=folder.isEmpty()?QCoreApplication::translate("Status","That folder"):name.isEmpty()?folder:name; // a drive has no name
+        const QString name=QFileInfo(folder).fileName(),shown=folder.isEmpty()?QCoreApplication::translate("Status","That folder"):glancelot::detail::displayName(name.isEmpty()?folder:name); // a drive has no name
         const bool denied=error==std::errc::permission_denied; // by the error, and the drive isn't blamed for it
         NavigationResult refused{std::move(stays),std::nullopt,(denied?QCoreApplication::translate("Status","Glancelot isn't allowed to read %1. Check its permissions, then try again.")
             :error&&!folder.isEmpty()&&outOfReach(nativePath(folder))?QCoreApplication::translate("Status","Glancelot can't reach %1. Check that its drive or network share is connected, then try again.")
@@ -3173,7 +3174,7 @@ void ViewerController::open(const QString& value){
     ++d->generation; d->cancel(); ++d->openSerial; // F015: a tab switch settles only on an image opened after it began
     if(copyWaits)d->copyRequest=Private::CopyRequest::Waiting; // the photo that is loaded again is still the one to copy
     d->cacheReuseAllowed=fromNavigation;
-    d->path=path;d->loading=true;d->imageReady=false;d->status=QCoreApplication::translate("Status","Opening %1…").arg(QFileInfo(path).fileName());
+    d->path=path;d->loading=true;d->imageReady=false;d->status=QCoreApplication::translate("Status","Opening %1…").arg(glancelot::detail::displayName(QFileInfo(path).fileName()));
     d->observe(true);d->pendingObservation.reset();
     d->decodeAwaitingBaseline=true;d->decodeStartedWithoutBaseline=false;d->decodeStart.start();
     emit stateChanged();

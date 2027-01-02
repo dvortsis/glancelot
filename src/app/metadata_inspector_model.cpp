@@ -10,6 +10,7 @@
 
 using glancelot::RawTag;
 using glancelot::detail::displayLine;
+using glancelot::detail::displayName;
 using glancelot::detail::displayText;
 
 namespace {
@@ -157,7 +158,9 @@ QList<MetadataInspectorModel::Row> MetadataInspectorModel::build() const {
     add(tr("Software"), item(QLatin1StringView("Exif.Image.Software")));
     if (const QString changed = dateText(record.dateTimeChanged, {}); !taken.startsWith(changed)) add(tr("Changed"), changed);
     if (const QString digitized = dateText(record.dateTimeDigitized, {}); !taken.startsWith(digitized)) add(tr("Date digitized"), digitized);
-    add(tr("File name"), displayLine(record.fileName));
+    const auto before = rows.size();
+    add(tr("File name"), displayName(record.fileName));
+    if (rows.size() > before) rows.last().copied = record.fileName;
     add(tr("File size"), QLocale().formattedDataSize(record.fileSize));
     add(tr("File format"), record.fileFormat);
 
@@ -224,11 +227,12 @@ bool MetadataInspectorModel::toggle(int row) {
 bool MetadataInspectorModel::copy(int row) const {
     if (row < 0 || row >= rows_.size() || rows_.at(row).kind == Note) return false;
     const Row& from = rows_.at(row);
-    QString text = from.value;
+    const auto valueOf = [](const Row& one) { return one.copied.isEmpty() ? one.value : one.copied; };
+    QString text = valueOf(from);
     if (from.kind == Section || from.kind == Block) { // also the tags of a block that is folded
         QStringList lines{from.label};
         for (const Row& one : from.kind == Block ? tags(from.section - kFirstBlock) : rows_)
-            if (one.section == from.section && (one.kind == Value || one.kind == Tag)) lines << (one.id.isEmpty() ? QString() : one.id + u' ') + one.label + QStringLiteral(": ") + one.value;
+            if (one.section == from.section && (one.kind == Value || one.kind == Tag)) lines << (one.id.isEmpty() ? QString() : one.id + u' ') + one.label + QStringLiteral(": ") + valueOf(one);
         text = lines.join(u'\n');
     }
     QClipboard* const clipboard = QGuiApplication::clipboard();

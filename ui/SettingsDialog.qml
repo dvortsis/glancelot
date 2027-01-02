@@ -1093,7 +1093,7 @@ UiDialog {
         onAccepted: {
             const path = dialog.cleanPath(selectedFile)
             if (viewer.exportSettings(path)) {
-                dialog.settingsFeedback = qsTr("Settings exported successfully to %1").arg(path)
+                dialog.settingsFeedback = qsTr("Settings exported successfully to %1").arg(displayNames.of(path))
             } else {
                 dialog.settingsFeedback = viewer.status || qsTr("Could not export settings.")
             }

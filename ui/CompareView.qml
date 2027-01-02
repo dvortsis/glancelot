@@ -146,7 +146,7 @@ Rectangle {
                 Accessible.focusable: true
                 Accessible.selectable: true
                 Accessible.selected: current
-                Accessible.name: view.host.fillText(qsTr("Photo %1 of %2: %3"), [place + 1, view.taken.length, row.name]) + (marksText.length ? ", " + marksText : "")
+                Accessible.name: view.host.fillText(qsTr("Photo %1 of %2: %3"), [place + 1, view.taken.length, displayNames.of(row.name)]) + (marksText.length ? ", " + marksText : "")
                 Accessible.description: trouble.length ? trouble : condition === "loading" ? qsTr("Loading…") : detail
                 Keys.onReturnPressed: event => { if (!event.isAutoRepeat) view.flow.enter(index) }
                 Keys.onEnterPressed: event => { if (!event.isAutoRepeat) view.flow.enter(index) }
@@ -181,7 +181,7 @@ Rectangle {
                             objectName: "compareName"
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
-                            text: pane.row.name
+                            text: displayNames.of(pane.row.name)
                             elide: Text.ElideMiddle
                             verticalAlignment: Text.AlignVCenter
                             color: pane.current ? Theme.text : Theme.muted
@@ -228,7 +228,7 @@ Rectangle {
                             cornerRadius: Theme.radiusSmall
                             Layout.preferredWidth: Theme.rowHeight - Theme.gapXs
                             Layout.preferredHeight: Theme.rowHeight - Theme.gapXs
-                            text: view.host.fillText(qsTr("Remove %1 from the comparison"), [pane.row.name])
+                            text: view.host.fillText(qsTr("Remove %1 from the comparison"), [displayNames.of(pane.row.name)])
                             tip: qsTr("Remove from the comparison. The file stays. (Del)")
                             onClicked: view.flow.remove(pane.index)
                         }

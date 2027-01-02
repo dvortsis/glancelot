@@ -353,7 +353,7 @@ Rectangle {
         // Unsupported files are never decoded, previewed or launched.
         const name = path.slice(path.lastIndexOf("/") + 1)
         // The name goes in last, because it can hold a "%1" of its own.
-        showNotice(qsTr("“%2” isn't a photo Glancelot can open. It opens %1 files.").arg(viewer.photoFormats.names).arg(name))
+        showNotice(qsTr("“%2” isn't a photo Glancelot can open. It opens %1 files.").arg(viewer.photoFormats.names).arg(displayNames.of(name)))
     }
     // The menu key opens the menu on the cursor item, or the pane's corner when there is none.
     function contextAtCursor() {
@@ -461,7 +461,7 @@ Rectangle {
             if (!panel.host.gridScope || panel.host.pathKey(from) !== panel.host.pathKey(panel.cursorPhoto())) return // the cursor has moved on
             const row = fileGrid.rowOf(path)
             if (row >= 0) panel.select(row)
-            else panel.showNotice(qsTr("The next unreviewed photo is hidden here: %1").arg(panel.host.leafName(path)))
+            else panel.showNotice(qsTr("The next unreviewed photo is hidden here: %1").arg(panel.host.shownName(path)))
         }
         function onNoneUnreviewed(text) { if (panel.host.gridScope) panel.showNotice(text) }
     }
@@ -636,13 +636,13 @@ Rectangle {
                     text: {
                         const p = panel.folderPath.replace(/\\/g, "/").replace(/\/+$/, "")
                         const leaf = p.slice(p.lastIndexOf("/") + 1)
-                        return leaf.length ? leaf : panel.folderPath
+                        return displayNames.of(leaf.length ? leaf : panel.folderPath)
                     }
                     elide: Text.ElideMiddle
                     color: Theme.text
                     font.pixelSize: Theme.textTitle
                     font.weight: Font.Medium
-                    Accessible.name: "Folder " + panel.folderPath
+                    Accessible.name: "Folder " + displayNames.of(panel.folderPath)
                 }
                 // META-ROLES: an order that needs every photo's header. Shown and spoken once, and only when it takes a while.
                 Label {
@@ -1012,7 +1012,7 @@ Rectangle {
         activeFocusOnTab: true
         enabled: panel.inputEnabled
         Accessible.role: Accessible.List
-        Accessible.name: "Items in " + panel.folderPath
+        Accessible.name: "Items in " + displayNames.of(panel.folderPath)
         Accessible.description: qsTr("Arrow keys move. Shift extends, Ctrl+Space toggles, Ctrl+A selects all. Enter opens a folder or photo. Backspace goes up. Escape clears the selection, then returns to the photo. Ctrl+Shift+F moves to the type filters.")
         ScrollBar.vertical: UiScrollBar {
             id: gridScrollBar
@@ -1213,6 +1213,7 @@ Rectangle {
             id: cell
             required property int index
             required property string name
+            readonly property string shownName: displayNames.of(name)
             required property string path
             required property string kind
             required property bool isLink
@@ -1254,9 +1255,9 @@ Rectangle {
             bottomPadding: topPadding
             focusPolicy: Qt.NoFocus
             Accessible.role: Accessible.ListItem
-            Accessible.name: kind === "folder" ? name + ", folder" + (isLink ? ", link" : "")
-                           : kind === "file" ? name + ", " + (extension.length ? extension + " file" : "file") + ", not a supported photo" + (isLink ? ", link" : "")
-                           : name + (ratingText.length ? ", " + ratingText : "") + (markText.length ? ", " + markText : "") + (isCurrent ? ", current photo" : "") + (isLink ? ", link" : "")
+            Accessible.name: kind === "folder" ? shownName + ", folder" + (isLink ? ", link" : "")
+                           : kind === "file" ? shownName + ", " + (extension.length ? extension + " file" : "file") + ", not a supported photo" + (isLink ? ", link" : "")
+                           : shownName + (ratingText.length ? ", " + ratingText : "") + (markText.length ? ", " + markText : "") + (isCurrent ? ", current photo" : "") + (isLink ? ", link" : "")
             Accessible.description: kind === "folder" ? "Press Enter or double-click to open the folder."
                                   : kind === "file" ? qsTr("Glancelot opens %1 files.").arg(viewer.photoFormats.names)
                                   : (previewFailed ? "Preview unavailable. " : "") + "Press Enter or double-click to open."
@@ -1266,7 +1267,7 @@ Rectangle {
             Accessible.onPressAction: { panel.settleByUser(); panel.select(index); panel.activate() }
             ToolTip.visible: hovered
             ToolTip.delay: 600
-            ToolTip.text: name + (kind === "folder" && isLink ? " (link)" : "") + (kind === "file" ? " (not a supported photo)" : "") + (previewFailed ? " (preview unavailable)" : "")
+            ToolTip.text: shownName + (kind === "folder" && isLink ? " (link)" : "") + (kind === "file" ? " (not a supported photo)" : "") + (previewFailed ? " (preview unavailable)" : "")
             // Selected = selection fill plus a primary ring; the keyboard cursor adds the focus ring while the grid has focus.
             background: Rectangle {
                 radius: Theme.radiusCard
@@ -1475,7 +1476,7 @@ Rectangle {
                     textFormat: Text.PlainText
                     id: filename
                     width: parent.width
-                    text: cell.name
+                    text: cell.shownName
                     elide: Text.ElideMiddle
                     color: Theme.text
                     font.pixelSize: Theme.textSmall
@@ -1488,7 +1489,7 @@ Rectangle {
                 RowLayout {
                     spacing: Theme.gapMd
                     UiIcon { name: cell.kind === "folder" ? "folder" : cell.image ? "image" : "file"; color: cell.kind === "folder" ? Theme.text : Theme.muted }
-                    Label { textFormat: Text.PlainText; Layout.fillWidth: true; text: cell.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody }
+                    Label { textFormat: Text.PlainText; Layout.fillWidth: true; text: cell.shownName; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody }
                     Loader { // C2A
                         active: cell.markText.length > 0
                         visible: active

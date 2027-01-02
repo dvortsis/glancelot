@@ -25,7 +25,7 @@ Item {
     }
     function begin() {
         if (offer.safeMode) notices.keepWaitingNotice(qsTr("Safe mode starts without your folders, tabs and settings. They are kept, and come back when you start Glancelot as usual."), "info")
-        else if (offer.resetFile.length > 0) notices.keepWaitingNotice(host.fillText(qsTr("Glancelot has started with its default settings, and without your folders and tabs. The settings from before are kept in “%1”."), [offer.resetFile]), "info")
+        else if (offer.resetFile.length > 0) notices.keepWaitingNotice(host.fillText(qsTr("Glancelot has started with its default settings, and without your folders and tabs. The settings from before are kept in “%1”."), [displayNames.of(offer.resetFile)]), "info")
         tellPresets()
         if (offer.available) ask()
     }
