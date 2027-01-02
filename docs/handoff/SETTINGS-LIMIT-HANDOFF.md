@@ -13,7 +13,7 @@ A settings file whose lists and objects are nested more than 32 levels deep is n
 | Where | What happens with such a file |
 | --- | --- |
 | Import | Nothing is imported. The status says "Import file is nested too deeply to be used.", in the place where a file that is too large is refused |
-| The app's own `settings.json` | As with one that is too large: "Settings could not be read; defaults are active." No byte in the folder changes. `--reset-settings` sets the file aside |
+| The app's own `settings.json` | As with one of a newer version: "Settings are invalid or from a newer version; defaults are active. Start Glancelot with --reset-settings to set a damaged file aside." No byte in the folder changes |
 | The last good copy | Isn't put in the place of a damaged file |
 | A backup | Is still made, byte for byte. It isn't offered for a restore |
 
@@ -35,7 +35,7 @@ Granted: `src/app/settings_file.cpp`, new tests with their cmake file, one line 
 
 ## Tests
 
-`settings_nesting` (new): counting, an import, as many levels as allowed, the app's own file, the last good copy, a newer version's file, a backup, writing, and the deepest settings of the app. The cases with a file also have a limit for time and for memory. Memory is measured on Linux and Windows.
+`settings_nesting` (new): counting, an import, as many levels as allowed, the app's own file, one look at it instead of eight, the last good copy, a newer version's file, a backup, writing, and the deepest settings of the app. The cases with a file also have a limit for time and for memory. Memory is measured on Linux and Windows.
 
 **Results:** none yet. Nothing was built or run when this was written. Must be green: `settings_nesting`, `portable_settings`, `ui_settings`, `unreadable_presets`, `recovery`, `recovery_startup`, `recovery_controller`, `recovery_process`, `tabs_recovery`, `persisted_format`, `monitor_customization`, `layout_presets_ui`, `pane_layout`, `favorites`, `window_slots`, `path_writes`.
 
@@ -44,6 +44,7 @@ Granted: `src/app/settings_file.cpp`, new tests with their cmake file, one line 
 | Fault | What is taken back | Test |
 | --- | --- | --- |
 | a1, a2 | The check of the app's own file and of its last good copy | `theOwnFileStaysAsItIs`, `theLastGoodCopyIsNotUsed` |
+| f | Such a file counts as one that can't be read now, and is read eight times | `theOwnFileIsReadOnce` |
 | b1, b2 | The check in the recovery's reader | `theOwnFileStaysAsItIs`, `aBackupIsNotRestored` |
 | c | The check of an import | `anImportIsRefused` |
 | d | The writer's check of the short form | `whatCouldNotBeReadAgainIsNotWritten`, the rows "one level too many" and "many levels" |
@@ -52,7 +53,7 @@ Granted: `src/app/settings_file.cpp`, new tests with their cmake file, one line 
 ## Decisions taken
 
 1. **32 levels:** three times what the app needs. A restore's comparison stops at 64 already, so this is the lower one.
-2. **The app's own file counts as unreadable, not as damaged.** A damaged file is replaced by the last good copy at the next change. This one stays as it is. For the recovery's reader it is "unsupported", which has the same effect there: nothing is written.
+2. **The app's own file counts as unsupported, for the settings and for the recovery alike.** A damaged file is replaced by the last good copy at the next change; this one stays as it is. It counted as unreadable first. The review ([SETTINGS-LIMIT-REVIEW.md](https://github.com/dvortsis/glancelot/blob/claude/review-small-jan3/docs/verification/SETTINGS-LIMIT-REVIEW.md)) pointed out that this is for a file that can't be opened for a moment: each place that reads settings looked eight times, with pauses, and the message didn't name `--reset-settings`.
 3. **The sentence of the import isn't translated,** like the others for a file that can't be used at all.
 
 ## Unverified

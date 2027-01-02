@@ -49,7 +49,7 @@ SettingsStatus parseExisting(const QString& path, QJsonObject& out, QByteArray* 
     if (error.error != QJsonParseError::NoError || !document.isObject()) return {SettingsStatus::Corrupt};
     const auto object = document.object();
     if (object.value("schema").toInt() != 1) return {SettingsStatus::Unsupported};
-    if (settings_detail::nestedTooDeeply(bytes)) return {SettingsStatus::Unreadable}; // never written, like a file that is too large
+    if (settings_detail::nestedTooDeeply(bytes)) return {SettingsStatus::Unsupported}; // never written. Another look wouldn't help, so not "unreadable"
     out = object;
     return {};
 }

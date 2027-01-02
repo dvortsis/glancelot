@@ -69,6 +69,17 @@ qint64 mostMemory() {
     return 0;
 #endif
 }
+// How many bytes this process has read from files so far. -1: the system doesn't say.
+qint64 bytesRead() {
+#ifdef Q_OS_WIN
+    IO_COUNTERS counters{};
+    return GetProcessIoCounters(GetCurrentProcess(), &counters) ? qint64(counters.ReadTransferCount) : -1;
+#else
+    const auto lines = bytesOf("/proc/self/io").split('\n');
+    for (const auto& line : lines) if (line.startsWith("rchar:")) return line.mid(6).trimmed().toLongLong();
+    return -1;
+#endif
+}
 // A settings folder of its own, and what is in it.
 struct Config {
     QTemporaryDir dir;
@@ -158,8 +169,8 @@ private slots:
         const Config config; QVERIFY(write(config.path, bytes)); QVERIFY(write(config.path + ".bak", "{\"schema\":1,\"wheel\":\"zoom\"}"));
         const auto before = config.contents();
         QJsonObject settings;
-        QCOMPARE(int(readSettings(settings).code), int(SettingsStatus::Unreadable)); QVERIFY(settings.isEmpty());
-        QCOMPARE(int(updateSettings([](QJsonObject& root) { root["wheel"] = "navigate"; }).code), int(SettingsStatus::Unreadable));
+        QCOMPARE(int(readSettings(settings).code), int(SettingsStatus::Unsupported)); QVERIFY(settings.isEmpty());
+        QCOMPARE(int(updateSettings([](QJsonObject& root) { root["wheel"] = "navigate"; }).code), int(SettingsStatus::Unsupported));
         QTemporaryDir other; QVERIFY(!exportSettings(other.filePath("export.json"))); QVERIFY(!QFile::exists(other.filePath("export.json")));
         const auto raw = readRaw({config.dir.path(), {}});
         QCOMPARE(int(raw.status.code), int(Code::Ok)); QVERIFY(raw.snapshot);
@@ -176,6 +187,19 @@ private slots:
         QString aside;
         QVERIFY(resetSettings(&aside)); QCOMPARE(bytesOf(aside), bytes);
         QVERIFY(readSettings(settings).ok());
+    }
+    // A file that can't be opened for a moment is read again after a pause, up to eight times. This one stays as it is, so one look is enough.
+    void theOwnFileIsReadOnce() {
+#if !defined(Q_OS_WIN) && !defined(Q_OS_LINUX)
+        QSKIP("Only Linux and Windows say how much a program has read.");
+#endif
+        const QByteArray bytes = file(kManyLevels, kManyNumbers);
+        const Config config; QVERIFY(write(config.path, bytes));
+        const qint64 before = bytesRead(); QVERIFY(before >= 0);
+        QJsonObject settings; const auto status = readSettings(settings);
+        const qint64 read = bytesRead() - before;
+        QVERIFY2(read >= bytes.size() && read < 2 * bytes.size(), qPrintable(QString("%1 of %2 bytes").arg(read).arg(bytes.size())));
+        QCOMPARE(int(status.code), int(SettingsStatus::Unsupported));
     }
     // The last good copy isn't good either, so a damaged file isn't replaced by it.
     void theLastGoodCopyIsNotUsed_data() { files(); }
