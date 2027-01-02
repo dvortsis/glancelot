@@ -312,7 +312,10 @@ private slots:
         if (more) names << "p3000";
         QTRY_COMPARE_WITH_TIMEOUT(rig.shows(), names, kWait);
         QTRY_VERIFY_WITH_TIMEOUT(rig.culling->progressKnown() && !rig.culling->counting(), kWait);
-        QCOMPARE(rig.count("read"), more ? 9 : 8);              // p0010 and p1500 are as they were
+        // Five until now, then p2950, and p0020 and p0700 in the second look. p0010 and p1500 are as they were, so they aren't opened. p0700 is
+        // opened once more before that: its header is read then, which also gets the grid the rating that it shows, and nobody knew of its
+        // .xmp file. Only the second look can tell, and the headers don't wait for that (aChangeDoesntHoldUpTheFilter).
+        QCOMPARE(rig.count("read"), more ? 10 : 9);
         QCOMPARE(rig.count("list"), 2);
     }
     // Every photo is known once before any is looked at again, its header as well. Or a folder in which something changes all the time, as
