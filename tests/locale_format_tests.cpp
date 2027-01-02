@@ -79,7 +79,9 @@ private slots:
         QTest::newRow("as in EXIF") << "1998:02:03 04:05:06" << "03.02.1998 04:05:06";
         QTest::newRow("as in XMP") << "1998-02-03T04:05:06+01:00" << "03.02.1998 04:05:06+01:00";
         QTest::newRow("a day that doesn't exist") << "1998:02:31 04:05:06" << "1998:02:31 04:05:06";
-        QTest::newRow("a day alone") << "1998:02:03" << "1998:02:03";
+        QTest::newRow("a day alone") << "1998:02:03" << "03.02.1998";
+        QTest::newRow("a day with a blank time") << "1998:02:03   :  :  " << "03.02.1998";
+        QTest::newRow("a day with half a time") << "1998:02:03 04:05" << "03.02.1998 04:05";
         QTest::newRow("words") << "last summer, I think" << "last summer, I think";
         QTest::newRow("nothing") << "" << "";
     }
