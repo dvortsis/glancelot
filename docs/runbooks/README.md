@@ -2,41 +2,60 @@
 
 Some things can't be proved by an automated test: how sharp a pixel is on your screen, what a screen reader says, what happens when you pull out a cable. These runbooks are short lists of steps you follow on your own PC. Nothing in them has been tried on real hardware yet. The expected results come from reading the code, so a difference is worth writing down even if it looks harmless.
 
-## Which runbook
+## The checklist for the release candidate
 
-Start at the top. Each runbook puts its most valuable check first, so you can stop early.
+Do it top to bottom. Items with the same set-up stand together, and the ones that disturb the PC come last. Stop at any row; the next time go on there. A row that says "if you have it" is done at once when you don't: tick **I don't have that**.
 
-| Runbook | Hardware you need | Time | Requirement it checks |
-| --- | --- | --- | --- |
-| [Explorer, clipboard and Recycle Bin](windows-integration.md) | Any Windows PC | 30 min; the first four checks take 10 | FS-01, META-09, SYS-06, SYS-01 |
-| [Exact pixels and display scaling](pixels-and-scaling.md) | Any Windows PC | 15 min | VIEW-04, UX-01 |
-| [Clean photos and speed on a real graphics card](photo-quality.md) | Any Windows PC with its normal graphics card | 15 min | VIEW-05, VIEW-07 |
-| [Opening photos](decoding.md) | Any Windows PC | 10 min | PERF-04, META-04, SYS-02 |
-| [Second monitor](second-monitor.md) | Two monitors; different scaling and refresh rate are best | 15 min, plus 15 min optional | UX-10, VIEW-04, UX-01 |
-| [Storage](storage.md) | A USB stick; a hard disk and a network share if you have them | 10 min with the stick; 10 more each for the disk and the share | PERF-05, NAV-08, FS-01 |
-| [Photos that are only in OneDrive](ONEDRIVE.md) | A Windows PC signed in to OneDrive | 10 min | NAV-08 |
-| [Text size](text-size.md) | Any Windows PC | 10 min | UX-11 |
-| [Trackpad and wheel](trackpad.md) | A laptop trackpad; a mouse with a wheel | 10 min | IN-03 |
-| [Keyboards and input methods](keyboards.md) | Any Windows PC; you add keyboard layouts in Windows | 20 min | IN-01 |
-| [Install, upgrade and uninstall](INSTALL.md) | A clean Windows 11 virtual machine | 20 min | SYS-04, SYS-01 |
-| [Screen reader](screen-reader.md) | A PC with NVDA; a Linux desktop with Orca if you have one | 15 min | UX-11 |
+**Must be done before 1.0:** about 6½ hours if you have all the hardware, and about 5½ with one monitor, no virtual machine, no trackpad and no OneDrive. Split it over a few days. **Good to have:** about 1½ hours more. The times are estimates; nobody has run these yet.
+
+### Must be done before 1.0
+
+| # | Check | You need | Time | Pass | Fail | I don't have that |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | [Install, upgrade and uninstall](INSTALL.md) | A clean Windows 11 virtual machine | 20 min | ☐ | ☐ | ☐ |
+| 2 | Install the release candidate on your PC, and "Prepare once" below | Any PC | 10 min | ☐ | ☐ | ☐ |
+| 3 | [Exact pixels and display scaling](pixels-and-scaling.md) | Any PC | 15 min | ☐ | ☐ | ☐ |
+| 4 | [Clean photos and speed](photo-quality.md) | Your graphics card | 15 min | ☐ | ☐ | ☐ |
+| 5 | [Smoothness at 60 and 144 Hz](frame-pacing.md) (same set-up as 4) | Your graphics card | 15 min | ☐ | ☐ | ☐ |
+| 6 | [Opening photos](decoding.md) | Any PC | 10 min | ☐ | ☐ | ☐ |
+| 7 | [Explorer, clipboard and Recycle Bin](windows-integration.md), checks 1 to 10 (9 signs you out: do it last) | Any PC | 35 min | ☐ | ☐ | ☐ |
+| 8 | [Opening photos from Explorer](opening-from-explorer.md) | Any PC | 15 min | ☐ | ☐ | ☐ |
+| 9 | [Keyboards and input methods](keyboards.md): AltGr, other layouts, Z on Russian, an input method, Alt+Tab, held keys | Any PC | 22 min | ☐ | ☐ | ☐ |
+| 10 | [Final try-out, five jobs](F7-UX-RETEST.md) | Any PC | 60 min | ☐ | ☐ | ☐ |
+| 11 | [Text size](text-size.md) | Any PC | 10 min | ☐ | ☐ | ☐ |
+| 12 | [Screen reader](screen-reader.md) | NVDA, free (if you have it) | 15 min | ☐ | ☐ | ☐ |
+| 13 | [High contrast](../E6-HIGH-CONTRAST-RUNBOOK.md), Windows part | Any PC | 15 min | ☐ | ☐ | ☐ |
+| 14 | [Trackpad and wheel](trackpad.md) | A laptop trackpad and a mouse | 10 min | ☐ | ☐ | ☐ |
+| 15 | [Second monitor](second-monitor.md), part A | Two monitors (if you have them) | 15 min | ☐ | ☐ | ☐ |
+| 16 | [Colours of each monitor](monitor-colours.md) (arrives with packet D4) | A monitor with a colour profile (if you have one) | 15 min | ☐ | ☐ | ☐ |
+| 17 | [Photos that are only in OneDrive](ONEDRIVE.md) | OneDrive (if you have it) | 10 min | ☐ | ☐ | ☐ |
+| 18 | [Storage](storage.md), checks 1, 2 and 5 to 7: pulled drive, FAT32, exFAT, marks | A USB stick you can erase | 50 min | ☐ | ☐ | ☐ |
+| 19 | [Graphics driver restart, sleep and wake](graphics-driver.md), checks 1 to 5 (save your work first) | Your graphics card | 35 min | ☐ | ☐ | ☐ |
+
+### Good to have
+
+| # | Check | You need | Time | Pass | Fail | I don't have that |
+| --- | --- | --- | --- | --- | --- | --- |
+| 20 | [Storage](storage.md), checks 3 and 4 | A hard disk, a network share | 20 min | ☐ | ☐ | ☐ |
+| 21 | [Second monitor](second-monitor.md), part B | Two monitors | 15 min | ☐ | ☐ | ☐ |
+| 22 | [Graphics driver](graphics-driver.md), checks 6 to 9: driver off, dock, remote desktop, HDR | As each says | 20 min | ☐ | ☐ | ☐ |
+| 23 | [The map in your browser](windows-integration.md#11-the-map-in-your-browser) (check 11) | A photo with a location | 5 min | ☐ | ☐ | ☐ |
+| 24 | [High contrast](../E6-HIGH-CONTRAST-RUNBOOK.md) and [screen reader](screen-reader.md), Linux parts | A Linux desktop | 20 min | ☐ | ☐ | ☐ |
+| 25 | [Final try-out](F7-UX-RETEST.md#in-the-browser-extra-docker-only), in the browser | A Docker server | 15 min | ☐ | ☐ | ☐ |
 
 All of them also count towards SYS-05, which asks for checks on physical hardware. The requirements are in [REQUIREMENTS.md](../REQUIREMENTS.md).
 
-High contrast has its own runbook: [E6-HIGH-CONTRAST-RUNBOOK.md](../E6-HIGH-CONTRAST-RUNBOOK.md).
+**No such hardware?** Write `not runnable without <hardware>` in the result column of the runbook, for example `not runnable without a second monitor`. That is a complete answer, and it is what **I don't have that** means above.
 
-**No such hardware?** Write `not runnable without <hardware>` in the result column, for example `not runnable without a second monitor`. That is a complete answer.
+## Which build
 
-## Prepare once (10 minutes, plus building)
+Use the release candidate. The lead gives you its installer, as in [Install, upgrade and uninstall](INSTALL.md); install it on your PC too, and start it from the Start menu. Write the text beside **Commit** (**Ctrl+,**, **About**) in every result table. No building is needed. The portable version keeps its settings in the same place as the installed one.
 
-### 1. Start the right build
+## Prepare once (10 minutes)
 
-1. Double-click **Test Glancelot.cmd** in the Glancelot folder. It builds the app, runs the tests and opens it. This can take a while, and the PC should be quiet meanwhile. Don't start it while another build or test is running on this PC.
-2. Next time, double-click **Open Last Test Build.cmd**. It opens the same build at once.
-3. In Glancelot, press **Ctrl+,** to open Settings, and select **About**.
-4. Write down the text beside **Commit**. That is the "Build" in every result table.
+### 1. The build
 
-This test build keeps its settings apart from your normal ones.
+Install the release candidate as above. Only if you have the source instead: double-click **Test Glancelot.cmd** in its folder (it builds, tests and opens the app, which takes long), and **Open Last Test Build.cmd** next time. That window keeps its own settings, so don't use it for [opening from Explorer](opening-from-explorer.md).
 
 ### 2. Make the test files
 
@@ -108,7 +127,7 @@ After you drag a file from Explorer, Explorer still gets the keys. Click the pic
 
 Some commands have no key. Press **Ctrl+Shift+P**, type part of the name and click the command.
 
-The keys in these runbooks are the defaults on `main` at `ae63f05`. If a key does something else, press **F1** for the current list.
+The keys in these runbooks are the defaults of the release candidate. If a key does something else, press **F1** for the current list.
 
 ## Write down the result
 
@@ -126,7 +145,3 @@ Do this when you've finished all runbooks.
 1. If you copied photos of your own: open the folder that your photos came from and check that they're still there. If one is missing, stop: delete nothing, and move it back first.
 2. Open `C:\GlancelotTest` and check that it holds nothing you want to keep.
 3. Delete the folder `C:\GlancelotTest` in Explorer. Check the name first.
-
-## What comes later
-
-These have no runbook yet, because the feature isn't finished: smoothness at 60 and 144 Hz, sleep and wake, loss of the graphics card, and colours for each monitor (packet F5B).
