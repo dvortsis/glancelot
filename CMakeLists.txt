@@ -408,6 +408,8 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/ExportQuestionTests.cmake) # EXPORT-QUESTION-TIMING
   include(cmake/ContrastUiTests.cmake) # CONTRAST-AFTER-E6
   include(cmake/A11yLayoutTests.cmake) # E6-PART2
+  include(cmake/LocaleTests.cmake) # LOCALE
+  include(cmake/MakeFolderTests.cmake) # MKPATH-RACE
   include(cmake/RawDatesTests.cmake) # RAW-DATES
   include(cmake/FileSafety02Tests.cmake) # FILE-SAFETY-02
   include(cmake/CullingTests.cmake) # C2A; also adds src/app/culling_controller.cpp to glancelot_platform

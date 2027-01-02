@@ -1,6 +1,7 @@
 #include "glancelot/window_slot.hpp"
 #include "glancelot/settings_file.hpp"
 #include "file_lock.hpp"
+#include "make_folder.hpp"
 #include "window_claim_guard.hpp"
 #include "settings_raw.hpp"
 #include <QCoreApplication>
@@ -106,7 +107,7 @@ bool store(const QString& directory, const Session& session, bool retry) {
 // Runs `body(session)` under the cross-process lock; false when the lock, the file's schema or the write refused.
 template <typename Body>
 bool locked(const QString& directory, int timeoutMs, Body body) {
-    if (!QDir().mkpath(directory)) return false;
+    if (!glancelot::makeFolder(directory)) return false;
     FileLock lock(statePath(directory) + ".lock");
     if (!lock.acquire(timeoutMs)) return false;
     Session session;
@@ -210,7 +211,7 @@ Guard acquireBase(const Context& context,Options options) {
     Guard result;result.status.generation=options.generation;result.lifetime=context.lifetime;
     const auto resolved=raw::resolve(context,options,result.directory,result.namespaceId);
     if(resolved.code!=Code::Ok){result.status=resolved;return result;}
-    if(!QDir().mkpath(result.directory)){result.status.code=Code::Unreadable;return result;}
+    if(!glancelot::makeFolder(result.directory)){result.status.code=Code::Unreadable;return result;}
     result.sessionsLock=std::make_unique<FileLock>(statePath(result.directory)+".lock");
     QElapsedTimer timer;timer.start();
     while(!result.sessionsLock->acquire(0)) {
