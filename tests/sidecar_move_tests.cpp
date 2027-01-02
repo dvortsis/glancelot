@@ -13,6 +13,7 @@
 #include <optional>
 #include "operation_journal_internal.hpp"   // first: it sets NOMINMAX before windows.h
 #include "asset_group_internal.hpp"
+#include "../src/core/link_policy.hpp"
 #include "copy_safety.hpp"
 #include "copy_safety_test_support.hpp"
 #include "mutation_journal.hpp"
@@ -629,6 +630,28 @@ private slots:
         QVERIFY(rename.ask("a.jpg", "b.jpg"));
         QVERIFY(rename.go() && rename.result["success"].toBool());
         QVERIFY(isProtected("a.xmp") && isProtected("b.xmp") && !isProtected("b.jpg"));
+    }
+    // A copy of ratings that are only online would download them. The reason for the copy is the true one.
+    void aRenameSaysWhyItNeedsACopy_data() {
+        QTest::addColumn<bool>("unread");
+        QTest::newRow("another file needs them") << false;
+        QTest::newRow("the folder couldn't be read") << true;
+    }
+    void aRenameSaysWhyItNeedsACopy() {
+        QFETCH(bool, unread);
+        Place place;
+        Renaming rename(place);
+        QVERIFY(place.make(unread ? QStringList{"a.jpg", "a.xmp"} : QStringList{"a.jpg", "a.psd", "a.xmp"}));
+        const QStringList before = entriesIn(place.from);
+        glancelot::detail::contentHookForTesting = [](const std::filesystem::path& file) { return file.extension() == ".xmp" ? std::optional(glancelot::detail::Content::Online) : std::nullopt; };
+        const auto here = qScopeGuard([] { glancelot::detail::contentHookForTesting = nullptr; });
+        if (unread) place.volume.failFrom = 1;        // it was read once, for what belongs to the file
+        QVERIFY(rename.ask("a.jpg", "b.jpg"));
+        QCOMPARE(place.volume.reads.load(), 2);
+        const QString said = rename.plan["sidecarProblem"].toString();
+        QVERIFY2(said.contains("is only online") && said.contains("a.xmp"), qPrintable(said));
+        QVERIFY2(said.contains("folder couldn't be read") == unread && said.contains("also belong to another file") != unread, qPrintable(said));
+        QCOMPARE(entriesIn(place.from), before);
     }
     // Nothing is overwritten. It is said before the rename, and the photo can still be renamed without its .xmp files.
     void aRenameSaysThatANameIsTaken_data() {

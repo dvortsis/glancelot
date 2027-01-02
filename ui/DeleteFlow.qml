@@ -392,6 +392,12 @@ Item {
         keptNotices = queued(keptNotices.concat([{ text: offer.text, kind: offer.kind, offer: offer, canWait: offer.canWait === true }]))
         noticeLabel.Accessible.announce(offer.text)
     }
+    // What it says has changed without a new question, such as a name after a rename. It keeps its place, and isn't spoken again. One that is
+    // closed or withdrawn by now stays so.
+    function restateOffer(offer) {
+        const isOld = n => n.offer && n.offer.id === offer.id && n.text !== offer.text
+        if (keptNotices.some(isOld)) keptNotices = keptNotices.map(n => isOld(n) ? Object.assign({}, n, { text: offer.text, kind: offer.kind, offer: offer }) : n)
+    }
     function withdrawNotice(id) { keptNotices = keptNotices.filter(n => !n.offer || n.offer.id !== id) }
     function closeNotice() { // the one on screen
         if (noticeText.length > 0) { noticeText = ""; noticeTimer.stop(); return }

@@ -156,7 +156,7 @@ public:
             return out;
         }
         if (content == glancelot::detail::Content::Online) {
-            out.message = QCoreApplication::translate("Delete","it is only online, and the Recycle Bin takes only files that are on this computer. Open it first, or delete it with the app or website that syncs it").toStdString();
+            out.message = QCoreApplication::translate("Delete","it is only online, and the Recycle Bin takes only files that are on this computer. Download it first, or delete it with the app or website that syncs it").toStdString();
             return out;
         }
         // IFileOperation requires a single-threaded apartment; each call owns its own initialization.

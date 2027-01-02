@@ -1,9 +1,11 @@
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include "glancelot/perf_trace.hpp"
 // Private PERF-MEASURE implementation detail: propagate a request generation through
 // nested synchronous core calls on a worker, without changing frozen public APIs.
 namespace glancelot::perf::detail {
+std::size_t roomForSpans() noexcept; // how many spans there is memory for now: none before the trace is first switched on
 inline std::int64_t begin() noexcept {
     return Recorder::instance().enabled() ? Recorder::nowNs() : -1;
 }

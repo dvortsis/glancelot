@@ -23,12 +23,13 @@ Item {
             notices.keepWaitingNotice(host.fillText(qsTr("A file with marks that weren't saved is damaged, so Glancelot can't use it. It is still in the settings folder, as “%1”."), [displayNames.of(culling.keptDamaged)]), "warning")
         }
         if (!culling.keptOffered) { notices.withdrawNotice("kept-marks"); dialog.close(); return }
-        if (asked) return
+        const offer = { id: "kept-marks", text: culling.keptText, kind: "info", canWait: true, button: culling.keptOne ? qsTr("Save it now") : qsTr("Save them now"),
+                        spokenButton: culling.keptOne ? qsTr("Save the mark now") : qsTr("Save the marks now"),
+                        chosen: () => { flow.culling.saveKept(); if (!flow.host.modalOpen) Qt.callLater(flow.host.focusContent) },
+                        closed: () => flow.notices.showNotice(flow.culling.keptOne ? qsTr("Glancelot keeps this mark and asks again at the next start.") : qsTr("Glancelot keeps these marks and asks again at the next start."), "info") }
+        if (asked) { notices.restateOffer(offer); return } // such as after a rename
         asked = true
-        notices.offerNotice({ id: "kept-marks", text: culling.keptText, kind: "info", canWait: true, button: culling.keptOne ? qsTr("Save it now") : qsTr("Save them now"),
-                              spokenButton: culling.keptOne ? qsTr("Save the mark now") : qsTr("Save the marks now"),
-                              chosen: () => { flow.culling.saveKept(); if (!flow.host.modalOpen) Qt.callLater(flow.host.focusContent) },
-                              closed: () => flow.notices.showNotice(flow.culling.keptOne ? qsTr("Glancelot keeps this mark and asks again at the next start.") : qsTr("Glancelot keeps these marks and asks again at the next start."), "info") })
+        notices.offerNotice(offer)
     }
     Component.onCompleted: Qt.callLater(look) // the notices are there by then
     Connections { target: flow.culling; function onKeptChanged() { flow.look() } }
