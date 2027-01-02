@@ -227,7 +227,8 @@ private slots:
         QCOMPARE(entriesIn(place.to), there);
         QCOMPARE(place.errors.value("clip.xmp"), QString(refused.isEmpty() ? "" : "SidecarKept: clip.mov"));
     }
-    // The record of each item says what was done with it, so that undoing it, and the check after a crash, do the right thing.
+    // The record of each item says what was done with it, so that undoing it, and the check after a crash, do the right thing. An item that turns out
+    // to need another record than the one it was announced with gets a new one. It is one more than was announced, so it is in an operation of its own.
     void theJournalTellsACopyFromAMove() {
         Place place;
         QVERIFY(place.make({"IMG.CR2", "IMG.xmp", "IMG.psd", "b.jpg", "b.xmp"}));
@@ -236,18 +237,25 @@ private slots:
         QVERIFY(place.go());
         QCOMPARE(entriesIn(place.from), (QStringList{"IMG.psd", "IMG.xmp", "b.psd", "b.xmp"}));
         const auto operations = place.journal->list(10);
-        QCOMPARE(operations.size(), std::size_t(1));
-        QCOMPARE(operations[0].header.kind, journal::Kind::Move);
-        QCOMPARE(operations[0].state, journal::State::Completed);
-        QCOMPARE(operations[0].unknown, 0u);
+        QCOMPARE(operations.size(), std::size_t(2));
         QMap<QString, QStringList> done;
-        for (const auto& item : place.journal->items(operations[0].id, 0, journal::kMaxIntentBatch, nullptr)) {
-            QVERIFY(item.outcome);
-            if (item.outcome->outcome != journal::Outcome::Done) continue;
-            const bool copy = item.intent.kind == journal::Kind::Copy;
-            QCOMPARE(item.outcome->undo, std::uint32_t(copy ? journal::UndoCapability::TrashCopy : journal::UndoCapability::ReverseMove));
-            done[copy ? "copied" : "moved"] << QFileInfo(item.intent.source.path).fileName();
+        QStringList without;                          // recorded, and closed without a change
+        for (const auto& operation : operations) {
+            QCOMPARE(operation.header.kind, journal::Kind::Move);
+            QCOMPARE(operation.header.scope, QString("asset"));
+            QCOMPARE(operation.state, journal::State::Completed);
+            QCOMPARE(operation.unknown, 0u);
+            QVERIFY(!operation.needsAttention);
+            for (const auto& item : place.journal->items(operation.id, 0, journal::kMaxIntentBatch, nullptr)) {
+                QVERIFY(item.outcome);
+                const bool copy = item.intent.kind == journal::Kind::Copy;
+                const QString name = QFileInfo(item.intent.source.path).fileName();
+                if (item.outcome->outcome != journal::Outcome::Done) { without << (copy ? "copy " : "move ") + name; continue; }
+                QCOMPARE(item.outcome->undo, std::uint32_t(copy ? journal::UndoCapability::TrashCopy : journal::UndoCapability::ReverseMove));
+                done[copy ? "copied" : "moved"] << name;
+            }
         }
+        QCOMPARE(without, QStringList("move b.xmp"));
         for (QStringList& names : done) names.sort();
         QCOMPARE(done["copied"], (QStringList{"IMG.xmp", "b.xmp"}));
         QCOMPARE(done["moved"], (QStringList{"IMG.CR2", "b.jpg"}));
