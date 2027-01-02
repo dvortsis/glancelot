@@ -18,7 +18,7 @@ One bundle of four small packets. This file is also the handoff that the row of 
 | `ad268a42` | CLEAN-TEXT, after the review |
 | `9da612b2` | INCOMPLETE-PHOTO, after the review |
 
-To leave a packet out, revert its commits, the newest first. INCOMPLETE-PHOTO needs `tests/decoder_process.hpp` from `f693f585`.
+To leave a packet out, revert its commits, the newest first. INCOMPLETE-PHOTO needs `tests/decoder_process.hpp` from `f693f585`. To leave PRESETS-UNREADABLE out, revert `ad268a42` first: it also changes lines and a test of that packet. Then bring back its changes to `viewer_controller.cpp` and `display_names_ui_tests.cpp`.
 
 ## After the review
 
@@ -140,7 +140,7 @@ Design skills: `application-interface-design` and `design-review` were read befo
 
 ## Grant check
 
-`git diff --name-only 2bdb234c..HEAD` has the sources, tests and QML of the four packets, and these shared files:
+`git diff --name-only b872b167...HEAD` has the sources, tests and QML of the four packets, and these shared files:
 
 - `CMakeLists.txt`: four include lines, granted.
 - `docs/contracts/DECODE-TIER.md`: the new field and protocol 7.
