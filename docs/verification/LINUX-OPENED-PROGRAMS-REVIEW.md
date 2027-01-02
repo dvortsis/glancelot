@@ -10,8 +10,8 @@
 
 **B1. The package changes Qt's files, and its texts don't say so completely.** Before this change they were Qt's own bytes.
 
-- **No date.** `LINUX-PACKAGE.md` says what is changed, but not when. Qt is used under the LGPL 3, which builds on the GPL. Its section 5(a) asks for a notice of the change with "a relevant date". The change to the TIFF plugin has one in all its places.
-- **Wrong checksums without a word.** The documents in `qt-sbom` list a SHA-1 for each of Qt's files. They are copied unchanged, so they no longer fit any library, plugin or QML module that got the new mark. Only the handoff says so, and nobody with the package has that. A person who checks the files against the list finds them all altered.
+- **No date.** `LINUX-PACKAGE.md` says what is changed, but not when. Qt is used under the LGPL 3, which builds on the GPL. Its section 5(a), which section 6 applies to binaries, asks for a notice of the change with "a relevant date". The change to the TIFF plugin has one in all its places.
+- **Wrong checksums without a word.** The documents in `qt-sbom` list a SHA-1 for each of Qt's files (read in Qt's Windows documents; I had no Linux ones). They are copied unchanged, so they no longer fit any library, plugin or QML module that got the new mark. Only the handoff says so, and nobody with the package has that. A person who checks the files against the list finds them all altered.
 
 Fix: in `LINUX-PACKAGE.md`, name the project and the date of the change, and say that `qt-sbom` has the checksums of Qt's files before it and `provenance.json` those of the files in the package. No code changes. If `linux_package_why` shows that Qt's files needn't be changed, don't change them; then B1 is gone too.
 
