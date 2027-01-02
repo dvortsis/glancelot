@@ -4,9 +4,9 @@
 | --- | --- |
 | Branch | `claude/f3-gps-handoff`, PR 24, base `lead/integrate-27` |
 | Exact base | `3d44b86c`, merged in `6b9fb498`. Nothing was rebased |
-| To see only this part | `git diff 3d44b86c HEAD`. What changed after the review of `d35269e5`: `git diff d35269e5 HEAD` |
+| To see only this part | `git diff 3d44b86c HEAD`. What changed after the review of `d35269e5`: `git diff d35269e5 HEAD`; after the runs of `06e73b9b`: `git diff 06e73b9b HEAD` |
 | Requirement | F072, META-03 |
-| State | The findings of `docs/verification/F3-REVIEW-R3.md` (`claude/review-f3-r3`) are worked in. `d35269e5` compiles on Linux and its run had five red tests, see "After the third review". This head is neither compiled nor run yet: the runs are queued, see "Tests" |
+| State | The findings of `docs/verification/F3-REVIEW-R3.md` (`claude/review-f3-r3`) are worked in. `06e73b9b` compiles on Linux. `metadata_inspector_ui` was green there, `map_link_ui` had three red tests, see "After the runs of `06e73b9b`". This head is neither compiled nor run: testing is paused, and nothing is queued, see "Tests" |
 
 ## What a person notices
 
@@ -43,7 +43,7 @@ The pictures showed one fault of the app. The red tests had their causes in the 
 
 ## After the third review
 
-The run `two` of `d35269e5` was red in five places. By the review, each cause is in the tests. For B2 the run `proof` has to confirm it, see "Tests".
+The run `two` of `d35269e5` was red in five places. Each cause was in the tests. For B2 two runs confirm it, see below the table.
 
 | Point | Cause | What was done |
 | --- | --- | --- |
@@ -56,7 +56,27 @@ The run `two` of `d35269e5` was red in five places. By the review, each cause is
 
 Left as it is: an arrow of the list that the software renderer may draw outside the page (note 4).
 
-Lessons for the list of red runs: send a wheel with `QTest::wheelEvent`; click only what has stayed in its place for two frames; a test that runs a command waits for the focus that the command gives; a list that has lines may still have no height, so wait for both before you send it keys.
+B2, measured on `06e73b9b` (the runs `frames` and `frames-old`, 120 turns each with the new and the old panel): the list gets its height after about 14 ms in both, always before the first frame ends. In the 60 turns of each with keys for the list, none was lost, also when they came before that. So the new panel doesn't give it later. In the lowest panel the new one rests one frame later, because the page goes to the list. The run `proof`, with the old panel and without the new wait, was red in one of the three tests (`theScrollPositionOutlastsAPhotoWithoutTheLine`), not in all three: which of them meets the moment without a height depends on the time.
+
+## After the runs of `06e73b9b`
+
+`map_link_ui` was red in three tests in the run `two`, and in four in the run `probe`, which had a first try at the fix, a new test and the page's numbers in it. The same test was green in one run and red in the other. The reason is the same in all of them that are explained: the view that has just been chosen gets its height only with the next frame. The page is 606 px high with the overview and 177 with the list, in a panel of 81.
+
+| Red | Fault in | What happened | What was done |
+| --- | --- | --- | --- |
+| `theTwoViewsInALowPanel(left to right)`: "Copy coordinates" has the focus and isn't in sight | The app | The button got the focus while the page was still 177 high, so it was scrolled only as far as that allowed, to 96. Then the page grew to 606, and nobody looked again. The run `back2` played it 16 times: out of sight 8 of 8 times without the new line, in sight 8 of 8 times with it | The page also looks again when its content gets another height (`onContentHeightChanged` in `ui/MetadataHud.qml`). New test `theFocusStaysInSight` |
+| `aClickShowsTheListInALowPanel`, both rows: the wheel doesn't lead back | The test | The list was in sight, but the page still had the height of the overview when the wheel came ("96 of 525" in `probe`, and 96 is the end once it is at rest). Then it became shorter and stood exactly at its new end. A `Flickable` that is at or past its end when its content gets another height stops there, so the wheel was lost. That last step is from knowledge of Qt, not from a log. At rest, in `back2`, each wheel up scrolled until the page was at its beginning | `listShown()` and `wheelTo()` wait until the page is the same in three frames |
+| `aButtonComesIntoSightWhileThePageGrows`, both rows, only in `probe` | The test | It took the height of the page "with the list" before the page had become shorter, so it compared 606 with 606 | The test was never in the branch. `theFocusStaysInSight` takes its place. It gives the focus and lets everything run that waits, but no frame, and checks that the page is still short |
+| `nothingIsCutOff(560x400-200)`, only in `probe`: the wheel moves nothing | **Not explained** | The page stood at 0 of 525 and stayed there for 15 seconds. Probably a wheel lost in the same way, because the page got another height in that moment, but the log can't show it: the list of tags is as high as the page, so the two numbers change together. By reading, it wasn't the bars (the panel keeps its height while they hide), nor a tip (it would be elsewhere) | `wheelTo()` waits for rest first. If the page gets another height during a wheel, it turns again. If not, and nothing moves, it fails as before, and now prints each turn with the place, both heights and whether the page moves |
+
+What a person may still meet: a wheel that turns in the very moment in which the page gets another height is lost. The next one scrolls. Left as it is.
+
+Lessons for the list of red runs:
+
+- Send a wheel with `QTest::wheelEvent`, and only to a page that is at rest: height, content and place the same in three frames. A `Flickable` that gets another height ends the scrolling that has just begun.
+- "In sight" isn't "at rest". A view that has just been chosen can be in its place while the page around it still has the old height.
+- What scrolls to the focus does so again when its content gets another height, not only when the focus or the window changes.
+- Click only what has stayed in its place for two frames. A test that runs a command waits for the focus that the command gives. A list that has lines may still have no height, so wait for both before you send it keys.
 
 ## How it works
 
@@ -96,6 +116,7 @@ Gone: the address template of one's own with its checks and its settings page, `
 - During a comparison, the line that says which photo the details are of scrolls with the overview. Above it, it took most of the room in a small window of its own.
 - A button that gets the focus by a click isn't scrolled: it would move away under the pointer before the release. A line of the list takes the focus after the release, and then the list comes into sight.
 - After a click on "All details" the page goes to the list, and in the lowest panel the two buttons are then above the edge. The bar beside the page, the wheel and the Tab key lead back. By key the button stays in sight, because it has the focus. Alternative: leave the page where it is. Then only the mark on the button changes, and the click seems to do nothing.
+- A button that has the focus by key comes back into sight when the page or the panel gets another height, also when the wheel has moved it away before.
 - While the next photo is read, the page is short and goes back to its beginning. Each photo starts with its camera and exposure.
 - The blocks inside the `Flickable` keep their indentation, as in the top bar in `ui/Main.qml`, so that the change stays small and PR 193 still merges.
 - If the browser doesn't open, the answer is kept all the same, and the notice points to the coordinates.
@@ -106,14 +127,13 @@ UI skills read: application-interface-design, responsive-layout, layout-spacing,
 
 `tests/map_link_ui_tests.cpp` (CTest `map_link_ui`), one window for all tests, a fake opener instead of a browser. `persisted_format` has the new key.
 
-Queued on the Linux machine, results not known here. Read the logs before the review counts.
+Nothing of this head has run, and nothing is queued: testing is paused. The lead has the commands.
 
-- `proof`, on `d35269e5` with the panel as it was at `2a32bede` and without the new wait in `begin()`: `metadata_inspector_ui`. Red in the three tests of B2: the test is the cause. Green: the list gets its height later in the new panel, and `ui/MetadataHud.qml` needs another look.
-- `two` (`map_link_ui` and `metadata_inspector_ui`, both whole) and `plain` (everything else that compiles a changed file) on this head: all green.
-- `faults`, `faults2`, `faults3` on this head: red as below, and nothing else.
-- `shots` on this head: pictures, among them "All details" in a low panel from right to left, and after a click (names with `-rtl-` and `-e-all-clicked`).
+- `two` (`map_link_ui` and `metadata_inspector_ui`, both whole) and `plain` (everything else that compiles a changed file): all green.
+- `faults`, `faults2`, `faults3`: red as below, and nothing else.
+- `shots`: pictures, among them "All details" in a low panel from right to left, and after a click (names with `-rtl-` and `-e-all-clicked`).
 
-Seen to fail before the change: the five tests of B1 and B2, in the run `two` of `d35269e5`.
+Seen to fail before the change: the five tests of B1 and B2 in the run `two` of `d35269e5`; `theTwoViewsInALowPanel` in the run `two` of `06e73b9b`, and its steps 8 of 8 times in `back2`. Not yet seen: `theFocusStaysInSight`, which `faults` has to show.
 
 These must be red:
 
@@ -133,20 +153,23 @@ These must be red:
 | | `compare_panes_ui`: `everyCommandHasItsPlace` | The list in `CompareFlow.qml` |
 | | `translation_coverage_ui` | One translation |
 | | `aClickShowsTheListInALowPanel`, both rows | The list comes into sight after the click |
+| | `theFocusStaysInSight` and `theTwoViewsInALowPanel`, both rows each | The page looks again when it or its content gets another height |
 | | `metadata_inspector_ui`: `theSwitchBetweenTheViews` | The page's name in "All details" |
-| `faults2` | `nothingIsCutOff`, the six rows with 200 percent at 560x400 and 540x360; `theKeysScrollTheOverview`; `theTwoViewsInALowPanel` and `aClickShowsTheListInALowPanel`, both rows; `thePanelsOwnWindowInAComparison` | The panel as it was at `dc618a1b` (B1). The other rows are green |
+| `faults2` | `nothingIsCutOff`, the six rows with 200 percent at 560x400 and 540x360; `theKeysScrollTheOverview`; `theTwoViewsInALowPanel`, `theFocusStaysInSight` and `aClickShowsTheListInALowPanel`, both rows; `thePanelsOwnWindowInAComparison` | The panel as it was at `dc618a1b` (B1). The other rows are green |
 | | `whileTheDetailsAreRead`, `aPhotoWhoseDetailsAreNotRead` | Only the two checks in `problem` of `ui/MapFlow.qml` |
 | | `theSwitch`, at its last line | The switch that goes back when it can't be saved |
 | | `theOpenerTakesOnlyHttps`, `aResetEndsTheAgreementThatWaits`, `aDoubleClickOpensOneTab`, `theTwoNumbersKeepTheirOrder` | Notes 1, 2, 3 and 5 |
-| `faults3` | `nothingIsCutOff`, the two rows with the filmstrip; `theTwoViewsInALowPanel` and `aClickShowsTheListInALowPanel`, both rows; `theKeysScrollTheOverview` | The panel as it was at `2a32bede`, with the view buttons above the page. The other rows are green |
+| `faults3` | `nothingIsCutOff`, the two rows with the filmstrip; `theTwoViewsInALowPanel`, `theFocusStaysInSight` and `aClickShowsTheListInALowPanel`, both rows; `theKeysScrollTheOverview` | The panel as it was at `2a32bede`, with the view buttons above the page. The other rows are green |
 | | `persisted_format`: `aResetTakesNearestAway`; `theSwitch`, at the reset | Only the two resets, with the key still in the file |
 
 Failure cases covered: a browser that doesn't open, settings that can't be written, a photo that changes while the question is open, details that are late or missing, damaged or incomplete positions.
 
 ## Unverified
 
+- This head: not compiled, no test run, on neither system.
+- Why the wheel moved nothing in `nothingIsCutOff(560x400-200)` of the run `probe`, see above.
 - A real browser, on Windows and on Linux. In the container there may be none; the notice then says so.
-- How the panel and the question look. The run `shots` makes the pictures that the review asks for; nobody has looked at them yet.
+- How the panel and the question look. The run `shots` is to make the pictures that the review asks for; it hasn't run on this panel.
 - The panel's own window at its smallest size, 360x280, with 200 percent: by reckoning there is now just room for one button. The test looks at 360x400. There are pictures of both.
 - The folder panel open beside the filmstrip at 540x360 and 200 percent: three panels in the smallest window. Left as it is for 1.0, as the lead decided.
 - A screen reader.
