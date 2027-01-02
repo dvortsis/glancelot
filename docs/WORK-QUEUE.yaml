@@ -1840,7 +1840,7 @@ tasks:
     state_note: "Lead, December 30, 2026: 1.0, keyboard access. Small; it can go together with KEY-REPEAT-PAN or B3-FOLLOWUPS. COPY-DURABLE solves it for the button of a notice."
   - id: EXPORT-QUESTION-TIMING
     title: "A question that appears during an export takes no press in its first moment"
-    state: "implementing"
+    state: "done"
     branch: "claude/export-question-timing"
     pr: 142
     wave: 4
@@ -1850,7 +1850,7 @@ tasks:
     outcome: "When the export dialog asks a question while it works, a click or key press that was meant for the button before it has no effect. After a short moment the question's buttons work as usual. The same holds for what comes up when an export ends, fails or is cancelled."
     acceptance: "A UI test presses at the same place right when the question appears, which does nothing, and again later, which answers it; the first part fails on the base. Fresh review and a full gate."
     granted_files: ["ui/ExportDialog.qml", "ui/UiDialog.qml (only if the guard belongs in the frame)", "tests (a file of its own)", "cmake (its own file)", "CMakeLists.txt (one include line)"]
-    state_note: "Note 3 of docs/verification/DIALOG-FRAME-REVIEW.md. The lead added the end and the failure of an export on December 31, 2026, and allowed tests/export_ui_tests.cpp and tests/dialog_frame_ui_tests.cpp for the waits that this needs."
+    state_note: "Merged January 1, 2027 in PR 167 (05e557d0) after the full gate on aaa37163 (docs/verification/integrate-20-2027-01-01/README.md). Note 3 of docs/verification/DIALOG-FRAME-REVIEW.md. The lead added the end and the failure of an export on December 31, 2026, and allowed tests/export_ui_tests.cpp and tests/dialog_frame_ui_tests.cpp for the waits that this needs."
   - id: OPEN-BEFORE-THUMBNAILS
     title: "The photo the user opens goes before thumbnail work"
     state: "planned"
@@ -2034,7 +2034,7 @@ tasks:
     state: done
     branch: "claude/c1b"
     pr: 131
-    state_note: "Merged GAP-DATE in PR 167 (GAP-MERGE) after the full gate on GAP-HEAD (docs/verification/integrate-20-2027-01-01/README.md). Reviews: docs/verification/C1B-REVIEW-RULE.md and the rounds before it. Lead, January 1, 2027: the earlier version of a sidecar is let go only inside the service's own unbroken chain of writes; in doubt one more copy stays (docs/decisions/2027-01-01-lead-decisions.md)."
+    state_note: "Merged January 1, 2027 in PR 167 (05e557d0) after the full gate on aaa37163 (docs/verification/integrate-20-2027-01-01/README.md). Reviews: docs/verification/C1B-REVIEW-RULE.md and the rounds before it. Lead, January 1, 2027: the earlier version of a sidecar is let go only inside the service's own unbroken chain of writes; in doubt one more copy stays (docs/decisions/2027-01-01-lead-decisions.md)."
     depends: [C1A, B2-SLIM-B, D1A]
     wave: 4
     outcome: "The engine runs in a worker mode of the decoder for read and rewrite; the viewer writes the returned bytes through the partial path and the journal as Kind::SidecarWrite with a sealed preimage; a save conflict is reported and writes nothing; which sidecar an asset group writes."
@@ -2052,7 +2052,7 @@ tasks:
     outcome: "Saving a sidecar measures the journal once instead of several times, so a write no longer gets slower with every record that is kept. The check at the start reads the journal's folder once."
     acceptance: "Times before and after in the handoff, with 11 and with 3,000 more records; before, one write took 79 and 357 ms (Linux, a drive that is made up). Goal: about 20 ms for the journal's part. Tests that a late outcome is still recorded and that the limits hold. Fresh review and a full gate; docs/handoff/JOURNAL-SPEED-HANDOFF.md"
     granted_files: [src/app/operation_journal.cpp, src/app/operation_journal_format.cpp, src/app/operation_journal_internal.hpp, src/app/operation_journal_reconcile.cpp, tests/operation_journal_tests.cpp, docs/contracts/OPERATION-JOURNAL.md]
-    state_note: "A packet of its own by the lead's decision of January 1, 2027; lands before C2A. Merged GAP-DATE in PR 167 (GAP-MERGE) after the full gate on GAP-HEAD (docs/verification/integrate-20-2027-01-01/README.md). Review: docs/verification/JOURNAL-SPEED-REVIEW.md. The targeted Windows run at 82f95f95 passed 15 of 15; there a write took 54.9 ms, and the journal's part 22.0 ms."
+    state_note: "A packet of its own by the lead's decision of January 1, 2027; lands before C2A. Merged January 1, 2027 in PR 167 (05e557d0) after the full gate on aaa37163 (docs/verification/integrate-20-2027-01-01/README.md). Review: docs/verification/JOURNAL-SPEED-REVIEW.md. The targeted Windows run at 82f95f95 passed 15 of 15; there a write took 54.9 ms, and the journal's part 22.0 ms."
   - id: KEPT-FILES-CLEAR
     title: "Earlier versions of sidecars can be cleared together"
     state: done
@@ -2065,7 +2065,7 @@ tasks:
     outcome: "The window for kept files has Move all to Recycle Bin for the earlier versions of the sidecars in one folder, with progress and Cancel. Each file gets the same checks as the single action, and only files whose current sidecar is in place are taken. After an error of a drive during culling there can be one such file for each photo."
     acceptance: "tests/kept_files_clear_tests.cpp and tests/kept_files_clear_ui_tests.cpp: what may go, what stays and why, cancelling, and a folder for which the drive reported an error. Fresh review and a full gate; docs/handoff/KEPT-FILES-CLEAR-HANDOFF.md"
     granted_files: [ui/RestartReport.qml, src/app/restart_report.*, "src/app/mutation_journal.{hpp,cpp}", src/app/copy_move_service.cpp, tests/kept_files_clear_tests.cpp, tests/kept_files_clear_ui_tests.cpp, tests/copy_move_tests.cpp, tests/operation_journal_service_tests.cpp, cmake/KeptFilesClearTests.cmake, "CMakeLists.txt (one include line)", translations/glancelot_en_XA.ts, "src/app/operation_journal.cpp, src/app/operation_journal_internal.hpp, src/app/operation_journal_reconcile.cpp (the reading side of trashBackup)", "docs/contracts/OPERATION-JOURNAL.md (trashBackup may use what it read for the file before)"]
-    state_note: "Merged GAP-DATE in PR 167 (GAP-MERGE) after the full gate on GAP-HEAD (docs/verification/integrate-20-2027-01-01/README.md). Reviews: docs/verification/KEPT-FILES-CLEAR-REVIEW-R2.md, -B20.md, -SPEED.md and -SIGHT.md. 500 files of one change take 13.3 seconds on Windows; the lead accepted that for 1.0. What is left: KEPT-FILES-SINGLE-SPEED and RESTART-REPORT-LONG-RESULT."
+    state_note: "Merged January 1, 2027 in PR 167 (05e557d0) after the full gate on aaa37163 (docs/verification/integrate-20-2027-01-01/README.md). Reviews: docs/verification/KEPT-FILES-CLEAR-REVIEW-R2.md, -B20.md, -SPEED.md and -SIGHT.md. 500 files of one change take 13.3 seconds on Windows; the lead accepted that for 1.0. What is left: KEPT-FILES-SINGLE-SPEED and RESTART-REPORT-LONG-RESULT."
   - id: KEPT-FILES-SINGLE-SPEED
     title: "Kept files of many single changes are cleared quickly on Windows"
     state: integration
@@ -2334,7 +2334,7 @@ tasks:
     state_note: "N-7 and N-8 of the review of PR 170. Moved to 1.1 by the user, January 1, 2027 (docs/decisions/2027-01-01-scope-and-open-source.md)."
   - id: BACKGROUND-PRESET-KEEP
     title: "The chosen background stays after a restart"
-    state: "implementing"
+    state: "done"
     branch: "claude/background-preset-keep"
     pr: 150
     wave: 5
@@ -2344,6 +2344,7 @@ tasks:
     outcome: "The background preset that the user chose is there again after a restart."
     acceptance: "A test that restarts with each preset, failing on the base. Fresh review and a full gate."
     granted_files: ["agreed with the lead at the start"]
+    state_note: "Merged January 1, 2027 in PR 167 (05e557d0) after the full gate on aaa37163 (docs/verification/integrate-20-2027-01-01/README.md)."
   - id: META-01-FULL
     title: Full metadata inspector (META-01, M4 part)
     requirements: [META-01]
@@ -3247,7 +3248,7 @@ tasks:
     state_note: "User, December 25, 2026: 1.1 (docs/decisions/2026-12-25-scope-and-build-rules.md)."
   - id: CLOSE-CLEAN-SLOW
     title: "A normal close on a slow disk is not taken for a crash"
-    state: "implementing"
+    state: "done"
     branch: "claude/close-clean-slow"
     pr: 151
     wave: 4
@@ -3257,7 +3258,7 @@ tasks:
     outcome: "Closing waits at most one second to record a normal close, after the window is gone. Choose a wait that suits a slow disk without delaying a sign-out, and make the tests independent of it."
     acceptance: "tests/tabs_recovery_tests.cpp passes with each write delayed by two seconds, and fails without the change. Fresh review and a full gate; docs/handoff/CLOSE-CLEAN-SLOW-HANDOFF.md"
     granted_files: ["src/app/recovery_session.*", "src/app/viewer_controller.cpp (the final close)", "tests/tabs_recovery_tests.cpp"]
-    state_note: "From batch 4's first gate (docs/verification/INTEGRATE-4/README.md). The cause is likely, not proven."
+    state_note: "Merged January 1, 2027 in PR 167 (05e557d0) after the full gate on aaa37163 (docs/verification/integrate-20-2027-01-01/README.md). From batch 4's first gate (docs/verification/INTEGRATE-4/README.md). The cause is likely, not proven."
   - id: QT-PATCH-REVIEW
     title: "Which published Qt 6.8 security patches affect Glancelot"
     state: "done"

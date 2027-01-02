@@ -134,3 +134,13 @@ One commit on `1a5af462`, for the one red test of GitHub's Linux run, `theDecode
 - The test itself is unchanged; only its comment is new.
 
 **Right by reading, nothing blocking.** The targeted run on this commit had no output yet when this was written, so `theDecoderStaysSmall` still has to be seen green. No status on this commit: `fresh-review` goes on the head that merges it into the batch.
+
+## The merged head, `aaa371637b0e3904141e9b58246c4e07f2d649b2`
+
+The merge of `93df14d0` into `1a5af462`, and nothing else: its tree is the same as the tree of `93df14d0`, so the section above holds for it.
+
+- The targeted Linux run on `93df14d0` passed, 9 of 9. `diagnostics`, the test program with `theDecoderStaysSmall`, is one of them, and so are `mutation`, `copy_move`, `copy_safety`, `asset_group` and `sidecar_write`.
+- GitHub's run at `1a5af462` (53177755735) was red only for `theDecoderStaysSmall`: Linux 126 of 127, Windows 128 of 129.
+- This head has not been built on Windows yet. The full gate does that.
+
+**APPROVED.** `fresh-review` is posted on this head.

@@ -1,6 +1,6 @@
 # Integration batch 20: gate evidence
 
-PR 167, head `GAP-HEAD`, merged as `GAP-MERGE` on GAP-DATE. It adds to [batch 19](../integrate-19-2027-01-01/README.md):
+PR 167, head `aaa371637b0e3904141e9b58246c4e07f2d649b2`, merged as `05e557d0` on January 1, 2027. It adds to [batch 19](../integrate-19-2027-01-01/README.md):
 
 - **Ratings in sidecar files** (PR 131, C1B): the service that writes stars, flags and labels through the worker and the journal. No command uses it yet.
 - **A fast journal** (PR 148, JOURNAL-SPEED): a write no longer gets slower with every record that is kept.
@@ -9,11 +9,11 @@ PR 167, head `GAP-HEAD`, merged as `GAP-MERGE` on GAP-DATE. It adds to [batch 19
 
 | Check | Result | Evidence |
 | --- | --- | --- |
-| Windows `scripts/build.ps1 -Test` | GAP-WINDOWS-RESULT | GAP-WINDOWS-RUN |
-| `docker build` | GAP-DOCKER-RESULT | GAP-DOCKER-RUN |
-| Hosted CI on the merged head | GAP-HOSTED-RESULT | GAP-HOSTED-RUN |
+| Windows `scripts/build.ps1 -Test` | 129 of 129, 4497 s, no retries | [run 53208766156](https://github.com/dvortsis/glancelot/actions/runs/53208766156), [ctest-windows.txt](ctest-windows.txt), [windows-results](windows-results) |
+| `docker build` | 126 of 126, 2766 s | [run 53208790064](https://github.com/dvortsis/glancelot/actions/runs/53208790064), [ctest-docker.txt](ctest-docker.txt) |
+| Hosted CI on the merged head | All jobs green. `viewer` ran 129 tests in 3771 s and `linux-viewer` 127 in 2153 s | [run 53191492036](https://github.com/dvortsis/glancelot/actions/runs/53191492036) |
 
-Every `GAP-…` on this page is filled in after the gate.
+All of them ran on January 1, 2027 on the head that was merged. For the first time, both halves of the gate ran at the same time; [the decision](../../decisions/2027-01-01-both-gate-machines.md) compares the times with batch 19. In the files of the Windows gate, `<temp>` and `<runner>` stand for the temporary folder and the runner's folder, and `<file>` for the encoded part of a thumbnail's address.
 
 ## Before the gate
 
@@ -41,11 +41,13 @@ Targeted runs are started by hand on the gate machines, so there is no run to li
 
 | Machine | Batch 19 | Batch 20 |
 | --- | --- | --- |
-| Windows gate | 166 | GAP-SKIPS-WINDOWS |
-| Hosted Windows (`viewer`) | 162 | GAP-SKIPS-VIEWER |
-| Hosted Linux (`linux-viewer`) | 211 | GAP-SKIPS-LINUX-VIEWER |
+| Windows gate | 166 | 167 |
+| Hosted Windows (`viewer`) | 162 | 162 |
+| Hosted Linux (`linux-viewer`) | 211 | 211 |
 
-GAP-NEW-SKIPS
+One skip is new, on the Windows gate only: `SidecarWriteTests::aLinkedSidecarIsNotFollowed`, because the account there can't create a symbolic link. It ran in both hosted jobs. All skips of batch 19 are still there.
+
+The QTest files count 6146 test functions passed and 2 failed on the Windows gate, 6151 and 2 in the hosted Windows job, and 5901 and 2 in the hosted Linux job. The two failures are on purpose: `budget_selftest_strict` passes only if its missed time budgets are reported as failures.
 
 ## Reviews
 
