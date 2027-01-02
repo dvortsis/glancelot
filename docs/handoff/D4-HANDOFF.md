@@ -4,8 +4,8 @@
 | --- | --- |
 | Branch | `claude/d4-monitor-colour`, draft PR 203 with base `lead/integrate-27` |
 | Base | `545f5959778a1f0e730e7ce7c7091550af72494d` of `lead/integrate-27`; its later tips `5952c9a4` and `8771bf9d` are merged in without a conflict |
-| Code | `10ec98329ad3960c7897fcebe14bf2b353328f56`; only documents follow |
-| Status | First review answered. Not yet compiled. One Linux run and one run with faults are queued; the lead adds their results. A Windows plan is ready |
+| Code | `dd058019a3f305e6cc677ef7c26d3c8f9a606772`; only documents follow |
+| Status | Both reviews answered; the answer to a remote desktop session is new since then. Linux runs are queued: one plain, one with fault `r`, and the earlier one with the other faults. The lead adds their results. A Windows plan is ready |
 
 On Windows, a photo is shown in the colours of the monitor it is on, by that monitor's ICC profile: in the main window, a comparison, the reference window, panels in windows of their own and a presentation. Before, only the presentation tried to, and it mostly found no profile.
 
@@ -20,7 +20,8 @@ On Windows, a photo is shown in the colours of the monitor it is on, by that mon
 - **A new profile** is noticed when the app becomes active, when a monitor comes or goes, and every five seconds while a window can be seen. The same answer changes nothing.
 - **Kept tables:** eight, by the profile's content, in normal memory. They outlive a lost graphics card.
 - **The system converts already** (HDR, wide colour, automatic colour management): Glancelot doesn't. If Windows has never said, it doesn't either, and says so.
-- **No answer for a moment** (a lock screen, a question of Windows, a sleeping display): the last answer for that monitor stays. It changes only with a new answer, or when the monitor goes.
+- **No answer for a moment** (a lock screen, a question of Windows, a sleeping display): the last answer under that name stays. It changes only with a new answer, or when its name goes. Another monitor that gets the same name keeps the colours of the one before until Windows answers, which it normally does at the next look.
+- **A remote desktop session:** Windows doesn't know the monitor that the person sits at, and may say nothing there at all. So such a session is answered with "no profile", photos are shown in sRGB, and the sentence is "This monitor has no colour profile, so photos are shown in sRGB." Once the session is back at the PC, the next look gives the real answer.
 - **Profiles that can't be used** (broken, over 4 MiB, not for an RGB display, on a network drive): sRGB, and one sentence in Settings > Capabilities and in the display settings. Nothing on the canvas.
 - Copied and exported photos and sidecars come from the decoded photo and never have a monitor's colours.
 
@@ -67,6 +68,7 @@ On Windows `output_colour_app` needs the desktop and is skipped elsewhere, like 
 | n | The backdrop is changed too | `scalingStaysAsItIs` |
 | o, p | The page or the display settings aren't told | `whatAMonitorDoesWithColours` |
 | q | No answer counts as an answer | `noAnswerChangesNothing` |
+| r | A remote session is asked like any other, and the system says nothing | `aRemoteSessionShowsSrgb` |
 | s | A new profile decodes the photo again | `everyWindowWithAPhoto` |
 
 Failure and cancellation cases: broken, cut-off, oversized, grey and scanner profiles; an answer that is late; no answer after an earlier one; a monitor that goes while it is asked about; a lost card, also with a new profile in between.
@@ -88,6 +90,8 @@ Failure and cancellation cases: broken, cut-off, oversized, grey and scanner pro
 - The first frames may have other colours for some milliseconds, until the monitor's profile is read: sRGB in the first window, and in a presentation or a panel that opens on a monitor nobody has asked about, those of the monitor it was made on.
 - After HDR or automatic colour management is switched on, colours can be converted twice for up to five seconds, until Glancelot looks again.
 - Every five seconds, while a window can be seen, each profile is read and hashed again on the thread of its own. Comparing path, size and time first would save that. For later.
+- The begin and the end of a remote desktop session are noticed with the next look: at once if the screens change or the app becomes active, otherwise within five seconds while a window can be seen. Listening for the system's own message (`WM_WTSSESSION_CHANGE`) would save those seconds and needs a registration for each window, so it was left out.
+- A remote session with RemoteFX vGPU, which Microsoft has retired, [reports itself as a local one](https://learn.microsoft.com/en-us/windows/win32/termserv/detecting-the-terminal-services-environment). There the last known colours can stay.
 - Linux: Qt 6.8 doesn't give the profile, and there is no new dependency. The pages say so.
 - Thumbnails stay in sRGB. **For 1.1:** thumbnails in the monitor's colours, and profiles on Linux (X11 `_ICC_PROFILE`, colord).
 
@@ -113,6 +117,8 @@ No open questions.
 - `theRealDisplaySystemAllowsAReferenceWindow` is back in `tests/capability_tests.cpp`. It had been removed by mistake, together with the old search for profiles (`theSearchForProfilesEnds`, whose code is gone).
 - `aPhotoMatchesTheReference` allows 5 for random colours only. Worked out again with Qt's steps: 4 at most, in both rows with a plain gamma.
 - "almost sRGB" is now the curve of sRGB as a table of 256 places. Qt doesn't take it for sRGB, which the test checks first, so the comparison within 1 of 255 is reached.
+
+The second review approved it and named one more case, a remote desktop session. `windows_colour::ask` now checks for one (`GetSystemMetrics(SM_REMOTESESSION)`) before it asks for a profile. The rule itself, `answerIn`, is the same code on both systems, so its test and fault `r` run on Linux too. What only Windows compiles is the one line that calls it. Check 7 of the runbook tries a real session.
 
 `application-interface-design` was used for the sentence in the display settings.
 

@@ -64,6 +64,19 @@ First do "Prepare once" in the [README](README.md). The build must contain D4.
 
 **You should see:** the same colours at once. They don't change a few seconds later.
 
+## 7. A remote desktop session
+
+**You need:** a second computer, and Windows Pro on this one. Otherwise write `not runnable without a remote desktop session`.
+
+1. Leave a photo open on a monitor whose profile Glancelot names.
+2. Connect to this PC from the other computer with **Remote Desktop Connection**. Wait ten seconds.
+
+**You should see:** the photo in its plain colours. Capabilities says "This monitor has no colour profile, so photos are shown in sRGB."
+
+3. End the session, sign in at this PC again and wait ten seconds.
+
+**You should see:** the colours from before, and the name of the profile in Capabilities.
+
 ## Results
 
 | Check | Date | Build | Result | What you saw | Finding ID |
@@ -74,3 +87,4 @@ First do "Prepare once" in the [README](README.md). The build must contain D4.
 | 4. Another profile while the photo is shown | | | | | |
 | 5. HDR or automatic colour management | | | | | |
 | 6. Lock and unlock | | | | | |
+| 7. A remote desktop session | | | | | |
