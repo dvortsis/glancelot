@@ -194,7 +194,7 @@ ApplicationWindow {
     // E4: the button that had the keys is gone. Somebody else who has them already keeps them.
     function keepKeys() {
         const item = inputFocusItem
-        if (!modalOpen && (!item || !item.visible || item === contentItem || item === contentItem.parent || Object.keys(detachedHosts).some(id => detachedHosts[id] && item === detachedHosts[id].contentItem))) focusContent()
+        if (!modalOpen && (!item || !item.visible || item === contentItem || item === contentItem.parent || Object.keys(detachedHosts).some(id => detachedHosts[id] && (item === detachedHosts[id].contentItem || item === detachedHosts[id].contentItem.parent)))) focusContent()
     }
     onInputFocusItemChanged: {
         if (inputFocusItem) {
@@ -3069,6 +3069,7 @@ ApplicationWindow {
                 text: referenceCanvas.rendererError
                 color: Theme.danger
                 wrapMode: Text.Wrap
+                font.family: Theme.fontFamily // a plain Window gives it none
                 font.pixelSize: Theme.textSmall
                 Accessible.role: Accessible.AlertMessage
             }

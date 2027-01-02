@@ -211,6 +211,29 @@ private slots:
         QVERIFY2(wrong.isEmpty(), qPrintable('\n' + wrong.join('\n')));
     }
 
+    // The buttons of a pane that has a window of its own, and those that the window adds, look like the others.
+    void aPaneInItsOwnWindowHasTheAppsFont() {
+        openPhotos(); QVERIFY(invoke("view-preview")); h->viewer.setTreeVisible(true);
+        const auto back = qScopeGuard([&] { h->monitor.redockPane("tree"); h->viewer.setTreeVisible(false); });
+        QVERIFY(h->monitor.detachPane("tree", h->viewer.displayManager()->displays().first().id));
+        const auto host = [&]() -> QQuickWindow* {
+            for (auto* one : QGuiApplication::topLevelWindows()) if (one->objectName() == "detached-tree" && one->isVisible()) return qobject_cast<QQuickWindow*>(one);
+            return nullptr;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(host(), kWait);
+        QStringList wrong; int seen = 0;
+        for (auto* control : within(host()->contentItem())) {
+            if (!control->isVisible() || !isControl(control)) continue;
+            for (auto* part : within(control)) {
+                if (!part->isVisible() || !part->inherits("QQuickText") || part->property("text").toString().isEmpty()) continue;
+                ++seen;
+                if (const auto family = part->property("font").value<QFont>().family(); family != "Geist") wrong << nameOf(control) + " in " + family;
+            }
+        }
+        QVERIFY2(seen >= 5, qPrintable(QString::number(seen))); // those of the window itself
+        QVERIFY2(wrong.isEmpty(), qPrintable(wrong.join("; ")));
+    }
+
     // One photo and two are counted in their own words.
     void theQuestionCountsInWords() {
         openPhotos();
