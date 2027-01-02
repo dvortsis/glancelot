@@ -15,12 +15,9 @@ operating_model: "AGENTS.md (October 22, 2026): lead plus track and fresh-contex
 phase0_memory_action: act_mvk70jg4_e555f0e2e57c
 current_cycle: "docs/audit/2026-12-21/REMEDIATION_ROADMAP.md"
 slot_holds:
-  B3-FOLLOWUPS: "File conflict with a running slice: its Export item for the context menu needs ui/PhotoGrid.qml, which C2A (PR 134) is changing. Starts when that has merged."
-  TEST-MACHINE: "CI queue, December 31, 2026, still so on January 1, 2027: one gate machine works at a time, and its queue is full. It holds every ready slice that has to be built, except small ones: each of those may be written now and queue one targeted run. Started that way: VIEW-05-07 (PR 141), EXPORT-QUESTION-TIMING (PR 142), CONTRAST-AFTER-E6 (PR 143), A7A (PR 144), E5-REQ (PR 147), RAW-DATES (PR 149), BACKGROUND-PRESET-KEEP (PR 150) and CLOSE-CLEAN-SLOW (PR 151). Also written and waiting for their runs: E1B, FILE-SAFETY-02, C3, D2, E4, META-01-FULL, SHOWN-FILE-IDENTITY, D3, B8A and CLOUD-FILES. PARALLEL-TESTS isn't held, because it shortens the queue. Ends when the queue has room."
+  TEST-MACHINE: "CI queue, December 31, 2026, still so on January 1, 2027: the Linux machine's queue is full. It holds every ready slice that has to be built, except small ones: each of those may be written now and queue one targeted run. Started that way: VIEW-05-07 (PR 141), EXPORT-QUESTION-TIMING (PR 142), CONTRAST-AFTER-E6 (PR 143), A7A (PR 144), E5-REQ (PR 147), RAW-DATES (PR 149), BACKGROUND-PRESET-KEEP (PR 150) and CLOSE-CLEAN-SLOW (PR 151). Also written and waiting for their runs: E1B, FILE-SAFETY-02, C3, D2, E4, META-01-FULL, SHOWN-FILE-IDENTITY, D3, B8A and CLOUD-FILES. PARALLEL-TESTS isn't held, because it shortens the queue. Ends when the queue has room."
   CLIPBOARD-FIX: "File conflict with a running slice: C2A (PR 134) is changing ui/PhotoGrid.qml. Starts when that has merged."
-  DETACHED-KEYS: "File conflict with a running slice: C2A (PR 134) and C3 (PR 157) are changing ui/Main.qml. Starts when those have merged."
   BUTTON-SPACE: "File conflict with a running slice: C2A (PR 134) is changing what Space does at a photo, in ui/Main.qml. Starts when that has merged."
-  GRID-HEADER-STATES: "File conflict with a running slice: C2A (PR 134) is changing ui/PhotoGrid.qml. Starts when that has merged."
 slice_cap: "User decisions (2026-11-12, 2026-12-17): start with four to six slots and scale with gate throughput, never above twelve. Unchanged: at most three local builds, none while a full gate holds the gate lock, and one gate at a time. Decisions: docs/decisions/2026-11-12-slice-cap.md, docs/decisions/2026-12-17-resume-rules.md."
 resumed: "User decision (2026-12-17): resume after the November 12 pause and the loss of the local checkout, under the rules in docs/decisions/2026-12-17-resume-rules.md (push after every commit, review tiers, batched gates, enforced merge checks)."
 release_1_0: "User decision (2026-12-17): 1.0 is the viewer and culler, M0-M4 plus delivered M5, qualified. 1.x rows in docs/REQUIREMENTS.md and the F-only packets wait. Decision: docs/decisions/2026-12-17-v1-scope.md. Plan: docs/audit/2026-12-17/REMEDIATION_ROADMAP.md."
@@ -1292,15 +1289,15 @@ tasks:
     stacked: "PRs 101 (claude/a2), 104 (claude/a2-ui) and 105 (claude/a2-background) land together"
   - id: A2-FOLLOWUP
     title: "Small points left from A2"
-    state: "ready"
-    wave: 5
+    state: planned
+    wave: 1.1
     owner: "track"
     depends: ["A2"]
     requirements: ["NAV-06"]
     outcome: "The test aRefusedThumbnailGoesNext no longer depends on timing. The grid header fits a narrow window while its filter field is open. Closing the window has one time limit for all readers of a drive that doesn't answer, not one for each. The blank line before 'Not covered' is back in docs/contracts/META-ROLES.md."
     acceptance: "A UI test for the header and a test for closing, each failing on the base. Fresh review and a full gate."
     granted_files: ["agreed with the lead at the start"]
-    state_note: "From docs/verification/A2-REVIEW-R2.md and A2-REVIEW-R3.md."
+    state_note: "From docs/verification/A2-REVIEW-R2.md and A2-REVIEW-R3.md. Moved to 1.1 by the user, January 1, 2027 (docs/decisions/2027-01-01-scope-and-open-source.md)."
   - id: PERF-ENUM-FLAKE
     title: "A listing test passes on its own too"
     state: "planned"
@@ -1357,7 +1354,7 @@ tasks:
     outcome: "Files that a sync program manages are listed like others; only real links are treated as links. Thumbnails, look-ahead, the start and reading of details don't download files that exist only online. Opening one does, and so does resting on it, a slideshow, and putting it into a comparison."
     state_note: "The look at the neighbour in a step (lookAt() in src/core/navigation.cpp, from STEP-WITHOUT-LISTING) repeats the rule of isLink(). It has to change with it, or every step passes over these photos."
     acceptance: "Tests with generated reparse points where the system allows them; a runbook for a real OneDrive folder. Fresh review and a full gate."
-    granted_files: ["src/worker/main.cpp, src/worker/decode_protocol.hpp and src/app/decode_client.* (--fetch)", src/app/online_fetch.hpp, "include/glancelot/viewer_controller.hpp (preview(file, wanted), a change of the contract) and src/app/viewer_controller.cpp", ui/Main.qml, app/main.cpp, src/app/directory_entry_model.cpp, src/app/metadata_parser.cpp, src/app/file_operation_service.cpp]
+    granted_files: ["src/worker/main.cpp, src/worker/decode_protocol.hpp and src/app/decode_client.* (--fetch)", src/app/online_fetch.hpp, "include/glancelot/viewer_controller.hpp (preview(file, wanted), a change of the contract) and src/app/viewer_controller.cpp", ui/Main.qml, app/main.cpp, src/app/directory_entry_model.cpp, src/app/metadata_parser.cpp, src/app/file_operation_service.cpp, "docs/contracts/META-ROLES.md (point 7)"]
   - id: B3
     title: Export dialog over selection_export (F070)
     owner: lead
@@ -1367,12 +1364,13 @@ tasks:
   - id: B3-FOLLOWUPS
     title: Export context-menu item, translation coverage and zero-row engine tests
     owner: lead
-    state: ready
+    state: planned
     depends: [B3]
     outcome: "An Export item in the grid's context menu (discoverability; needs a ui/Main.qml or PhotoGrid site); ExportDialog listed in translation_coverage_ui's surfaces; selection_export tests for zero rows with the option on and off (B3-REVIEW-R2 finding 1); translations/README.md message count corrected at the next catalog regeneration (B3-REVIEW-R3 R3-N1); in the window for kept files, a line that Glancelot is waiting when a drive doesn't answer after Show in folder, and a failure of Show in folder that is seen while the list is being read again (B2-SLIM-B3-REPORT-SHOW-REVIEW.md, N2 and N3)"
     acceptance: "Fresh review and a full gate; held under slot_holds until PR 7 merges"
     requirements: []
-    wave: 4
+    wave: 1.1
+    state_note: "Moved to 1.1 by the user, January 1, 2027 (docs/decisions/2027-01-01-scope-and-open-source.md)."
   - id: REL-01
     title: Build provenance for releases
     owner: lead
@@ -1666,10 +1664,10 @@ tasks:
     title: One-time lead PR for optional test includes and empty command blocks
     requirements: []  # build plumbing; no requirement row
     owner: lead
-    state: ready
-    state_note: "Ready since batch 1 merged; its four PRs all edited the include anchor. A code PR (root CMakeLists.txt), so it needs a gate: batch it with the next batch."
+    state: planned
+    state_note: "Ready since batch 1 merged; its four PRs all edited the include anchor. A code PR (root CMakeLists.txt), so it needs a gate: batch it with the next batch. Moved to 1.1 by the user, January 1, 2027 (docs/decisions/2027-01-01-scope-and-open-source.md)."
     depends: [EN-01, EN-12, SAFETY-01, FOLDER-TREE-LOCAL]
-    wave: 2
+    wave: 1.1
     outcome: "Audit F-107 (hot files): the root CMakeLists.txt gains one include(cmake/<Feature>Tests.cmake OPTIONAL) line, in alphabetical order, for every cmake/*Tests.cmake file named in these rows' granted_files; src/app/command_registry.cpp gains an empty marked block for VIEW-05-07, C2, C3, B8B and CLIPBOARD-FIX. Packets opened afterwards do not edit the root CMakeLists.txt."
     acceptance: "Hosted CI is green with none of the optional files present; on a throwaway branch that only adds one of the named cmake files with a trivial test, ctest -N lists that test with no edit to the root CMakeLists.txt (output in the PR); grep finds each of the five block markers once. Fresh review and a full gate"
     granted_files: [CMakeLists.txt, src/app/command_registry.cpp]
@@ -1688,10 +1686,11 @@ tasks:
     pr: 59
   - id: MENU-TARGET
     title: "Grid menu commands act on the photo that was right-clicked"
-    state: "planned"
+    state: implementing
     wave: 2
     owner: "track"
-    branch: "claude/menu-target"
+    branch: "claude/grid-look"
+    pr: 184
     depends: ["A1", "B1-FOLLOWUP"]
     requirements: ["UX-15"]
     outcome: "In a multi-selection, one-file commands act on the file under the pointer and the others on the whole selection, with a count. Empty grid space offers no row that acts on the selection. The menu gains Rename, Show in folder and Copy path. A command whose file has gone says so."
@@ -1708,12 +1707,12 @@ tasks:
     state_note: "Queued behind B1-FOLLOWUP, so it starts in Wave 2 and is counted in Wave 4's exit. Step 0 comes first and decides part (a): one small Qt test of how Qt 6.8.3 reports a .lnk file on Windows (F-118 is unverified until then). The rule for a junction inside a transferred folder (reported as a link and not entered, or recreated) is a data-safety question for the lead. Part (a) yields the copy_move_service.cpp slot to B2-SLIM-B if it is not approved when B2-SLIM-B is ready to start."
     depends: [B1-FOLLOWUP]
     wave: 4
-    outcome: "Two PRs. (a), PR 155, audit F-118: transfers apply the project's link policy, so a junction or other reparse point inside a transferred folder is never entered, and a .lnk shortcut is copied as an ordinary file. (b), stacked on SHOWN-FILE-IDENTITY: F-125: delete planning is not quadratic and can be cancelled in its longest loop; F-127 (B-12): settings export and import work on an allow-list of preference keys and never touch recovery or window state. F-117, very long paths, came with LONG-PATHS. Lead, January 1, 2027: in 1.0, commands that change files go on refusing paths of 260 characters or more; anything else is 1.1."
-    acceptance: "Step 0: the .lnk test and its result are in the handoff. (a) Windows tests: after a cross-volume move of a folder holding a junction, the junction's target is byte-identical and the result names the junction; copying a folder that holds a shortcut to a directory gives a byte-identical .lnk at the destination (fails on main if step 0 confirms the behaviour). (b) Windows tests: with a.jpg and 'a.jpg.' in one folder, deleting one leaves the other; a 300-character path lists, and deleting it is refused with a clear message; a core test plans 100,000 generated paths in under one second with an injected probe, and a stop request returns within 100 ms; export from a running controller then import into a second one with a different claim: a checkpoint still commits, windows and recovery keys are unchanged, and the exported file has neither key. Fresh review and a full gate for each PR"
+    outcome: "Two PRs. (a), PR 155 in batch 21, audit F-118: transfers apply the project's link policy, so a junction or other reparse point inside a transferred folder is never entered, and a .lnk shortcut is copied as an ordinary file. (b), PR 170 in batch 22, stacked on SHOWN-FILE-IDENTITY: F-125: delete planning is not quadratic and can be cancelled in its longest loop; F-127 (B-12): settings export and import work on an allow-list of preference keys and never touch recovery or window state. F-117, very long paths, came with LONG-PATHS. Lead, January 1, 2027: in 1.0, commands that change files go on refusing paths of 260 characters or more; anything else is 1.1."
+    acceptance: "Step 0: the .lnk test and its result are in the handoff. (a) Windows tests: after a cross-volume move of a folder holding a junction, the junction's target is byte-identical and the result names the junction; copying a folder that holds a shortcut to a directory gives a byte-identical .lnk at the destination (fails on main if step 0 confirms the behaviour). (b) Windows tests: with a.jpg and 'a.jpg.' in one folder, deleting one leaves the other; a 300-character path lists; delete, move, rename and a new folder there are refused with a message that names the cause; a core test plans 100,000 generated paths in under one second with an injected probe, and a stop request returns within 100 ms; export from a running controller then import into a second one with a different claim: a checkpoint still commits, windows and recovery keys are unchanged, and the exported file has neither key. Fresh review and a full gate for each PR"
     granted_files: ["src/app/copy_move_service.cpp (entry classification only; after B1-FOLLOWUP merges)", src/core/file_operations.cpp, src/core/directory_listing.cpp, src/core/link_policy.hpp, src/app/file_operation_service.cpp, "src/app/settings_file.cpp (export and import; before E5-REQ touches them)", tests/*, cmake/FileSafety02Tests.cmake, "CMakeLists.txt (one include line)"]
   - id: SHOWN-FILE-IDENTITY
     title: "File commands carry the identity of the shown photo"
-    state: implementing
+    state: integration
     branch: "claude/shown-file-identity"
     pr: 162
     wave: 4
@@ -1723,7 +1722,7 @@ tasks:
     outcome: "File commands carry the identity of the shown photo."
     acceptance: "tests/shown_file_identity_tests.cpp and tests/shown_file_identity_ui_tests.cpp. Fresh review and a full gate; docs/handoff/SHOWN-FILE-IDENTITY-HANDOFF.md"
     granted_files: ["the files that the handoff names"]
-    state_note: "Stacked on part (a) of FILE-SAFETY-02 (PR 155), which is all that it needs of that row. Approved by reading at 82a87760; its runs are open."
+    state_note: "Stacked on part (a) of FILE-SAFETY-02 (PR 155), which is all that it needs of that row. In batch 22 (PR 176), approved by reading there (BATCH-22-MERGE-REVIEW.md on claude/review-batch-22). PR 177 adds the cases that came up when it was joined with C2A."
   - id: SIDECAR-STAYS-AT-RUN
     title: "A sidecar stays with a photo that stays"
     state: planned
@@ -1786,7 +1785,9 @@ tasks:
     state_note: "1.1 by rule 2 of docs/decisions/2026-12-25-scope-and-build-rules.md. From docs/verification/D1A-REVIEW-R5.md."
   - id: NO-NEEDLESS-RESTART
     title: "The folder watcher doesn't restart the decode of an unchanged file"
-    state: "planned"
+    state: implementing
+    branch: "claude/open-faster"
+    pr: 185
     wave: 3
     owner: "track"
     depends: ["D1A", "FAILED-OPEN-RACE"]
@@ -1805,6 +1806,29 @@ tasks:
     acceptance: "UI tests for hold, release and a slow decoder, and for the swipe, each failing on the base. Fresh review and a full gate; docs/handoff/KEY-REPEAT-PAN-HANDOFF.md"
     granted_files: ["ui/Main.qml (key repeat and handleWheel)", "src/app/viewer_controller.* (step handling)", "tests", "cmake (its own file)", "CMakeLists.txt (one include line)"]
     state_note: "Lead, December 23, from the F5A runbooks."
+  - id: GRID-KEEPS-LIST
+    title: "The grid keeps its list when the view changes"
+    state: implementing
+    branch: "claude/open-faster"
+    pr: 185
+    wave: 5
+    owner: "track"
+    depends: ["C2A"]
+    requirements: ["UX-15", "UX-16"]
+    outcome: "Going from Grid to Both no longer empties the grid and lists the same folder again. On a slow drive the grid is blank for that time today."
+    acceptance: "A UI test with a slow listing that fails on the base: the tiles stay, and the folder isn't listed again. Fresh review and a full gate"
+    granted_files: ["agreed with the lead at the start"]
+    state_note: "1.0 if it is small, else 1.1."
+  - id: PERF-TRACE-LAZY
+    title: "The performance trace takes its memory only when it is on"
+    state: planned
+    wave: 5
+    owner: "track"
+    depends: []
+    requirements: ["PERF-02"]
+    outcome: "The app sets aside 2.5 MB for the performance trace at every start, which takes about 3 ms. It does so only once the trace is switched on."
+    acceptance: "A test that nothing is set aside while the trace is off. Fresh review and a full gate"
+    granted_files: ["src/core/perf_trace.*", tests/*]
   - id: BUTTON-SPACE
     title: "Space presses the top bar's buttons at a photo too"
     state: "ready"
@@ -1818,7 +1842,7 @@ tasks:
     state_note: "Lead, December 30, 2026: 1.0, keyboard access. Small; it can go together with KEY-REPEAT-PAN or B3-FOLLOWUPS. COPY-DURABLE solves it for the button of a notice."
   - id: EXPORT-QUESTION-TIMING
     title: "A question that appears during an export takes no press in its first moment"
-    state: "implementing"
+    state: "done"
     branch: "claude/export-question-timing"
     pr: 142
     wave: 4
@@ -1828,10 +1852,12 @@ tasks:
     outcome: "When the export dialog asks a question while it works, a click or key press that was meant for the button before it has no effect. After a short moment the question's buttons work as usual. The same holds for what comes up when an export ends, fails or is cancelled."
     acceptance: "A UI test presses at the same place right when the question appears, which does nothing, and again later, which answers it; the first part fails on the base. Fresh review and a full gate."
     granted_files: ["ui/ExportDialog.qml", "ui/UiDialog.qml (only if the guard belongs in the frame)", "tests (a file of its own)", "cmake (its own file)", "CMakeLists.txt (one include line)"]
-    state_note: "Note 3 of docs/verification/DIALOG-FRAME-REVIEW.md. The lead added the end and the failure of an export on December 31, 2026, and allowed tests/export_ui_tests.cpp and tests/dialog_frame_ui_tests.cpp for the waits that this needs."
+    state_note: "Merged January 1, 2027 in PR 167 (05e557d0) after the full gate on aaa37163 (docs/verification/integrate-20-2027-01-01/README.md). Note 3 of docs/verification/DIALOG-FRAME-REVIEW.md. The lead added the end and the failure of an export on December 31, 2026, and allowed tests/export_ui_tests.cpp and tests/dialog_frame_ui_tests.cpp for the waits that this needs."
   - id: OPEN-BEFORE-THUMBNAILS
     title: "The photo the user opens goes before thumbnail work"
-    state: "planned"
+    state: implementing
+    branch: "claude/open-faster"
+    pr: 185
     wave: 3
     owner: "track"
     depends: ["D1A"]
@@ -1841,7 +1867,9 @@ tasks:
     granted_files: ["agreed with the lead at the start"]
   - id: DECODER-AHEAD
     title: "Start a decoder ahead of the next photo"
-    state: "planned"
+    state: implementing
+    branch: "claude/open-faster"
+    pr: 185
     wave: 3
     owner: "track"
     depends: ["D1A"]
@@ -1862,7 +1890,7 @@ tasks:
     outcome: "December 17 F-011 and audit F-120: corrupt versus unsupported reporting; the scaled fallback above 64 MP; animation frames and TIFF pages decoded in the worker with a byte budget; playback past frame 64; a load that is superseded stops; the viewer process no longer opens every file with an image reader to count frames (the worker reports the count in probe)."
     acceptance: "The contract's Failure cases for 'Full exceeds the limit: Fit stays, labelled scaled' and for a truncated JPEG; tests/animation_tests.cpp with a generated 100-frame GIF: playback shows frame 80's pixels, and a superseded load stops within one frame; a generated 64-frame image whose canvas is at the limit keeps the frame cache under its byte budget; a test hook shows no image reader is constructed in the viewer process for a single-frame image; grep finds no QImageReader read call under src/app. Fresh review and a full gate; docs/handoff/D1B-HANDOFF.md"
     granted_files: [src/worker/*, src/app/animation_controller.*, src/app/decode_client.hpp, src/app/decode_client.cpp, "src/app/viewer_controller.{cpp,hpp} (decode region and loadMetadata's animation call)", tests/*]
-    state_note: "Merged January 1, 2027 in PR 152 (0052c1b7) after the full gate on a38fd11a: Windows 121 of 121, Docker 118 of 118 in the second run (the first missed one time budget; docs/verification/integrate-19-2027-01-01/README.md). Review: docs/verification/D1B-REVIEW-R4.md. Animation frames and TIFF pages keep their own colour profile today, so their colours can differ from still photos: convert them too, with the helper from READER-FOLLOWUP. Lead, December 25: high priority for 1.0. It is stacked on ANIMATION-STREAM (PR 118), which changes the same files and covers playback past frame 64. The files granted later are listed in docs/handoff/D1B-HANDOFF.md."
+    state_note: "Merged January 1, 2027 in PR 152 (0052c1b7) after the full gate on a38fd11a: Windows 121 of 121, Docker 118 of 118 in the second run (the first missed one time budget; docs/verification/integrate-19-2027-01-01/README.md). Review: docs/verification/D1B-REVIEW-R4.md. Animation frames and TIFF pages are converted from their own colour profile too. Lead, December 25: high priority for 1.0. It is stacked on ANIMATION-STREAM (PR 118), which changes the same files and covers playback past frame 64. The files granted later are listed in docs/handoff/D1B-HANDOFF.md."
   - id: D2
     title: F043 capability model
     requirements: [UX-04]
@@ -1888,14 +1916,15 @@ tasks:
     outcome: "Second of the two E1 PRs: IoScheduler budgets behind the ledger; effective limit = min(user cap, OS headroom, cgroup limit); closes the CACHE-01 and IO-01 follow-ups. Rider taken (audit F-123): lookahead discovery on its own single-thread pool, and a deadline for a stalled read of details. Lead, January 1, 2027, for 1.0: DecodeClient::memoryAllowance still decides about an opened photo, IoScheduler keeps its 256 MiB for all reads, and there is no user cap yet (RESOURCE-LEDGER.md, What 1.0 does)."
     acceptance: "The contract's 'Acceptance tests E1 must pass' groups Probe (fake /proc and cgroup trees), the effectiveLimit and foreground-headroom unit cases, Shutdown with active I/O and Parity (M0), in tests/resource_ledger_tests.cpp and tests/io_scheduler_tests.cpp. With the discover hook blocked, a user step completes within the normal deadline. Fresh review and a full gate; docs/handoff/E1B-HANDOFF.md"
     granted_files: [src/app/io_scheduler.*, src/app/resource_ledger.*, src/app/display_manager.*, "src/app/viewer_controller.{cpp,hpp} (budget construction; admission only)", tests/*]
-    state_note: "Take findings R1 to R6 of docs/verification/E1-REVIEW-R2.md (lost wake-ups across ledgers, late reclaimers, the external pressure floor test)."
+    state_note: "In batch 21 (PR 171), approved by reading there (BATCH-21-REVIEW.md on claude/review-batch-21). PR 174 corrects one of its tests. Take findings R1 to R6 of docs/verification/E1-REVIEW-R2.md (lost wake-ups across ledgers, late reclaimers, the external pressure floor test)."
   # ---------------------------------------------------------------- Wave 4: browse
   - id: A7A
     title: Hidden-items toggle wired to the listing
     requirements: [UX-17]
     owner: lead
-    state: "implementing"
+    state: "integration"
     branch: claude/a7a
+    pr: 144
     depends: [A1]
     wave: 4
     outcome: "The hidden-items control in Settings changes what the grid and the tree list (closes the UI-SETTINGS-01 discrepancy). It also makes files that OPERATION-JOURNAL leaves under hidden names visible. The other UX-17 clauses (folders-first, toolbar actions, revert) are not in this packet: they are with the user."
@@ -1904,14 +1933,14 @@ tasks:
     state_note: "A1 is on main since December 23, 2026. Starts after A1-FOLLOWUP and B1-FOLLOWUP, which edit ui/PhotoGrid.qml, where it needs that file."
   - id: UX-17-REST
     title: "Folders first, and the toolbar's actions, can be chosen"
-    state: "planned"
-    wave: 5
+    state: planned
+    wave: 1.1
     owner: "track"
     depends: ["A7A"]
     requirements: ["UX-17"]
     outcome: "Settings let the user choose whether folders come first in the grid and which actions the toolbar shows."
     acceptance: "UI tests for both settings, for a restart and for a reset. Fresh review and a full gate."
-    state_note: "docs/decisions/2026-12-22-open-1.0-decisions.md (U-2, clause 4) keeps both in 1.0. The rows A7A and E5-REQ take only the other parts of UX-17."
+    state_note: "docs/decisions/2026-12-22-open-1.0-decisions.md (U-2, clause 4) had kept both in 1.0. The rows A7A and E5-REQ take only the other parts of UX-17. Moved to 1.1 by the user, January 1, 2027 (docs/decisions/2027-01-01-scope-and-open-source.md)."
   - id: RATING-BADGE
     title: Rating badge on grid tiles (slice of A4)
     requirements: [META-05]
@@ -2008,10 +2037,10 @@ tasks:
     title: Journaled sidecar writes through the worker
     requirements: [META-05, SYS-02, SYS-06]
     owner: lead
-    state: integration
+    state: done
     branch: "claude/c1b"
     pr: 131
-    state_note: "In batch 20 (PR 167), approved by reading at a9751920. Lead, January 1, 2027: the earlier version of a sidecar is let go only inside the service's own unbroken chain of writes; in doubt one more copy stays (docs/decisions/2027-01-01-lead-decisions.md)."
+    state_note: "Merged January 1, 2027 in PR 167 (05e557d0) after the full gate on aaa37163 (docs/verification/integrate-20-2027-01-01/README.md). Reviews: docs/verification/C1B-REVIEW-RULE.md and the rounds before it. Lead, January 1, 2027: the earlier version of a sidecar is let go only inside the service's own unbroken chain of writes; in doubt one more copy stays (docs/decisions/2027-01-01-lead-decisions.md)."
     depends: [C1A, B2-SLIM-B, D1A]
     wave: 4
     outcome: "The engine runs in a worker mode of the decoder for read and rewrite; the viewer writes the returned bytes through the partial path and the journal as Kind::SidecarWrite with a sealed preimage; a save conflict is reported and writes nothing; which sidecar an asset group writes."
@@ -2019,7 +2048,7 @@ tasks:
     granted_files: ["src/worker/main.cpp (one mode-dispatch block; after D1A merges)", src/app/sidecar_service.*, src/worker/sidecar_server.hpp, src/worker/sidecar_protocol.hpp, "src/app/mutation_journal.{hpp,cpp} (granted by the lead)", "docs/contracts/OPERATION-JOURNAL.md (granted by the lead)", "src/app/metadata_keys.cpp (the range of a sidecar rating)", "src/app/viewer_controller.{cpp,hpp} (one member and one forwarder)", tests/sidecar_write_tests.cpp, cmake/SidecarTests.cmake, "CMakeLists.txt (one include line)"]
   - id: JOURNAL-SPEED
     title: "A rating is saved quickly, however long the history is"
-    state: integration
+    state: done
     branch: "claude/journal-speed"
     pr: 148
     wave: 4
@@ -2029,10 +2058,10 @@ tasks:
     outcome: "Saving a sidecar measures the journal once instead of several times, so a write no longer gets slower with every record that is kept. The check at the start reads the journal's folder once."
     acceptance: "Times before and after in the handoff, with 11 and with 3,000 more records; before, one write took 79 and 357 ms (Linux, a drive that is made up). Goal: about 20 ms for the journal's part. Tests that a late outcome is still recorded and that the limits hold. Fresh review and a full gate; docs/handoff/JOURNAL-SPEED-HANDOFF.md"
     granted_files: [src/app/operation_journal.cpp, src/app/operation_journal_format.cpp, src/app/operation_journal_internal.hpp, src/app/operation_journal_reconcile.cpp, tests/operation_journal_tests.cpp, docs/contracts/OPERATION-JOURNAL.md]
-    state_note: "A packet of its own by the lead's decision of January 1, 2027; lands before C2A. In batch 20 (PR 167), approved by reading at e92f6e92. The targeted Windows run at 82f95f95 passed 15 of 15; there a write took 54.9 ms, and the journal's part 22.0 ms."
+    state_note: "A packet of its own by the lead's decision of January 1, 2027; lands before C2A. Merged January 1, 2027 in PR 167 (05e557d0) after the full gate on aaa37163 (docs/verification/integrate-20-2027-01-01/README.md). Review: docs/verification/JOURNAL-SPEED-REVIEW.md. The targeted Windows run at 82f95f95 passed 15 of 15; there a write took 54.9 ms, and the journal's part 22.0 ms."
   - id: KEPT-FILES-CLEAR
     title: "Earlier versions of sidecars can be cleared together"
-    state: integration
+    state: done
     branch: "claude/kept-files-clear"
     pr: 154
     wave: 4
@@ -2041,8 +2070,32 @@ tasks:
     requirements: ["SYS-06"]
     outcome: "The window for kept files has Move all to Recycle Bin for the earlier versions of the sidecars in one folder, with progress and Cancel. Each file gets the same checks as the single action, and only files whose current sidecar is in place are taken. After an error of a drive during culling there can be one such file for each photo."
     acceptance: "tests/kept_files_clear_tests.cpp and tests/kept_files_clear_ui_tests.cpp: what may go, what stays and why, cancelling, and a folder for which the drive reported an error. Fresh review and a full gate; docs/handoff/KEPT-FILES-CLEAR-HANDOFF.md"
-    granted_files: [ui/RestartReport.qml, src/app/restart_report.*, "src/app/mutation_journal.{hpp,cpp}", src/app/copy_move_service.cpp, tests/kept_files_clear_tests.cpp, tests/kept_files_clear_ui_tests.cpp, tests/copy_move_tests.cpp, tests/operation_journal_service_tests.cpp, cmake/KeptFilesClearTests.cmake, "CMakeLists.txt (one include line)", translations/glancelot_en_XA.ts]
-    state_note: "In batch 20 (PR 167), approved by reading at db77cc32."
+    granted_files: [ui/RestartReport.qml, src/app/restart_report.*, "src/app/mutation_journal.{hpp,cpp}", src/app/copy_move_service.cpp, tests/kept_files_clear_tests.cpp, tests/kept_files_clear_ui_tests.cpp, tests/copy_move_tests.cpp, tests/operation_journal_service_tests.cpp, cmake/KeptFilesClearTests.cmake, "CMakeLists.txt (one include line)", translations/glancelot_en_XA.ts, "src/app/operation_journal.cpp, src/app/operation_journal_internal.hpp, src/app/operation_journal_reconcile.cpp (the reading side of trashBackup)", "docs/contracts/OPERATION-JOURNAL.md (trashBackup may use what it read for the file before)"]
+    state_note: "Merged January 1, 2027 in PR 167 (05e557d0) after the full gate on aaa37163 (docs/verification/integrate-20-2027-01-01/README.md). Reviews: docs/verification/KEPT-FILES-CLEAR-REVIEW-R2.md, -B20.md, -SPEED.md and -SIGHT.md. 500 files of one change take 13.3 seconds on Windows; the lead accepted that for 1.0. What is left: KEPT-FILES-SINGLE-SPEED and RESTART-REPORT-LONG-RESULT."
+  - id: KEPT-FILES-SINGLE-SPEED
+    title: "Kept files of many single changes are cleared quickly on Windows"
+    state: integration
+    branch: "claude/kept-files-single-speed"
+    pr: 172
+    wave: 4
+    owner: "track"
+    depends: ["KEPT-FILES-CLEAR"]
+    requirements: ["SYS-06"]
+    outcome: "A record's new entry is read only when the next file belongs to the same record, so files that each have a change of their own don't wait for it. The test for the focused button of a row fails without the step that it is meant for."
+    acceptance: "Measured on Windows: 250 files with a change each took 8.4 seconds, and 2.8 at c86abb3d; 500 files of one change take as long as before. Fresh review and a full gate"
+    granted_files: [src/app/operation_journal.cpp, src/app/operation_journal_internal.hpp, src/app/operation_journal_reconcile.cpp, docs/contracts/OPERATION-JOURNAL.md, ui/RestartReport.qml, tests/*]
+    state_note: "In batch 21 (PR 171). Approved by reading at 62202049."
+  - id: RESTART-REPORT-LONG-RESULT
+    title: "The list of kept files keeps its room beside a long result"
+    state: planned
+    wave: 1.1
+    state_note: "Moved to 1.1 by the user, January 1, 2027 (docs/decisions/2027-01-01-scope-and-open-source.md)."
+    owner: "track"
+    depends: ["KEPT-FILES-SINGLE-SPEED"]
+    requirements: ["SYS-06"]
+    outcome: "With text at 200 % in the smallest window, a result of several lines no longer leaves the list with less than one row."
+    acceptance: "A UI test that fails on the base. Fresh review and a full gate"
+    granted_files: [ui/RestartReport.qml, tests/restart_report_ui_tests.cpp]
   - id: C2
     title: Ratings, picks, labels and next-unreviewed (F025 UI, F029)
     requirements: [META-05, META-06, META-07]
@@ -2058,7 +2111,7 @@ tasks:
     title: Rate, pick and label photos, with keyboard advance and next-unreviewed (first half of C2)
     requirements: [META-05]
     owner: lead
-    state: implementing
+    state: integration
     branch: "claude/c2a"
     pr: 134
     depends: ["C1B", "JOURNAL-SPEED", "RATING-BADGE", "A2", "FAILED-OPEN-CLEAR", "TAB-FILE-NAME", "DIALOG-FRAME"]
@@ -2066,29 +2119,62 @@ tasks:
     outcome: "Pick or reject, stars and colour labels with keyboard advance, in the grid and on the canvas; culling progress and next-unreviewed; installs the sidecar rating overlay and refreshes the rows after a write."
     acceptance: "tests/culling_controller_tests.cpp and tests/culling_ui_tests.cpp: a rating key on the canvas writes the sidecar through C1B (a journal record exists) and the grid badge changes without a relisting; with keyboard advance on, the next photo opens; next-unreviewed lands on the first unrated photo and reports when none is left; the registry reports no conflict between the decided default keys and existing bindings in any scope. Fresh review and a full gate; docs/handoff/C2A-HANDOFF.md"
     granted_files: [ui/CullingBar.qml, ui/MarkGlyph.qml, ui/MarkChips.qml, ui/LabelMark.qml, ui/SavingMarks.qml, ui/PhotoGrid.qml, ui/RatingBadge.qml, src/app/culling_controller.*, "ui/Main.qml (one component instance)", "src/app/command_registry.cpp (C2A block)", "src/app/viewer_controller.{cpp,hpp} (one member and one forwarder)", tests/culling_controller_tests.cpp, tests/culling_ui_tests.cpp, cmake/CullingTests.cmake, "CMakeLists.txt (the QML files and one include line)"]
-    state_note: "Stacked on C1B (PR 131); approved by reading at 26a1ed9c, its runs are open. JOURNAL-SPEED lands before it. Lead's decisions of January 1, 2027: docs/decisions/2027-01-01-lead-decisions.md. Keys and rules: the note in C2. What it changes outside the grant, with reasons, is in docs/handoff/C2A-HANDOFF.md."
+    state_note: "Stacked on C1B (PR 131); its tests passed on Linux at 3b84c58d. In batch 22 (PR 176), approved by reading there (BATCH-22-MERGE-REVIEW.md on claude/review-batch-22). Three times a little over 100 ms are accepted for 1.0 (docs/decisions/2027-01-01-culling-for-1.0.md). JOURNAL-SPEED lands before it. Lead's decisions of January 1, 2027: docs/decisions/2027-01-01-lead-decisions.md. Keys and rules: the note in C2. What it changes outside the grant, with reasons, is in docs/handoff/C2A-HANDOFF.md."
   - id: C2B
     title: Session tag, filters and file actions on the filtered photos (second half of C2)
     requirements: [META-06, META-07]
     owner: lead
-    state: planned
+    state: implementing
+    branch: "claude/c2b"
+    pr: 186
     depends: ["C2A"]
     wave: 4
     outcome: "A session tag command that writes no file; a filter by tag, pick, reject or rating; delete, copy, move and copy path act on the filtered photos, with a count and the existing confirmation."
     acceptance: "A UI test: a session tag writes no file (source and sidecar hashes unchanged); filter to rejects, delete them through the existing confirmation, and only those files are in the plan. Fresh review and a full gate; docs/handoff/C2B-HANDOFF.md"
     granted_files: ["agreed with the lead at the start"]
     state_note: "The rules for deleting rejected photos are in the note of C2."
+  - id: MARKS-BY-IDENTITY
+    title: "Stars, flags and labels use the same checks as the file commands"
+    state: planned
+    wave: 1.1
+    owner: "track"
+    depends: ["C2A", "SHOWN-FILE-IDENTITY"]
+    requirements: ["META-05"]
+    outcome: "A mark goes through the checks that the file commands have since SHOWN-FILE-IDENTITY."
+    acceptance: "A test for each way to mark a photo. Fresh review and a full gate"
+    granted_files: ["agreed with the lead at the start"]
+    state_note: "From the review of batch 22. 1.0.x or 1.1."
+  - id: MARKS-SELECTION-SPEED
+    title: "Marking a very large selection is quicker"
+    state: planned
+    wave: 1.1
+    owner: "track"
+    depends: ["C2A"]
+    requirements: ["META-05"]
+    outcome: "The grid's model returns the selected photos with one call. Today the window asks it twice for each photo. Finding the photos takes 50 of the 140 ms for 19,500 photos."
+    acceptance: "Times before and after for 19,500 photos. Fresh review and a full gate"
+    granted_files: ["include/glancelot/directory_entry_model.hpp (one function, granted by the lead at the start)", ui/PhotoGrid.qml]
+  - id: CAMERA-RATINGS
+    title: "Stars that were given in the camera (CR3, RAF, ORF and RW2)"
+    state: planned
+    wave: 1.1
+    owner: "track"
+    depends: ["C2A", "META-01-FULL"]
+    requirements: ["META-05"]
+    outcome: "Stars that a camera keeps only in its own part of the file are shown. In 1.0 such a photo counts as one without stars."
+    acceptance: "Generated files for each format, damaged ones included. Fresh review and a full gate"
+    granted_files: ["agreed with the lead at the start"]
   - id: TYPE-SEARCH-LETTERS
     title: "Typing a name in the grid works with every letter"
-    state: "planned"
-    wave: 4
+    state: planned
+    wave: 1.1
     owner: "track"
     depends: ["C2A"]
     requirements: ["UX-16"]
     outcome: "Typing in the grid starts the search for a name with any letter, for example é, Greek or Cyrillic. Today only ASCII characters do. The keys of commands keep their meaning."
     acceptance: "A UI test types é, a Greek and a Cyrillic letter, each of which goes to the file whose name begins with it; it fails on the base. Typing ASCII letters works as before. Fresh review and a full gate."
     granted_files: ["ui/PhotoGrid.qml (the two places that take a typed character)", "tests (a file of its own)", "cmake (its own file)", "CMakeLists.txt (one include line)"]
-    state_note: "1.0. After C2A, which changes the same lines of ui/PhotoGrid.qml."
+    state_note: "After C2A, which changes the same lines of ui/PhotoGrid.qml. Moved to 1.1 by the user, January 1, 2027 (docs/decisions/2027-01-01-scope-and-open-source.md)."
   # ---------------------------------------------------------------- Wave 4: compare and colour
   - id: C3
     title: 2-up and 4-up compare (COMPARE-PANES, F026)
@@ -2162,16 +2248,16 @@ tasks:
     wave: 4
     outcome: "Texture and pipeline reuse, bounded staging, event-driven redraw, recovery from device loss out of CPU state. The 60 and 144 Hz frame-pacing runbook is written in F5B and run by the user."
     acceptance: "tests/render_reuse_tests.cpp: stepping between two same-sized images creates no new pipeline and at most one texture (hook counters); a static image draws no frame for 2 seconds; a simulated device loss restores the same image, zoom and pan, and the ledger's texture reservations return to their prior total (RESOURCE-LEDGER 'Device loss'). Counts of uploads are checked. The lead fills in the thresholds for upload time after PERF-QUAL's first run on real hardware; until then the times are UNVERIFIED. Fresh review and a full gate; docs/handoff/D3-HANDOFF.md"
-    granted_files: ["src/render/image_canvas.cpp (after VIEW-05-07 merges)", "src/render/*", tests/render_reuse_tests.cpp, cmake/RenderReuseTests.cmake, "CMakeLists.txt (one include line)"]
+    granted_files: [ui/UiIcon.qml, ui/MetadataHud.qml, "src/render/image_canvas.cpp (after VIEW-05-07 merges)", "src/render/*", tests/render_reuse_tests.cpp, cmake/RenderReuseTests.cmake, "CMakeLists.txt (one include line)"]
   # ---------------------------------------------------------------- Wave 4: system and workspace
   - id: B8A
     title: Single instance and file associations (F068)
     requirements: [UX-08, SYS-04]
     owner: lead
-    state: implementing
+    state: integration
     branch: claude/b8a-single-instance
     pr: 164
-    state_note: "After SAFETY-02 (audit F-119, detail withheld until SAFETY-02 merges, is to be fixed before B8A). Owns app/main.cpp among the Wave 4 packets."
+    state_note: "In batch 22 (PR 176), approved by reading there (BATCH-22-MERGE-REVIEW.md on claude/review-batch-22). After SAFETY-02 (audit F-119, detail withheld until SAFETY-02 merges, is to be fixed before B8A). Owns app/main.cpp among the Wave 4 packets."
     depends: ["EN-07", "SAFETY-02", "DIALOG-FRAME"]
     wave: 4
     outcome: "Instance routing over a local endpoint that honours window slots; shell associations and open-folder, registered and removable per user. The F069 command-line entry points move to 1.1. Two PRs: 164 (one window for files from outside) and 165 (the entry in the file manager)."
@@ -2225,16 +2311,38 @@ tasks:
     title: IME and keyboard layouts, and the shortcut conflict view (IN-01, IN-06)
     requirements: [IN-01, IN-06]
     owner: lead
-    state: implementing
-    state_note: "EN-07 is done. It shares src/app/settings_* export and import with FILE-SAFETY-02 part (b); whichever starts second takes the other's merge. Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): settings preview with revert is 1.1; the Windows and Linux round trip of a settings file stays, as a test. Draft PR 147, branch claude/e5-req."
+    state: integration
+    state_note: "EN-07 is done. It shares src/app/settings_* export and import with FILE-SAFETY-02 part (b); whichever starts second takes the other's merge. Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): settings preview with revert is 1.1; the Windows and Linux round trip of a settings file stays, as a test. PR 147, branch claude/e5-req, and PR 175 with two corrected tests. In batch 21 (PR 171), approved by reading there (BATCH-21-REVIEW.md on claude/review-batch-21)."
     depends: [EN-07]
     wave: 4
     outcome: "IN-01: IME composition and non-US layout tests, and an explanation for shortcuts the OS reserves. IN-06: the F051 conflict view. The F-only parts of E5 are 1.1. If the user keeps the UX-17 clause: an Undo after any settings reset or import (audit F-127, A-10)."
     acceptance: "tests/input_layout_ui_tests.cpp: a composition in progress in a text field triggers no command; a binding recorded on a generated non-US layout fires on the same physical intent and shows the right label; recording an OS-reserved chord shows the reason and binds nothing; a conflicting binding opens the conflict view naming both commands, and neither changes until the user chooses. If the UX-17 clause is kept: remap a key, reset shortcuts, Undo, and the remap is back. Fresh review and a full gate; docs/handoff/E5-REQ-HANDOFF.md"
     granted_files: [src/app/settings_*, ui/ShortcutConflictView.qml, "ui/SettingsDialog.qml (one page registration line and the reset handlers)", tests/input_layout_ui_tests.cpp, cmake/InputLayoutTests.cmake, "CMakeLists.txt (one include line)", ui/ShortcutRecorder.qml, "ui/SettingsDialog.qml (also the command row's recorder and message on the Controls page)", src/app/key_rules.hpp, "src/app/key_input.{hpp,cpp}", "src/app/viewer_context.hpp (one include, one line)", "src/app/viewer_controller.cpp (one include, the body of keyStep(), one line in setBinding())", "src/app/command_registry.cpp (the candidate lines of resolveCommandBindings() and below)", "src/app/favorites_model.cpp (paths of the other system)", "ui/FolderTree.qml (a favorite that isn't available here)", "src/render/image_canvas.{cpp,hpp} (the release that ends a hold: eventFilter() and the key that it compares)", "ui/UiButton.qml (key handlers)", "docs/runbooks (the check on real keyboards)", "translations/glancelot_en_XA.ts (new strings)"]
+  - id: PRESETS-UNREADABLE
+    title: "Saved presets that can't be read don't block new ones"
+    state: planned
+    wave: 5
+    owner: "track"
+    depends: ["FILE-SAFETY-02"]
+    requirements: ["IN-06"]
+    outcome: "Saved presets that can't be read are put aside, and the list starts empty. Today the app advises to reset the settings, and that doesn't help."
+    acceptance: "A test with damaged presets: what was there is kept in a place that the message names, and a new preset can be saved. Fresh review and a full gate"
+    granted_files: ["agreed with the lead at the start"]
+    state_note: "1.0, small."
+  - id: IMPORT-MESSAGES
+    title: "The result of a settings import is read out, and no message covers another"
+    state: planned
+    wave: 1.1
+    owner: "track"
+    depends: ["FILE-SAFETY-02", "E5-REQ"]
+    requirements: ["IN-06", "UX-11"]
+    outcome: "After an import, a screen reader announces the result, and the message about shortcuts that clash isn't replaced by the next one."
+    acceptance: "A UI test for each of the two. Fresh review and a full gate"
+    granted_files: ["agreed with the lead at the start"]
+    state_note: "N-7 and N-8 of the review of PR 170. Moved to 1.1 by the user, January 1, 2027 (docs/decisions/2027-01-01-scope-and-open-source.md)."
   - id: BACKGROUND-PRESET-KEEP
     title: "The chosen background stays after a restart"
-    state: "implementing"
+    state: "done"
     branch: "claude/background-preset-keep"
     pr: 150
     wave: 5
@@ -2244,6 +2352,7 @@ tasks:
     outcome: "The background preset that the user chose is there again after a restart."
     acceptance: "A test that restarts with each preset, failing on the base. Fresh review and a full gate."
     granted_files: ["agreed with the lead at the start"]
+    state_note: "Merged January 1, 2027 in PR 167 (05e557d0) after the full gate on aaa37163 (docs/verification/integrate-20-2027-01-01/README.md)."
   - id: META-01-FULL
     title: Full metadata inspector (META-01, M4 part)
     requirements: [META-01]
@@ -2339,14 +2448,14 @@ tasks:
     granted_files: ["agreed with the lead at the start"]
   - id: ACTION-TARGET-REST
     title: "Window title and Show in folder follow the same file as Delete"
-    state: "planned"
-    wave: 5
+    state: planned
+    wave: 1.1
     owner: "track"
     depends: ["TAB-FILE-NAME", "MENU-TARGET"]
     requirements: ["FS-02", "UX-05"]
     outcome: "The window title names the file that the bar names. Show in folder takes the ticked file when exactly one other file is ticked."
     acceptance: "UI tests that fail on the base. Fresh review and a full gate."
-    state_note: "From docs/verification/TAB-FILE-NAME-REVIEW-R2.md. MENU-TARGET settles Show in folder for the menus; this row takes what is left."
+    state_note: "From docs/verification/TAB-FILE-NAME-REVIEW-R2.md. MENU-TARGET settles Show in folder for the menus; this row takes what is left. Moved to 1.1 by the user, January 1, 2027 (docs/decisions/2027-01-01-scope-and-open-source.md)."
   - id: OPEN-FILTER-STRINGS
     title: The Open dialog and five strings name every supported format
     requirements: [FMT-02, FMT-03, FMT-06]
@@ -2386,14 +2495,16 @@ tasks:
     state_note: "Merged December 25, 2026 in batch 13 (0b60bfa) (docs/verification/INTEGRATE-13/README.md)."
   - id: ICO-FOLLOWUP
     title: "Damaged icon files give an error"
-    state: "ready"
+    state: "implementing"
     wave: 5
     owner: "track"
     depends: ["FMT-ICO"]
     requirements: ["FMT-11"]
     outcome: "A damaged PNG header inside an icon gives an error, not a smaller picture."
     acceptance: "Tests for a wrong header checksum, for a file whose content is replaced between two reads, and for the size limit in testIconLargerThanItsDirectoryCanSay with a right checksum. Fresh review and a full gate."
-    granted_files: ["agreed with the lead at the start"]
+    granted_files: ["the files that the handoff names", "docs/SUPPORTED-CAPABILITIES.md (the sentence about icons)"]
+    branch: "claude/ico-followup"
+    pr: 169
     state_note: "From docs/verification/FMT-ICO-REVIEW-R2.md and INTEGRATE-14-REVIEW.md, which also asks for a test that raises an icon from the first step to full detail."
   - id: FMT-FIXTURES
     title: A fixture test for every advertised format (December 17 F-030)
@@ -2463,7 +2574,7 @@ tasks:
   - id: COPY-DURABLE
     title: "A copy is reported once it is safely on the drive"
     state: "done"
-    state_note: "Merged January 1, 2027 in PR 152 (0052c1b7) after the full gate on a38fd11a: Windows 121 of 121, Docker 118 of 118 in the second run (the first missed one time budget; docs/verification/integrate-19-2027-01-01/README.md). Reviews: docs/verification/COPY-DURABLE-REVIEW-R7.md and B2-STACK-MERGE-REVIEW.md. Times on real drives are still to be measured."
+    state_note: "Merged January 1, 2027 in PR 152 (0052c1b7) after the full gate on a38fd11a: Windows 121 of 121, Docker 118 of 118 in the second run (the first missed one time budget; docs/verification/integrate-19-2027-01-01/README.md). Reviews: docs/verification/COPY-DURABLE-REVIEW-R7.md and B2-STACK-MERGE-REVIEW.md. Times on real drives are still to be measured: COPY-TIMES."
     wave: 4
     owner: "track"
     depends: ["B2-SLIM-A"]
@@ -2472,6 +2583,17 @@ tasks:
     acceptance: "A test that the flush precedes the report, and measured times for many small and few large files. Fresh review and a full gate."
     branch: "claude/copy-durable"
     pr: 126
+  - id: COPY-TIMES
+    title: "Times of copies on real drives"
+    state: planned
+    wave: 1.1
+    state_note: "Moved to 1.1 by the user, January 1, 2027 (docs/decisions/2027-01-01-scope-and-open-source.md)."
+    owner: "lead"
+    depends: ["COPY-DURABLE"]
+    requirements: ["SYS-06"]
+    outcome: "A runbook for the user: how long copying many small and few large files takes on an internal drive, a USB drive and a network drive, now that each copy waits until the drive has it. COPY-DURABLE's acceptance asked for these times."
+    acceptance: "docs/runbooks/ has the file, and its result table is filled in by the user; a time that is too long gets a row"
+    granted_files: ["docs/runbooks/*"]
   - id: DRIVE-IDENTITY
     title: "Drives are told apart by more than a number"
     state: "planned"
@@ -2613,7 +2735,7 @@ tasks:
     requirements: [SYS-04, SYS-01, SYS-03]
     owner: lead
     state: planned
-    state_note: "The brief can be written now from specialist D's P-01. SECURITY.md and private vulnerability reporting need no gate and should not wait for F6 (audit F-133). Also: the untested git ls-files branch and assume-unchanged files (REL-01-REVIEW-R2, notes 2 and 3). Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): not signed; checksums; artwork all rights reserved, may be passed on unchanged with the app; Docker stays local by default; upgrade and the Linux package are in. Checks to add: the symbol files beside the release; stage_linux.py run for real; the installed Linux package and the Docker image started with a foreign plugin folder set; on a KDE desktop, if there is one, the Open dialog lists files. The installer uses the calls of B8A to add and remove the file associations (src/app/shell_associations.hpp, PR 165). Before the first public package, THIRD_PARTY_NOTICES.md is completed (notices of every dependency, sources, artwork) and no longer calls itself a local development package."
+    state_note: "The installer uses an open source tool, Inno Setup or NSIS (user, January 1, 2027); ask before downloading it. The brief can be written now from specialist D's P-01. SECURITY.md and private vulnerability reporting need no gate and should not wait for F6 (audit F-133). Also: the untested git ls-files branch and assume-unchanged files (REL-01-REVIEW-R2, notes 2 and 3). Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): not signed; checksums; artwork all rights reserved, may be passed on unchanged with the app; Docker stays local by default; upgrade and the Linux package are in. Checks to add: the symbol files beside the release; stage_linux.py run for real; the installed Linux package and the Docker image started with a foreign plugin folder set; on a KDE desktop, if there is one, the Open dialog lists files. The installer uses the calls of B8A to add and remove the file associations (src/app/shell_associations.hpp, PR 165). Before the first public package, THIRD_PARTY_NOTICES.md is completed (notices of every dependency, sources, artwork) and no longer calls itself a local development package."
     depends: ["REL-01", "B8A", "TIFF-READER-UPDATE", "OWN-PLUGINS-FIRST"]
     wave: 5
     outcome: "Audit F-131: a per-user Windows installer and a portable zip, built on a clean hosted runner from the tag; SHA256SUMS beside the artifacts; tools/platform/artifacts.py fed by REL-01's values; GPL-3.0 and LGPL-3.0 texts and notices generated from the shipped binaries in every artifact; a named location for the exact Qt 6.8.3 sources; CONTRIBUTING and SECURITY files; persisted-format fixtures (settings, window slots, recovery checkpoint, journal folder) written by the release build, with the additive-keys rule in docs/RELEASING.md."
@@ -2730,7 +2852,9 @@ tasks:
     title: "Grid header that tells the truth and holds still (no-match state, fixed control positions, fit in the Both view)"
     requirements: ["UX-16", "UX-02"]
     owner: "lead"
-    state: "ready"
+    state: implementing
+    branch: "claude/grid-look"
+    pr: 184
     state_note: "Visual audit VIS-3, the 1.0 part: V1-03, V1-07, V1-13, V1-37 (reports not yet published). Waits for A1 (PR 7) and E6 (PR 25), which both rewrite ui/PhotoGrid.qml. The rest of VIS-3 is GRID-HEADER-POLISH. A1 is on main since December 23, 2026. Starts after A1-FOLLOWUP and B1-FOLLOWUP, which edit ui/PhotoGrid.qml, where it needs that file."
     depends: ["A1", "E6"]
     wave: 4
@@ -2754,7 +2878,9 @@ tasks:
     title: "An unpinned folder panel does not cover the grid"
     requirements: ["UX-03", "UX-14"]
     owner: "lead"
-    state: "ready"
+    state: implementing
+    branch: "claude/grid-look"
+    pr: 184
     state_note: "Visual audit VIS-6, the 1.0 part: V1-09 (reports not yet published), observed on c326602. In grid view the bars do not hide, so an unpinned panel stays over the grid's up button, folder name and first column. The finding that the tree does not expand to the current folder is withdrawn. The rest of VIS-6 is FOLDER-PANEL-POLISH."
     depends: []
     wave: 4
@@ -2787,7 +2913,9 @@ tasks:
     granted_files: ["ui/UiButton.qml (the focus ring)", "ui/SettingRow.qml (the dot's colour)", "ui/UiSwitch.qml (the dot's colour)", "ui/PhotoGrid.qml (the filter pin's on-state; after GRID-HEADER-STATES merges)", "ui/Theme.qml (only if a ring or marker token is needed)", "tests/theme_tests.cpp", "tests/contrast_ui_tests.cpp", "cmake/ContrastUiTests.cmake", "CMakeLists.txt (one include line)"]
   - id: ACCENT-TEXT-CONTRAST
     title: "Text and marks in the accent colour are readable on light surfaces"
-    state: "planned"
+    state: implementing
+    branch: "claude/grid-look"
+    pr: 184
     wave: 5
     owner: "track"
     depends: ["CONTRAST-AFTER-E6"]
@@ -2798,15 +2926,15 @@ tasks:
     state_note: "From the review of PR 143."
   - id: DETACHED-KEYS
     title: "Shortcuts work with panels in windows of their own"
-    state: "ready"
-    wave: 4
+    state: planned
+    wave: 1.1
     owner: "track"
     depends: ["B2-SLIM-B"]
     requirements: ["IN-01", "UX-17"]
     outcome: "After a direct switch back from a panel's own window, the shortcuts of the main window work again at once; today that window still counts as the active one. With two panels in windows of their own, such as the folder tree and the information, each shortcut belongs to one window; today both offer the same ones, and Esc and Delete do nothing."
     acceptance: "UI tests for both cases, failing on the base. Fresh review and a full gate."
     granted_files: ["ui/Main.qml (controllerOwnsKeys and the lines around it)", ui/DetachedPaneHost.qml, "a new test file"]
-    state_note: "Found in the work on B2-SLIM-B."
+    state_note: "Found in the work on B2-SLIM-B. Moved to 1.1 by the user, January 1, 2027 (docs/decisions/2027-01-01-scope-and-open-source.md)."
   - id: ICON-EDGES
     title: "Smooth icon edges at 100 percent scale"
     state: "planned"
@@ -2831,14 +2959,14 @@ tasks:
     branch: "claude/cheatsheet-labels"
   - id: CLEARED-GRID-KEYS
     title: "A cleared grid shortcut no longer acts"
-    state: "planned"
-    wave: 2
+    state: planned
+    wave: 1.1
     owner: "track"
     depends: ["CHEATSHEET-LABELS", "A2"]
     requirements: ["IN-01"]
     outcome: "Ctrl+D, Ctrl+I and the thumbnail zoom keys do nothing in the grid once the user has cleared or changed them."
     acceptance: "One data row per key, failing on the base. Fresh review and a full gate."
-    state_note: "With it, from docs/verification/CHEATSHEET-LABELS-REVIEW.md: the shortcut sheet's footer names the keys that are set, and tests cover the search by ID and the one-column rule."
+    state_note: "With it, from docs/verification/CHEATSHEET-LABELS-REVIEW.md: the shortcut sheet's footer names the keys that are set, and tests cover the search by ID and the one-column rule. Moved to 1.1 by the user, January 1, 2027 (docs/decisions/2027-01-01-scope-and-open-source.md)."
   - id: MENU-COMPONENT
     title: "One context-menu component for the five menus"
     requirements: ["UX-11"]
@@ -3066,7 +3194,9 @@ tasks:
     state_note: "Approved by reading at abecb903 (docs/verification/PARALLEL-TESTS-REVIEW.md). Nothing is measured yet. Calculated from batch 17: Windows 3645 s to between 1726 and 1966 s, Linux 2151 s to between 1018 and 1159 s. Head 6ef536a7 has batch 18 in it and gives animation_stream its cost. The five runs wait for a free gate machine. Batch 19 changed cmake/AnimationStreamTests.cmake too: take its time limit when main is merged. A new lock or limit that they ask for needs a look at its diff. The labels budget and clipboard with their locks, and a settings folder for each test, exist already. In 1.0 because the gate limits how fast packets land; it also saves GitHub minutes."
   - id: BUILD-ONCE
     title: "The app's sources are compiled once for all test programs"
-    state: "planned"
+    state: implementing
+    branch: "lead/build-once"
+    pr: 183
     wave: 5
     owner: "lead"
     depends: ["PARALLEL-TESTS"]
@@ -3134,7 +3264,7 @@ tasks:
     state_note: "User, December 25, 2026: 1.1 (docs/decisions/2026-12-25-scope-and-build-rules.md)."
   - id: CLOSE-CLEAN-SLOW
     title: "A normal close on a slow disk is not taken for a crash"
-    state: "implementing"
+    state: "done"
     branch: "claude/close-clean-slow"
     pr: 151
     wave: 4
@@ -3144,7 +3274,7 @@ tasks:
     outcome: "Closing waits at most one second to record a normal close, after the window is gone. Choose a wait that suits a slow disk without delaying a sign-out, and make the tests independent of it."
     acceptance: "tests/tabs_recovery_tests.cpp passes with each write delayed by two seconds, and fails without the change. Fresh review and a full gate; docs/handoff/CLOSE-CLEAN-SLOW-HANDOFF.md"
     granted_files: ["src/app/recovery_session.*", "src/app/viewer_controller.cpp (the final close)", "tests/tabs_recovery_tests.cpp"]
-    state_note: "From batch 4's first gate (docs/verification/INTEGRATE-4/README.md). The cause is likely, not proven."
+    state_note: "Merged January 1, 2027 in PR 167 (05e557d0) after the full gate on aaa37163 (docs/verification/integrate-20-2027-01-01/README.md). From batch 4's first gate (docs/verification/INTEGRATE-4/README.md). The cause is likely, not proven."
   - id: QT-PATCH-REVIEW
     title: "Which published Qt 6.8 security patches affect Glancelot"
     state: "done"
