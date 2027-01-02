@@ -21,6 +21,8 @@ class DirectoryEntryModel : public QAbstractListModel {
     Q_PROPERTY(bool truncated READ truncated NOTIFY directoryChanged)
     // True during a folder's first listing until its definitive order is published; rows may reorder once when it clears.
     Q_PROPERTY(bool arriving READ arriving NOTIFY arrivingChanged)
+    // The folder has entries, and all of them were left out as hidden. Only true once a listing has ended, until the next begins.
+    Q_PROPERTY(bool hiddenOnly READ hiddenOnly NOTIFY hiddenOnlyChanged)
     Q_PROPERTY(bool sortPending READ sortPending NOTIFY sortStateChanged)   // keys still being read; old order shown
     Q_PROPERTY(bool sortPartial READ sortPartial NOTIFY sortStateChanged)   // budget ended; unread files are last
     Q_PROPERTY(bool metadataPending READ metadataPending NOTIFY sortStateChanged)
@@ -50,7 +52,7 @@ public:
     QVariant data(const QModelIndex& index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
 
-    QString directory() const; int count() const; bool loading() const; bool accessible() const; bool truncated() const; bool arriving() const;
+    QString directory() const; int count() const; bool loading() const; bool accessible() const; bool truncated() const; bool arriving() const; bool hiddenOnly() const;
     // Lists `directory` asynchronously (newest request wins). Same directory = refresh preserving selection.
     Q_INVOKABLE void setDirectory(const QString& directory);
     Q_INVOKABLE void refresh();
@@ -109,7 +111,7 @@ public:
     Q_INVOKABLE QString thumbnailSource(int row, int edge) const;
 signals:
     void directoryChanged(); void countChanged(); void loadingChanged(); void selectionChanged(); void arrivingChanged();
-    void sortStateChanged();
+    void sortStateChanged(); void hiddenOnlyChanged();
     void currentImageChanged(); void epochChanged(); void filterChanged();
     // Listing failed or the folder became inaccessible; message is user-facing.
     void listingFailed(const QString& message);

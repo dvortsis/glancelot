@@ -43,5 +43,11 @@ inline void follow(FileOperationService& operations, ViewerController& viewer, F
         viewer.reconcileRemovedPaths(paths);
         refreshTreeParents(tree, paths);
     });
+    // UX-17: the tree takes up the switch for hidden items when it shows, and lists nothing before.
+    QObject::connect(&viewer, &ViewerController::stateChanged, &tree, [&viewer, &tree, shown = viewer.hiddenItemsShown()]() mutable {
+        if (shown == viewer.hiddenItemsShown() || !viewer.treeVisible()) return;
+        shown = viewer.hiddenItemsShown();
+        tree.relist();
+    });
 }
 }

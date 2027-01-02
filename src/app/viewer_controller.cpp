@@ -18,6 +18,7 @@
 #include "glancelot/raw_preview.hpp"
 #include "glancelot/command_registry.hpp"
 #include "binding_validation.hpp"
+#include "key_input.hpp"
 #include "recovery_session.hpp"
 #include "recovery_tabs.hpp"
 #include "window_claim_guard.hpp"
@@ -133,6 +134,7 @@ struct ViewerController::Private {
     QString directoryError,monitorError;
     bool directoryPending{};
     bool loading{}, imageReady{}, filmstrip{true}, tree{}, treePin{};
+    bool hiddenItems{}; // UX-17
     qreal textScale{1.0};
     bool reducedMotion{false};
     bool highContrast{false}, largeTargets{false};
@@ -230,13 +232,16 @@ struct ViewerController::Private {
     std::optional<fs_watch::ControllerTestHooks> testHooks=fs_watch::controllerTestHooks?
         std::optional{*fs_watch::controllerTestHooks}:std::nullopt;
 #endif
-    glancelot::detail::DecodeCache cache;
+    glancelot::detail::DecodeCache cache{[this]{notifyCacheChanged();}};
     bool cacheNotificationPending{},ioNotificationPending{};
     QString storageProfile{"auto"};
     struct NavigationResult { Navigator navigator; std::optional<std::filesystem::path> destination; QString message; bool directoryVisit{}, directoryFailed{}, sortCompletion{}, firstPhoto{}, orderComplete{}; };
     // `stepIn`: the folder that the job only steps in, so it takes the order that shows there without waiting (SortKeyScope).
     struct NavigationJob { quint64 token{}, sequence{}; bool scan{}; std::function<NavigationResult()> work; QString emptyMessage; QString stepIn{}; };
+    // F-123: the search for the next folder ahead has navigationPool to itself, and what the person asked for has stepPool. So a
+    // step never waits for a search that hangs on a slow drive.
     QThreadPool* navigationPool=new QThreadPool;
+    QThreadPool* stepPool=new QThreadPool;
     // F002 path completion: one bounded folder listing at a time; a newer request cancels the older one.
     std::stop_source completionStop;
     quint64 completionGeneration{};
@@ -439,6 +444,7 @@ struct ViewerController::Private {
     explicit Private(ViewerController* owner):q(owner) {
         trace("controller:construct");
         navigationPool->setMaxThreadCount(1);
+        stepPool->setMaxThreadCount(1);
         sortKeyPool->setMaxThreadCount(3); // one may hang on a dead share, one lists the folder again
         for (const auto& command: registry) bindings[QString::fromStdString(command.id)] = QString::fromStdString(command.defaultBinding);
         confirmedBindings=bindings;
@@ -657,8 +663,9 @@ struct ViewerController::Private {
 #endif
         // A blocked filesystem call cannot honor cancellation. Jobs own only by-value
         // captures, so a stalled thread can be abandoned rather than freezing window close.
-        const QDeadlineTimer deadline(1000); // for both, as both may hang on the same drive
+        const QDeadlineTimer deadline(1000); // for all, as they may hang on the same drive
         if(navigationPool->waitForDone(deadline))delete navigationPool;
+        if(stepPool->waitForDone(deadline))delete stepPool;
         if(sortKeyPool->waitForDone(deadline))delete sortKeyPool;
         // CLOSE-CLEAN-SLOW: the slot is given back right after this, and a save that still runs is refused then. The next
         // start would take this close for a crash and find the position before the last. The window is gone by now.
@@ -794,6 +801,7 @@ struct ViewerController::Private {
         else tree=false;
         if (object.value("treePinned").isBool()) treePin=object.value("treePinned").toBool();
         else treePin=false;
+        listHiddenItems(object.value("hiddenItems").toBool(false));
         if (object.value("textScale").isDouble()) {
             const double s = object.value("textScale").toDouble();
             if (s >= 0.75 && s <= 2.0) textScale = s;
@@ -823,6 +831,7 @@ struct ViewerController::Private {
             else if(name=="filmstrip")values[name]=filmstrip;
             else if(name=="tree")values[name]=tree;
             else if(name=="treePinned")values[name]=treePin;
+            else if(name=="hiddenItems")values[name]=hiddenItems;
             else if(name=="textScale")values[name]=textScale;
             else if(name=="reducedMotion")values[name]=reducedMotion;
             else if(name=="highContrast")values[name]=highContrast;
@@ -907,20 +916,26 @@ struct ViewerController::Private {
     bool aheadFits(const glancelot::detail::DecodeClient::Need& need,quint64 allowance) const {
         return need.total()+quint64(image.sizeInBytes())+quint64(cache.bytes())<=allowance;
     }
-    bool mayReadAhead(const QString& stamp) const {
+    bool mayReadAhead(const QString& file,const QString& stamp) {
         if(stamp.isEmpty()||stamp!=refusedAhead.stamp)return true;
-        const auto& need=refusedAhead.need;
-        return need&&aheadFits(*need,glancelot::detail::DecodeClient::memoryAllowance(JobPriority::Prefetch,need->held));
+        const auto need=refusedAhead.need;
+        // The scheduler is asked as well, and the place given back: it also knows the ledger's limit and a container's.
+        if(!need||!aheadFits(*need,glancelot::detail::DecodeClient::memoryAllowance(JobPriority::Prefetch,need->held))||
+           !glancelot::detail::admitIoJob(JobPriority::Prefetch,glancelot::detail::bookedBytes(need->bytes,need->held),file))return false;
+        refusedAhead={};
+        return true;
     }
     void startPrefetch(const QString& file, const QString& stamp, quint64 token) {
         if (loading || refinementPending || decoding() || fullClient.active() || heldClient.active() || prefetchClient.active()) return;
-        if (!IoScheduler::instance().isPrefetchPermitted(file) || !mayReadAhead(stamp)) return;
+        if (!IoScheduler::instance().isPrefetchPermitted(file) || !mayReadAhead(file,stamp)) return;
         const auto key = wholeKey(file);
         glancelot::detail::DecodeClient::Request request{file,token,JobPriority::Prefetch};
         request.tier=key.tier;
         glancelot::detail::DecodeClient::Handlers handlers;
         // Every failure, timeout, crash or exit simply drops the prefetch.
-        handlers.failed=[this,stamp](glancelot::detail::DecodeFailure failure,const QString& detail) {
+        const auto asked=std::make_shared<glancelot::detail::DecodeClient::Need>();
+        handlers.failed=[this,stamp,asked](glancelot::detail::DecodeFailure failure,const QString& detail) {
+            if(failure==glancelot::detail::DecodeFailure::Admission)refusedAhead={stamp,*asked};
             // Refused before it announced a size. What goes wrong later can be a matter of memory.
             if(failure==glancelot::detail::DecodeFailure::WorkerError&&prefetchClient.need().bytes==0&&!passes(detail))refusedAhead={stamp,std::nullopt};
             cancelLookahead();
@@ -928,7 +943,8 @@ struct ViewerController::Private {
         handlers.timedOut=[this]{cancelLookahead();};
         handlers.processError=[this](QProcess::ProcessError){cancelLookahead();};
         handlers.exited=[this](int,QProcess::ExitStatus){cancelLookahead();};
-        handlers.fits=[this,stamp](const glancelot::detail::DecodeClient::Need& need,quint64 allowance) {
+        handlers.fits=[this,stamp,asked](const glancelot::detail::DecodeClient::Need& need,quint64 allowance) {
+            *asked=need;
             if(aheadFits(need,allowance))return true;
             refusedAhead={stamp,need};
             return false;
@@ -1212,6 +1228,12 @@ struct ViewerController::Private {
         if(value.scope!=monitor->generation())checkOrder(); // else after reconcileObservation()
     }
     void doubtOrder() { orderNow=true;orderDoubt=folderKey(nav.snapshot().directory);checkOrder(); }
+    // UX-17. The folder is listed again at once, in the background. A listing that is on its way began before the switch, so it isn't
+    // taken, and another one follows.
+    void listHiddenItems(bool listed) {
+        hiddenItems=listed;glancelot::setHiddenItemsListed(listed);
+        if(nav.order()&&(nav.orderStale()||orderBusy||freshOrder))doubtOrder();
+    }
     // The next listing doesn't wait for the pause. Only one that is due already begins now.
     void hurryOrder() { orderNow=true;if(orderDue.isActive())refreshOrder(); }
     void settleOrder() {
@@ -1273,7 +1295,7 @@ struct ViewerController::Private {
             if(!failed&&testHooks&&testHooks->orderRestMs>0)pause=testHooks->orderRestMs;
 #endif
             orderPause.setRemainingTime(pause);
-            if(!failed) { freshOrder=std::move(order);freshCompletes=freshCompletes||(orderCompletes&&!orderAgain);if(!orderAgain)orderCompletes=false; }
+            if(!failed&&order->hiddenListed==hiddenItems) { freshOrder=std::move(order);freshCompletes=freshCompletes||(orderCompletes&&!orderAgain);if(!orderAgain)orderCompletes=false; }
             if(orderAgain||failed)refreshOrder(); // after the pause
             takeFreshOrder();
         });
@@ -1782,12 +1804,14 @@ struct ViewerController::Private {
             else if (imageReady && navigationReady) { scheduleLookahead(); }
         };
         // Include decoder source/converted buffers, what the codec keeps, shared transfer and parent copy.
-        handlers.fits=[this](const glancelot::detail::DecodeClient::Need& need,quint64 allowance) {
+        handlers.fits=[this,refine](const glancelot::detail::DecodeClient::Need& need,quint64 allowance) {
             probedBytes=glancelot::detail::bookedBytes(need.bytes,need.held);
-            allowance=glancelot::detail::DecodeLadder::instance().allowance(allowance);
+            const auto& ladder=glancelot::detail::DecodeLadder::instance();
+            const quint64 most=ladder.allowance(allowance,!refine);
+            allowance=ladder.allowance(allowance); // the cached photos go first, also where only a container is short
             const quint64 needed=need.total()+quint64(image.sizeInBytes());
-            if(heldClient.active()&&needed+heldClient.need().total()>allowance)return false; // failed() makes room
-            if (needed+quint64(cache.bytes())>allowance) { cache.clear();notifyCacheChanged(); if (needed>allowance) return false; }
+            if(heldClient.active()&&needed+heldClient.need().total()>most)return false; // failed() makes room
+            if (needed+quint64(cache.bytes())>allowance) { cache.clear();notifyCacheChanged(); if (needed>most) return false; }
             return true;
         };
         handlers.revision=[this,token,key,file](const QString& sourceToken) {
@@ -1912,7 +1936,11 @@ struct ViewerController::Private {
             checkOrder();
             navigationSettling=false; emit q->stateChanged(); // the step has settled (R3-B1): the UI may now read a boundary from an unchanged filePath
         });
-        future->setFuture(QtConcurrent::run(navigationPool,[work=std::move(job.work),stepIn=job.stepIn,sequence]() mutable { glancelot::perf::detail::GenerationContext context(sequence); const glancelot::SortKeyScope scope(stepIn); return work(); }));
+        std::function<void()> hold;
+#ifdef GLANCELOT_FS_WATCH_TESTING
+        if(testHooks)hold=testHooks->beforeNavigation;
+#endif
+        future->setFuture(QtConcurrent::run(stepPool,[work=std::move(job.work),stepIn=job.stepIn,sequence,hold=std::move(hold)]() mutable { if(hold)hold(); glancelot::perf::detail::GenerationContext context(sequence); const glancelot::SortKeyScope scope(stepIn); return work(); }));
     }
     // Applies a new file order on the navigation worker (never the GUI thread); the current image stays current.
     // The navigator the UI shows can be older than a job that is still in flight, so a re-sort is only ever built
@@ -1922,6 +1950,9 @@ struct ViewerController::Private {
         sortFeedbackPrefix=prefix;
         sortFeedback=prefix+(sortSavePending?" for this session; saving settings is pending.":sortSaved?".":" for this session; settings could not be saved.");
         status=sortFeedback;
+    }
+    static QString noPhotos(const Navigator& folder) {
+        return folder.order()&&folder.order()->leftOut?QCoreApplication::translate("Status","No supported images in this folder. Hidden photos were left out; you can show them in Settings, under Browsing."):QStringLiteral("No supported images in this folder.");
     }
     static QString sortLabel(glancelot::SortKey key) {
         return key==glancelot::SortKey::Captured?QCoreApplication::translate("Status","date taken"):key==glancelot::SortKey::Modified?QCoreApplication::translate("Status","date modified"):key==glancelot::SortKey::Dimensions?QCoreApplication::translate("Status","dimensions"):sortKeyName(key);
@@ -2136,8 +2167,8 @@ void ViewerController::restoreWindow(){
         if(image.empty()&&!folder.empty()) {
             Navigator target;target.setCancellation(cancellation);
             if(target.openDirectory(folder,ec)) {
-                const auto current=target.snapshot().current;
-                return Private::NavigationResult{std::move(target),current.empty()?std::nullopt:std::optional(current),"No supported images in this folder.",true,false};
+                const auto current=target.snapshot().current;const QString message=Private::noPhotos(target);
+                return Private::NavigationResult{std::move(target),current.empty()?std::nullopt:std::optional(current),message,true,false};
             }
         }
         // The saved image is only trusted inside a listable, link-free folder, like every other open.
@@ -2480,7 +2511,7 @@ bool ViewerController::setWheelModifier(const QString& modifier,const QString& a
     emit stateChanged();return true;
 }
 QString ViewerController::keyStep(int key,int modifiers) const{
-    return QKeySequence(QKeyCombination(Qt::KeyboardModifiers(modifiers)&~Qt::KeypadModifier,Qt::Key(key))).toString(QKeySequence::PortableText);
+    return glancelot::keys::stepFor(key,Qt::KeyboardModifiers(modifiers));
 }
 QString ViewerController::bindingProblem(const QString& id,const QString& sequence) const{
     if(!d->bindings.contains(id)||sequence.trimmed().isEmpty())return {};
@@ -2608,7 +2639,7 @@ bool ViewerController::setBinding(const QString& id,const QString& sequence){
         // Validate the effective map while holding the writer lock: another window may have
         // assigned this shortcut since our settings were loaded.
         for(auto it=stored.begin();it!=stored.end();++it)
-            if(it.key()!=id&&merged.contains(it.key())&&it.value().isString())merged[it.key()]=it.value();
+            if(it.key()!=id&&merged.contains(it.key())&&it.value().isString())merged[it.key()]=persisted.valid?persisted.effective.value(it.key()):QJsonValue(it.value());
         for(auto it=merged.begin();it!=merged.end();++it)
             if(it.key()!=id&&bindingsCollide(id,parsed,it.key(),QKeySequence::fromString(it.value().toString(),QKeySequence::PortableText))){conflict=it.key();return;}
         if(!usableBindings(merged)){conflict="invalid saved shortcut map; reset default shortcuts";return;}
@@ -2643,6 +2674,8 @@ bool ViewerController::treeVisible() const{return d->tree;}
 bool ViewerController::treePinned() const{return d->treePin;}
 void ViewerController::setTreeVisible(bool value){if(d->tree==value)return;d->tree=value;if(!d->save({"tree"}))d->status=QCoreApplication::translate("Status","Folder tree setting changed; settings could not be saved.");emit stateChanged();if(value)emit treeShown();}
 void ViewerController::setTreePinned(bool value){if(d->treePin==value)return;d->treePin=value;if(!d->save({"treePinned"}))d->status=QCoreApplication::translate("Status","Folder tree pin changed; settings could not be saved.");emit stateChanged();}
+bool ViewerController::hiddenItemsShown() const{return d->hiddenItems;}
+void ViewerController::setHiddenItemsShown(bool value){if(d->hiddenItems==value)return;d->listHiddenItems(value);if(!d->save({"hiddenItems"}))d->status=QCoreApplication::translate("Status","Hidden items setting changed; settings could not be saved.");emit stateChanged();}
 void ViewerController::cancelDirectoryNavigation() {
     d->explicitPositionIntent=true;d->restorePending=false;
     if(d->directoryPending) {
@@ -2676,8 +2709,8 @@ void ViewerController::navigateDirectory(const QString& value) {
         // Keep an explicitly widened traversal scope for visits inside it. Visits
         // outside it still start a bounded scope at the requested directory.
         if (!copy.snapshot().root.empty()) target.setRoot(copy.snapshot().root);
-        const auto current=target.snapshot().current;
-        return Private::NavigationResult{std::move(target),current.empty()?std::nullopt:std::optional(current),"No supported images in this folder.",true,false};
+        const auto current=target.snapshot().current;const QString message=Private::noPhotos(target);
+        return Private::NavigationResult{std::move(target),current.empty()?std::nullopt:std::optional(current),message,true,false};
     },"No supported images in this folder."});
 }
 // F002: folders of the typed scope that start with the last typed segment. The listing runs off the UI thread, is
@@ -2738,6 +2771,7 @@ void ViewerController::openFolder(const QString& value){
         if(!found.image) {
             if(!found.accessible) result.message="That folder cannot be read (missing or no access).";
             else if(found.exhausted) result.message="No supported images found in the first 500 folders searched. Open a more specific folder.";
+            else if(found.hidden) result.message=QCoreApplication::translate("Status","No supported images in that folder or its subfolders. Hidden files and folders were left out; you can show them in Settings, under Browsing.");
         }
         return result;
     },"No supported images in that folder or its subfolders."});
@@ -2803,8 +2837,8 @@ void ViewerController::reconcileRemovedPaths(const QStringList& paths) {
             Navigator target; target.setCancellation(cancellation); target.setSort(sort); std::error_code error;
             if(target.openDirectory(candidate,error)) {
                 if(!copy.snapshot().root.empty())target.setRoot(copy.snapshot().root);
-                const auto current=target.snapshot().current;
-                return Private::NavigationResult{std::move(target),current.empty()?std::nullopt:std::optional(current),"No supported images in this folder.",true,false};
+                const auto current=target.snapshot().current;const QString message=Private::noPhotos(target);
+                return Private::NavigationResult{std::move(target),current.empty()?std::nullopt:std::optional(current),message,true,false};
             }
             const auto parent=candidate.parent_path();
             if(parent==candidate)break;

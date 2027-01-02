@@ -1,5 +1,6 @@
 #pragma once
 #include "glancelot/resource_ledger.hpp"
+#include <QtGlobal>
 
 // E1 (RESOURCE-LEDGER M1): the process ledger's budget construction, reproducing today's limits exactly. Called on the
 // GUI thread before any window, so instance() lives there; idempotent. Owner quotas are set by their owners
@@ -13,6 +14,10 @@ inline ResourceLedger& configureProcessLedger() {
     ledger.setLedgerCeiling(Ledger::RetainedCache, kRetainedCacheCeilingBytes);
     ledger.setLedgerCeiling(Ledger::Thumbnails, kThumbnailCeilingBytes);
     ledger.setAggregateMember(Ledger::GpuTextures, false);   // M1: textures are outside the aggregate
+    // The thumbnail cache counts as full from the start: a reservation for each thumbnail could use up kMaxLiveReservations.
+    static const auto thumbnails = ledger.tryReserve({Ledger::Thumbnails, Priority::Foreground,
+        ledger.registerOwner(QStringLiteral("thumbnail-cache")), kThumbnailCeilingBytes, 0, 0, "thumbnail-cache"});
+    Q_UNUSED(thumbnails);
     return ledger;
 }
 }

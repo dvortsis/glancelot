@@ -769,6 +769,10 @@
         <source>Move “%1” to the %2</source>
         <translation>[Mõvé “%1” tõ thé %2]</translation>
     </message>
+    <message>
+        <source>Not available here</source>
+        <translation>[Ñõt àvàîlàblé héré]</translation>
+    </message>
 </context>
 <context>
     <name>Grid</name>
@@ -2120,6 +2124,14 @@
         <translation>[Vîéwîñg]</translation>
     </message>
     <message>
+        <source>Nothing to show</source>
+        <translation>[Ñõthîñg tõ shõw]</translation>
+    </message>
+    <message>
+        <source>It has only hidden files and folders, which you can show in Settings, under Browsing.</source>
+        <translation>[Ît hàs õñly hîddéñ fîlés àñd fõldérs, whîçh yõû çàñ shõw îñ Séttîñgs, ûñdér Brõwsîñg.]</translation>
+    </message>
+    <message>
         <source>Try again</source>
         <translation>[Trý àgàîñ]</translation>
     </message>
@@ -2546,6 +2558,14 @@
     <message>
         <source>Keeps the folder panel visible and makes room for the photo in wider windows.</source>
         <translation>[Kééps thé fõldér pàñél vîsîblé àñd màkés rõõm fõr thé phõtõ îñ wîdér wîñdõws.]</translation>
+    </message>
+    <message>
+        <source>Show hidden files and folders</source>
+        <translation>[Shõw hîddéñ fîlés àñd fõldérs]</translation>
+    </message>
+    <message>
+        <source>Includes items whose name begins with a dot and, on Windows, items marked as hidden.</source>
+        <translation>[Îñçlûdés îtéms whõsé ñàmé bégîñs wîth à dõt àñd, õñ Wîñdõws, îtéms màrkéd às hîddéñ.]</translation>
     </message>
     <message>
         <source>This window</source>
@@ -3023,6 +3043,10 @@
         <source>Restore defaults</source>
         <translation>[Réstõré défàûlts]</translation>
     </message>
+    <message>
+        <source>Shortcut for “%1” is now %2. Without a shortcut now: %3.</source>
+        <translation>[Shõrtçût fõr “%1” îs ñõw %2. Wîthõût à shõrtçût ñõw: %3.]</translation>
+    </message>
 </context>
 <context>
     <name>ShortcutCheatSheet</name>
@@ -3072,6 +3096,30 @@
     <message>
         <source>Activate to record a new shortcut.</source>
         <translation>[Àçtîvàté tõ réçõrd à ñéw shõrtçût.]</translation>
+    </message>
+    <message>
+        <source>Already used by %1. Use %2 for “%3” instead?</source>
+        <translation>[Àlréàdý ûséd bý %1. Ûsé %2 fõr “%3” îñstéàd?]</translation>
+    </message>
+    <message>
+        <source>“%1”</source>
+        <translation>[“%1”]</translation>
+    </message>
+    <message>
+        <source>“%1” (%2)</source>
+        <translation>[“%1” (%2)]</translation>
+    </message>
+    <message>
+        <source>The system used that combination itself. Press another one.</source>
+        <translation>[Thé sýstém ûséd thàt çõmbîñàtîõñ îtsélf. Préss àñõthér õñé.]</translation>
+    </message>
+    <message>
+        <source>Keep it as it is</source>
+        <translation>[Kéép ît às ît îs]</translation>
+    </message>
+    <message>
+        <source>Take it over</source>
+        <translation>[Tàké ît õvér]</translation>
     </message>
 </context>
 <context>
@@ -3264,8 +3312,20 @@
         <translation>[Fõldér tréé pîñ çhàñgéd; séttîñgs çõûld ñõt bé sàvéd.]</translation>
     </message>
     <message>
+        <source>Hidden items setting changed; settings could not be saved.</source>
+        <translation>[Hîddéñ îtéms séttîñg çhàñgéd; séttîñgs çõûld ñõt bé sàvéd.]</translation>
+    </message>
+    <message>
         <source>Opening folder %1…</source>
         <translation>[Õpéñîñg fõldér %1…]</translation>
+    </message>
+    <message>
+        <source>No supported images in this folder. Hidden photos were left out; you can show them in Settings, under Browsing.</source>
+        <translation>[Ñõ sûppõrtéd îmàgés îñ thîs fõldér. Hîddéñ phõtõs wéré léft õût; yõû çàñ shõw thém îñ Séttîñgs, ûñdér Brõwsîñg.]</translation>
+    </message>
+    <message>
+        <source>No supported images in that folder or its subfolders. Hidden files and folders were left out; you can show them in Settings, under Browsing.</source>
+        <translation>[Ñõ sûppõrtéd îmàgés îñ thàt fõldér õr îts sûbfõldérs. Hîddéñ fîlés àñd fõldérs wéré léft õût; yõû çàñ shõw thém îñ Séttîñgs, ûñdér Brõwsîñg.]</translation>
     </message>
     <message>
         <source>Filmstrip setting changed; settings could not be saved.</source>
@@ -3354,6 +3414,26 @@
     <message>
         <source>date modified</source>
         <translation>[dàté mõdîfîéd]</translation>
+    </message>
+    <message>
+        <source>That key only adds an accent to the next letter. Press another key.</source>
+        <translation>[Thàt kéý õñlý àdds àñ àççéñt tõ thé ñéxt léttér. Préss àñõthér kéý.]</translation>
+    </message>
+    <message>
+        <source>%1 opens the list of shortcuts. Press another key.</source>
+        <translation>[%1 õpéñs thé lîst õf shõrtçûts. Préss àñõthér kéý.]</translation>
+    </message>
+    <message>
+        <source>Windows uses %1 itself. Press another key.</source>
+        <translation>[Wîñdõws ûsés %1 îtsélf. Préss àñõthér kéý.]</translation>
+    </message>
+    <message>
+        <source>The desktop uses %1 itself. Press another key.</source>
+        <translation>[Thé désktõp ûsés %1 îtsélf. Préss àñõthér kéý.]</translation>
+    </message>
+    <message>
+        <source>Shift does nothing with a key of the number pad. Press the key alone.</source>
+        <translation>[Shîft dõés ñõthîñg wîth à kéý õf thé ñûmbér pàd. Préss thé kéý àlõñé.]</translation>
     </message>
 </context>
 <context>
@@ -3459,6 +3539,10 @@
     <message>
         <source>It can&apos;t be moved.</source>
         <translation>[Ît çàñ&apos;t bé mõvéd.]</translation>
+    </message>
+    <message>
+        <source>It changed while it was being copied, so it wasn&apos;t copied. Try again.</source>
+        <translation>[Ît çhàñgéd whîlé ît wàs béîñg çõpîéd, sõ ît wàsñ&apos;t çõpîéd. Trý àgàîñ.]</translation>
     </message>
     <message>
         <source>It changed after you confirmed, so it was left in place.</source>
@@ -3629,6 +3713,14 @@
         <translation>[Mõvéd, wîth %L1 thîñgs tõ çhéçk]</translation>
     </message>
     <message>
+        <source>Copied, with 1 thing to check</source>
+        <translation>[Çõpîéd, wîth 1 thîñg tõ çhéçk]</translation>
+    </message>
+    <message>
+        <source>Copied, with %L1 things to check</source>
+        <translation>[Çõpîéd, wîth %L1 thîñgs tõ çhéçk]</translation>
+    </message>
+    <message>
         <source>%L1 of %L2 items were moved.</source>
         <translation>[%L1 õf %L2 îtéms wéré mõvéd.]</translation>
     </message>
@@ -3761,6 +3853,10 @@
         <translation>[Ît léàds bàçk tõ à fõldér ît&apos;s îñ, sõ ît wàs skîppéd.]</translation>
     </message>
     <message>
+        <source>It&apos;s a link to a folder, so it wasn&apos;t copied.</source>
+        <translation>[Ît&apos;s à lîñk tõ à fõldér, sõ ît wàsñ&apos;t çõpîéd.]</translation>
+    </message>
+    <message>
         <source>It&apos;s a link to a folder, so it was left where it was.</source>
         <translation>[Ît&apos;s à lîñk tõ à fõldér, sõ ît wàs léft whéré ît wàs.]</translation>
     </message>
@@ -3795,6 +3891,18 @@
     <message>
         <source>It changed after you confirmed, so it was left in place. An older copy couldn&apos;t be removed. Check “%1” for it.</source>
         <translation>[Ît çhàñgéd àftér ýõû çõñfîrméd, sõ ît wàs léft îñ plàçé. Àñ õldér çõpý çõûldñ&apos;t bé rémõvéd. Çhéçk “%1” fõr ît.]</translation>
+    </message>
+    <message>
+        <source>It changed while it was being copied, and the unfinished copy couldn&apos;t be removed. Check “%1” for it.</source>
+        <translation>[Ît çhàñgéd whîlé ît wàs béîñg çõpîéd, àñd thé ûñfîñîshéd çõpý çõûldñ&apos;t bé rémõvéd. Çhéçk “%1” fõr ît.]</translation>
+    </message>
+    <message>
+        <source>It changed after you confirmed, so it wasn&apos;t copied.</source>
+        <translation>[Ît çhàñgéd àftér ýõû çõñfîrméd, sõ ît wàsñ&apos;t çõpîéd.]</translation>
+    </message>
+    <message>
+        <source>It couldn&apos;t be compared with its copy, so the copy was removed. Try again.</source>
+        <translation>[Ît çõûldñ&apos;t bé çõmpàréd wîth îts çõpý, sõ thé çõpý wàs rémõvéd. Trý àgàîñ.]</translation>
     </message>
     <message>
         <source>It wasn&apos;t fully copied, so the unfinished copy was removed. The original couldn&apos;t be checked.</source>

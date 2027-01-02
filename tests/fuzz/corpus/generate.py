@@ -101,6 +101,29 @@ def webp(body):
     return b"RIFF" + struct.pack("<I", len(body) + 4) + b"WEBP" + body
 
 
+def box(kind, data):
+    return struct.pack(">I", len(data) + 8) + kind + data
+
+
+def raw_headers(little, big):
+    """The start of a CR3, a RAF, an ORF and an RW2 file, as src/app/metadata_raw_date.hpp reads them."""
+    t = Tiff()
+    picture = jpeg((0xE1, b"Exif\0\0" + little))
+    dates = [(0x9003, ASCII, 20, b"2000:01:01 00:00:00\0"), (0x9011, ASCII, 7, b"+01:00\0"), (0x9291, ASCII, 3, b"25\0")]
+    canon = bytes.fromhex("85c0b687820f11e08111f4ce462b6a48")
+    main_at = 0x18
+    exif_at = main_at + 2 + 2 * 12 + 4
+    exif = t.ifd(exif_at, dates)
+    main = [(0x2E, 7, len(picture), exif_at + len(exif)), (EXIF_IFD, LONG, 1, exif_at)]
+    return {
+        "raw-cr3.bin": box(b"ftyp", b"crx \0\0\0\x01crx isom")
+        + box(b"moov", box(b"uuid", canon + box(b"CNCV", b"Example") + box(b"CMT2", t.header() + t.ifd(8, dates)))),
+        "raw-raf.bin": b"FUJIFILMCCD-RAW 0201".ljust(84, b"\0") + struct.pack(">II", 92, len(picture)) + picture,
+        "raw-orf.bin": b"MMOR" + big[4:],
+        "raw-rw2.bin": (b"IIU\0" + t.pack("I", main_at)).ljust(main_at, b"\0") + t.ifd(main_at, main) + exif + picture,
+    }
+
+
 def seeds():
     little, big = valid_tiff("<"), valid_tiff(">")
     iptc = b"".join(b"\x1c\x02" + bytes([dataset]) + struct.pack(">H", len(value)) + value for dataset, value in
@@ -113,7 +136,7 @@ def seeds():
         "png.bin": PNG_SIGNATURE + png_chunk(b"tEXt", b"Title\0Hello") + png_chunk(b"iTXt", b"Author\0Nobody")
         + png_chunk(b"eXIf", big) + png_chunk(b"IEND", b""),
         "webp.bin": webp(webp_chunk(b"EXIF", b"Exif\0\0" + little) + webp_chunk(b"XMP ", xmp())),
-    }
+    } | raw_headers(little, big)
 
 
 def regressions():

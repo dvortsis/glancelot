@@ -1328,7 +1328,7 @@ Rectangle {
             textFormat: Text.PlainText
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
-            text: ({ loading: "Loading folder…", inaccessible: "Can't open this folder", empty: "This folder is empty",
+            text: ({ loading: "Loading folder…", inaccessible: "Can't open this folder", empty: fileGrid.hiddenOnly ? qsTr("Nothing to show") : "This folder is empty",
                      none: "No folder open" })[panel.stateName] || ""
             color: Theme.text
             font.pixelSize: Theme.textTitle
@@ -1342,7 +1342,8 @@ Rectangle {
             visible: text.length > 0
             horizontalAlignment: Text.AlignHCenter
             text: ({ inaccessible: "It may have moved, or you may not have permission to read it.",
-                     empty: "It has no files or folders. Go up a level or choose another folder.",
+                     empty: fileGrid.hiddenOnly ? qsTr("It has only hidden files and folders, which you can show in Settings, under Browsing.")
+                                                : "It has no files or folders. Go up a level or choose another folder.",
                      none: "Open a photo or choose a folder to browse." })[panel.stateName] || ""
             color: Theme.muted
             font.pixelSize: Theme.textSmall

@@ -409,21 +409,20 @@ private slots:
         QTemporaryDir dir; QImage image(8, 8, QImage::Format_RGB32); image.fill(Qt::red);
         const auto file = [&](int i) { return dir.filePath(QStringLiteral("p%1.png").arg(i)); };
         for (int i = 1; i <= 3; ++i) QVERIFY(image.save(file(i)));
-        // The search for the next folder uses the thread that takes the order. It starts once a photo near the end shows.
-        struct Gate { std::atomic_bool entered{}, release{}; }; const auto gate = std::make_shared<Gate>();
+        // Closed once the photo shows: it holds up the thread that takes the order.
+        struct Gate { std::atomic_bool entered{}, release{true}; }; const auto gate = std::make_shared<Gate>();
         Hooks hooks(Hooks::Silent); hooks.decoderProgram.clear();
-        hooks.discover = [gate](int, std::stop_token) -> std::optional<fs::path> {
-            gate->entered = true;
-            while (!gate->release) QThread::msleep(1); // sleep-ok: the gate itself
-            return std::nullopt;
+        hooks.discover = [](int, std::stop_token) -> std::optional<fs::path> { return std::nullopt; };
+        hooks.beforeNavigation = [gate] {
+            while (!gate->release) { gate->entered = true; QThread::msleep(1); } // sleep-ok: the gate itself
         };
         ViewerController viewer; const auto open = qScopeGuard([gate] { gate->release = true; });
         viewer.setBoundaryMode("continue"); viewer.open(file(2));
-        QTRY_VERIFY_WITH_TIMEOUT(gate->entered.load(), kWait);
-        QVERIFY(!viewer.navigating()); QCOMPARE(viewer.fileCount(), 3);
+        SETTLE(viewer);
+        QVERIFY(!viewer.navigating()); QCOMPARE(viewer.fileCount(), 3); gate->release = false;
         QVERIFY(QFile::copy(file(1), file(4)));
         viewer.reconcileRemovedPaths({dir.filePath("other.png")}); // has the folder listed
-        QTRY_VERIFY_WITH_TIMEOUT(viewer.navigating(), kWait);      // listed, and waiting to be taken
+        QTRY_VERIFY_WITH_TIMEOUT(gate->entered.load(), kWait);     // listed, and waiting to be taken
         viewer.open(file(3)); gate->release = true;
         QTRY_COMPARE_WITH_TIMEOUT(viewer.fileCount(), 4, kWait);
         SETTLE(viewer); QCOMPARE(viewer.currentIndex(), 3);

@@ -140,6 +140,7 @@ struct DisplayManager::Private {
     struct LedgerSlot { resource::Reservation held; quint64 key{}; qint64 bytes{}; };
     resource::OwnerId ledgerOwner;
     std::array<LedgerSlot, 6> ledgerSlots;
+    bool syncingAgain{};
     qint64 unaccountedBytes{};   // slots the ledger refused (only a lone current frame above a lowered budget)
     // The output's fixed colour reservation (CPU atlas, two GPU atlases, uploads), held while its window exists. It is
     // charged here and not to the window's canvas group, whose owner quota is its whole texture budget.
@@ -155,7 +156,17 @@ struct DisplayManager::Private {
     }
     void syncLedger() {
         auto& ledger = resource::ResourceLedger::instance();
-        if (!ledgerOwner) ledgerOwner = ledger.registerOwner(QStringLiteral("presentation"));
+        if (!ledgerOwner) {
+            ledgerOwner = ledger.registerOwner(QStringLiteral("presentation"));
+            // When memory runs short, the photo before goes, unless the output shows it. The reclaimer goes with the owner.
+            ledger.addReclaimer(resource::ResourceLedger::ReclaimTier::Hidden, ledgerOwner, [this, &ledger](qint64) {
+                if (previousImage.isNull() || previousShown()) return qint64(0);
+                const auto before = ledger.snapshot().aggregate;
+                previousImage = PhotoImage(); previousPath.clear();
+                syncLedger();
+                return before - ledger.snapshot().aggregate;
+            });
+        }
         if (!ledgerOwner) return;   // kMaxOwners reached: retainedImageBytes() falls back to the local count
         ledger.setOwnerQuota(ledgerOwner, resource::Ledger::CpuPixels, s_imageBudgetBytes);
         syncColorReservation(ledger);
@@ -174,6 +185,7 @@ struct DisplayManager::Private {
             if (slot.key != key || slot.bytes != bytes) { slot.held.release(); slot.held = {}; slot.key = 0; slot.bytes = 0; }
         }
         QSet<quint64> refused, accounted;
+        bool tooEarly = false;
         for (std::size_t i = 0; i < images.size(); ++i) {
             const auto [key, bytes] = identity(*images[i].first);
             auto& slot = ledgerSlots[i];
@@ -182,6 +194,7 @@ struct DisplayManager::Private {
                 slot.held = ledger.tryReserve({resource::Ledger::CpuPixels, images[i].second, ledgerOwner, bytes, key,
                                                currentGeneration, "presentation"});
                 slot.key = key; slot.bytes = bytes;
+                tooEarly |= slot.held.refusal() == resource::Refusal::InvalidRequest;
             }
             if (slot.held) accounted.insert(key); else refused.insert(key);
         }
@@ -190,6 +203,9 @@ struct DisplayManager::Private {
             const auto [key, bytes] = identity(*images[i].first);
             if (key && refused.contains(key) && !accounted.contains(key)) { unaccountedBytes += bytes; refused.remove(key); }
         }
+        // While a reclaimer runs, the ledger refuses every reservation. So once more after it, and only once.
+        if (tooEarly && !std::exchange(syncingAgain, true))
+            QMetaObject::invokeMethod(q, [this] { syncLedger(); syncingAgain = false; }, Qt::QueuedConnection);
     }
     struct LedgerSync { Private& d; ~LedgerSync() { d.syncLedger(); } };
 
