@@ -27,6 +27,14 @@ Item {
     property bool onlyRatings: false
     property bool takesRatings: false
     property bool keepBoth: true
+    // A photo that is there would read the .xmp file of one that comes. Only the person knows whether they are the same photo, so
+    // nothing is chosen at first, and the button waits for it.
+    property bool shareRatings: false
+    property bool answered: false
+    readonly property bool mayShare: collisions.some(c => c.sharedWith !== undefined)
+    readonly property bool sharing: mayShare && shareRatings
+    readonly property bool unanswered: phase === "confirm" && mayShare && !answered
+    function answer(both, share) { keepBoth = both; shareRatings = share; answered = true }
     property var clipboardPaths: []
     property var clipboardSeen          // the files that were shown under them when they were cut or copied (SeenFiles)
     property string clipboardFilter: "" // C2B: the filter by marks that showed them, if it was a command for all of those
@@ -78,7 +86,10 @@ Item {
     // path -> the name it would take under keep-both, shown beside it before anything runs.
     readonly property var renamed: {
         const names = {}
-        if (keepBoth) for (const t of targets) if (t.renamedTo && t.renamedTo.length) names[t.path] = t.renamedTo
+        if (keepBoth && !unanswered) for (const t of targets) {
+            const name = sharing ? t.renamedIfShared : t.renamedTo
+            if (name) names[t.path] = name
+        }
         return names
     }
     readonly property int shownNames: compactHeight ? 3 : 5
@@ -110,6 +121,7 @@ Item {
         onlyRatings = false
         takesRatings = false
         keepBoth = true
+        shareRatings = answered = false
         replanning = false
         request = { paths: clipboardPaths, destination: destination, move: service.clipboardMode === "cut", seen: clipboardSeen, filter: clipboardFilter }
         phase = "planning"
@@ -166,14 +178,14 @@ Item {
         plan()
     }
     function confirmPlan(unasked) { // true when nobody pressed the button: then the notice is still to be shown
-        if (!canConfirm || summary.id !== planId) return
+        if (!canConfirm || unanswered || summary.id !== planId) return
         const wasMove = isMove
         const pasted = request.paths
         const id = planId
         const reason = summary.unrecorded ? summary.unrecordedReason : ""
         const unseen = reason.length > 0 && unasked === true && (wasMove || reason !== toldCopyReason) ? summary.unrecordedText : ""
-        // Collision policies: 0 skip, 2 keep both. Overwrite arrives with the operation journal.
-        if (!service.confirmTransfer(planId, keepBoth ? 2 : 0)) {
+        // Collision policies: 0 skip, 2 keep both, 3 keep the names and share the ratings. Overwrite arrives with the operation journal.
+        if (!service.confirmTransfer(planId, sharing ? 3 : keepBoth ? 2 : 0)) {
             noticeRequested(service.active ? qsTr("Wait for the current copy or move to finish.") : qsTr("That list is out of date. Paste again."))
             discardPlan() // with no dialog open (a paste that ran straight through), nothing else would let the plan go
             confirmDialog.close()
@@ -318,6 +330,8 @@ Item {
         if (error.startsWith("TargetInsideTooLong")) return qsTr("The path of something in it would be too long there. Shorten a folder name in it, or choose a folder with a shorter path, then try again.")
         if (error.startsWith("Missing")) return qsTr("It no longer exists.")
         if (error.startsWith("DestinationChanged")) return qsTr("Skipped because the destination changed after you confirmed.")
+        if (error.startsWith("DestinationShares: "))
+            return qsTr("Skipped, because “%1” came into the folder after you confirmed, and the two would share their ratings. Paste again to choose.").arg(error.substring(19))
         if (error.startsWith("InsideItself")) return qsTr("A folder can't be copied or moved into itself.")
         if (error.startsWith("BrokenLink")) return qsTr("It's a link to something that no longer exists, so it was skipped.")
         if (error.startsWith("LinkKept: a link inside a copied folder")) return qsTr("It's a link to a folder, so it wasn't copied.")
@@ -526,7 +540,7 @@ Item {
             }
             if (!confirmDialog.visible || closeDialog.visible) { flow.openConfirm(); return }
             // Not destructive, so the action holds the focus once it can act; a scope change leaves focus on the choice.
-            if (first && flow.canConfirm && !flow.needsAgreement) confirmAction.forceActiveFocus(Qt.TabFocusReason)
+            if (first && flow.canConfirm && !flow.needsAgreement && !flow.unanswered) confirmAction.forceActiveFocus(Qt.TabFocusReason)
         }
         function onItemFinished(source, destination, success, error) {
             if (!flow.awaitingBatch) return
@@ -591,8 +605,8 @@ Item {
         id: confirmDialog
         objectName: "transferConfirmation"
         // Copying and moving replace nothing, so the button that the user came for is first when it can be pressed.
-        initialFocus: flow.canConfirm && !flow.needsAgreement ? confirmAction : cancelAction
-        message: flow.phase === "confirm" ? (transferUnrecorded.said + " " + transferDestination.text).trim() : ""
+        initialFocus: flow.canConfirm && !flow.needsAgreement && !flow.unanswered ? confirmAction : cancelAction
+        message: flow.phase === "confirm" ? (transferUnrecorded.said + " " + transferDestination.text + " " + (flow.mayShare ? collisionText.text : "")).trim() : ""
         title: {
             const n = flow.items || flow.targets.length
             if (flow.phase === "confirm" && (n === 0 || flow.destinationMissing)) return flow.isMove ? qsTr("Nothing can be moved") : qsTr("Nothing can be copied")
@@ -717,8 +731,12 @@ Item {
                 spacing: 0
                 Layout.fillWidth: true
                 Label {
+                    id: collisionText
+                    objectName: "transferCollisionText"
                     textFormat: Text.PlainText
-                    text: flow.collisions.length === 1 ? qsTr("“%1” is already in this folder.").arg(flow.collisions[0].name)
+                    readonly property var first: flow.collisions.find(c => c.sharedWith !== undefined) // the one that the answer is about
+                    text: first && flow.collisions.length > 1 ? qsTr("Files with the same name are already in this folder, such as “%1”.").arg(first.sharedWith[0])
+                        : flow.collisions.length === 1 ? qsTr("“%1” is already in this folder.").arg(first ? first.sharedWith[0] : flow.collisions[0].name)
                                                        : qsTr("%L1 of these names are already in this folder.").arg(flow.collisions.length)
                     color: Theme.text
                     font.pixelSize: Theme.textSmall
@@ -729,18 +747,27 @@ Item {
                 }
                 ButtonGroup { id: collisionGroup }
                 UiRadioButton {
-                    objectName: "transferKeepBoth"
-                    text: flow.scope === "asset" || flow.items < flow.targets.length ? qsTr("Keep both, renaming what's copied so each set stays together") : qsTr("Keep both, renaming what's copied")
+                    objectName: "transferShare"
+                    visible: flow.mayShare
+                    text: qsTr("Same photo: share the ratings")
                     ButtonGroup.group: collisionGroup
-                    checked: flow.keepBoth
-                    onClicked: flow.keepBoth = true
+                    checked: flow.sharing && flow.answered
+                    tabStop: checked || flow.unanswered
+                    onClicked: flow.answer(true, true)
+                }
+                UiRadioButton {
+                    objectName: "transferKeepBoth"
+                    text: flow.mayShare ? qsTr("Different photos: give new names") : flow.scope === "asset" || flow.items < flow.targets.length ? qsTr("Keep both, renaming what's copied so each set stays together") : qsTr("Keep both, renaming what's copied")
+                    ButtonGroup.group: collisionGroup
+                    checked: flow.keepBoth && !flow.sharing && !flow.unanswered
+                    onClicked: flow.answer(true, false)
                 }
                 UiRadioButton {
                     objectName: "transferSkip"
-                    text: flow.scope === "asset" || flow.items < flow.targets.length ? qsTr("Skip each set with a name already here") : qsTr("Skip these files")
+                    text: flow.mayShare ? qsTr("Skip") : flow.scope === "asset" || flow.items < flow.targets.length ? qsTr("Skip each set with a name already here") : qsTr("Skip these files")
                     ButtonGroup.group: collisionGroup
-                    checked: !flow.keepBoth
-                    onClicked: flow.keepBoth = false
+                    checked: !flow.keepBoth && !flow.unanswered
+                    onClicked: flow.answer(false, false)
                 }
             }
             ColumnLayout { // items that will not run, each with its reason
@@ -762,7 +789,7 @@ Item {
                         spacing: 0
                         Layout.fillWidth: true
                         Label { textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
-                        Caption { text: flow.rejectionText(modelData.reason, modelData.path, modelData.neededBy) + (modelData.sidecars ? " " + qsTr("Its edits stay with it: %1.").arg(modelData.sidecars) : "") }
+                        Caption { text: flow.rejectionText(modelData.reason, modelData.path, modelData.neededBy) + (modelData.sidecars ? " " + qsTr("Its ratings stay with it: %1.").arg(modelData.sidecars) : "") }
                     }
                 }
                 Caption { visible: flow.rejected.length > flow.shownNames; text: qsTr("and %L1 more").arg(flow.rejected.length - flow.shownNames) }
@@ -783,7 +810,7 @@ Item {
                 visible: !(flow.phase === "confirm" && !flow.canConfirm && !flow.replanning)
                 variant: "primary"
                 text: flow.needsAgreement ? qsTr("Move anyway") : flow.isMove ? qsTr("Move here") : qsTr("Copy here")
-                enabled: flow.canConfirm
+                enabled: flow.canConfirm && !flow.unanswered
                 Layout.maximumWidth: implicitWidth
                 onClicked: flow.confirmPlan()
             }

@@ -640,7 +640,7 @@ Item {
                 assetScope: flow.onlyRatings ? "sidecars" : "asset"
                 replanning: flow.replanning
                 visibleRows: flow.compactHeight ? 3 : 5
-                fileLabel: flow.rejects ? qsTr("The photos and their .xmp files")
+                fileLabel: flow.rejects ? qsTr("The photos, with their ratings")
                          : flow.takesRatings && !flow.onlyRatings ? qsTr("Only the selected files, with their ratings") : qsTr("Only the selected files")
                 assetLabel: flow.rejects ? qsTr("The photos and all files that belong with them") : qsTr("The selected files and the files that belong with them")
                 offersScope: !flow.rejects || flow.scope === "asset" || notListed > 0 || companions.some(row => row.role !== "sidecar")
@@ -669,7 +669,7 @@ Item {
                         spacing: 0
                         Layout.fillWidth: true
                         Label { textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
-                        Caption { text: flow.rejectionText(modelData.reason, modelData.message, modelData.path) + (!modelData.sidecars ? "" : " " + (modelData.reason === "missing" ? qsTr("Its edits stay in the folder: %1.") : qsTr("Its edits stay with it: %1.")).arg(modelData.sidecars)) }
+                        Caption { text: flow.rejectionText(modelData.reason, modelData.message, modelData.path) + (!modelData.sidecars ? "" : " " + (modelData.reason === "missing" ? qsTr("Its ratings stay in the folder: %1.") : qsTr("Its ratings stay with it: %1.")).arg(modelData.sidecars)) }
                     }
                 }
                 Caption { visible: flow.rejected.length > flow.shownNames; text: "and " + (flow.rejected.length - flow.shownNames) + " more" }

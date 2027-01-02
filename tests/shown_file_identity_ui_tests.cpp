@@ -386,7 +386,7 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(summaryOf(flow)["scope"].toString(), QString("asset"), kWait);
         QCOMPARE(names(summaryOf(flow)["targets"]), QStringList());
         QCOMPARE(names(summaryOf(flow)["rejected"]), QStringList{"b.jpg"});
-        QTRY_VERIFY_WITH_TIMEOUT(textIn(named(h().window, move ? "transferRejected" : "deleteRejected")).contains("Its edits stay with it: b.xmp."), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(textIn(named(h().window, move ? "transferRejected" : "deleteRejected")).contains("Its ratings stay with it: b.xmp."), kWait);
         QVERIFY(!named(h().window, move ? "transferConfirm" : "deleteConfirm")->isEnabled());
         QVERIFY(move ? QMetaObject::invokeMethod(h().object("transferConfirmation"), "close") : QMetaObject::invokeMethod(flow, "closeConfirm"));
         QTRY_VERIFY_WITH_TIMEOUT(!flag(h(), "modalOpen"), kWait);
