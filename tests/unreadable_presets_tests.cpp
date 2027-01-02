@@ -5,6 +5,7 @@
 #include "glancelot/viewer_controller.hpp"
 #include "file_lock.hpp"
 #include "restore_offer.hpp"
+#include "settings_keys.hpp"
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -26,7 +27,7 @@ QByteArray bytesOf(const QString& path) {
 struct Config {
     QTemporaryDir dir;
     QString file{dir.filePath("settings.json")};
-    explicit Config(const QJsonValue& presets) {
+    explicit Config(const QJsonValue& presets, const QString& folder = QDir::tempPath() + "/presets-XXXXXX") : dir(folder) {
         qputenv("GLANCELOT_CONFIG_DIR", dir.path().toUtf8());
         written = updateSettings([&](QJsonObject& root) { root["layoutPresets"] = presets; root["wheel"] = "pan"; }).ok();
     }
@@ -138,6 +139,22 @@ private slots:
         QCOMPARE(viewer.status(), QString("The layout presets on this computer can't be read, so nothing was imported."));
         QCOMPARE(config.root().value("layoutPresets"), damaged); QCOMPARE(config.root().value("wheel").toString(), QString("pan"));
         QVERIFY(taken.untouched()); QCOMPARE(config.kept(), before); QVERIFY(taken.lasted());
+    }
+    // CLEAN-TEXT: both sentences show the folder as every name is shown.
+    void theFileIsNamedAsNamesAreShown() {
+        const QString text = settings_detail::presetsAsideText(QString("/a") + QChar(0x2067) + "b/c.json");
+        QVERIFY2(text.contains("“" + QDir::toNativeSeparators(QString("/a") + QChar(0xFFFD) + "b/c.json") + "”"), qPrintable(text));
+    }
+    void theFolderIsNamedAsNamesAreShown() {
+#ifdef Q_OS_WIN
+        QSKIP("qputenv can't hand such a folder on here; the line is the same");
+#else
+        const Config config(QJsonArray{1, 2}, QDir::tempPath() + "/a" + QChar(0x2067) + "b-XXXXXX"); QVERIFY(config.written);
+        const Taken taken(config, 9); QVERIFY(taken.made);
+        PaneLayout layout; layout.setSlot(1);
+        QVERIFY(!layout.savePreset("Trip")); QVERIFY(taken.lasted());
+        QVERIFY2(layout.feedback().contains("“" + config.dir.path().replace(QChar(0x2067), QChar(0xFFFD)) + "”"), qPrintable(layout.feedback()));
+#endif
     }
     void aNameThatIsTakenIsLeftAlone() {
         const QJsonValue damaged = 7;

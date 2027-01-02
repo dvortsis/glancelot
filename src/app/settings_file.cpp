@@ -1,4 +1,5 @@
 #include "glancelot/settings_file.hpp"
+#include "display_text.hpp"
 #include "file_lock.hpp"
 #include "layout_preset_names.hpp"
 #include "name_guard.hpp"
@@ -463,7 +464,7 @@ settings_detail::PresetsAside settings_detail::putPresetsAside() {
 }
 QString settings_detail::presetsAsideText(const QString& file) {
     return QCoreApplication::translate("Status", "Your saved layout presets couldn't be read, so the list starts again without them. They are kept in “%1”.")
-        .arg(QDir::toNativeSeparators(file));
+        .arg(detail::displayName(QDir::toNativeSeparators(file)));
 }
 bool importSettings(const QString& sourceFilePath, QString* error) {
     settings_detail::Imported details;

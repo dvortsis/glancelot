@@ -2,6 +2,7 @@
 #include "glancelot/compare_panes.hpp"
 #include <QCoreApplication>
 #include "glancelot/settings_file.hpp"
+#include "display_text.hpp"
 #include "settings_keys.hpp"
 #include "settings_retry.hpp"
 #include <memory>
@@ -333,7 +334,7 @@ bool PaneLayout::savePreset(const QString& name) {
     if(refusal==Refusal::Newer){say(QCoreApplication::translate("Layout","A newer version of Glancelot saved a preset with that name. Choose another name."));return false;}
     if(refusal==Refusal::Unreadable) { // no room for their file
         say(QCoreApplication::translate("Layout","The preset wasn't saved: the presets from before can't be read, and there is no room to keep them elsewhere. Check “%1”, then try again.")
-            .arg(QDir::toNativeSeparators(glancelot::settingsDirectory())));
+            .arg(glancelot::detail::displayName(QDir::toNativeSeparators(glancelot::settingsDirectory()))));
         return false;
     }
     if(refusal==Refusal::MonitorName){say(QCoreApplication::translate("Layout","A display workspace preset already uses that name. Choose another name."));return false;}

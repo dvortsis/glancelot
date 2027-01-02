@@ -2757,13 +2757,13 @@ void ViewerController::restoreWindow(){
         }
         // The saved image is only trusted inside a listable, link-free folder, like every other open.
         if(!image.empty()&&isSupportedImage(image)&&fs::is_regular_file(glancelot::detail::systemPath(image),ec)&&childFolders(image.parent_path(),cancellation).accessible) destination=image;
-        else if(folder.empty()||!fs::is_directory(glancelot::detail::systemPath(folder),ec)) message="Your last folder for this window is unavailable: "+folderText+". Open a photo to continue; the saved location is kept.";
-        else if(!childFolders(folder,cancellation).accessible) {message="Your last folder for this window cannot be read (no access, or it is a link): "+folderText+". The saved location is kept.";denied=true;}
+        else if(folder.empty()||!fs::is_directory(glancelot::detail::systemPath(folder),ec)) message="Your last folder for this window is unavailable: "+glancelot::detail::displayName(folderText)+". Open a photo to continue; the saved location is kept.";
+        else if(!childFolders(folder,cancellation).accessible) {message="Your last folder for this window cannot be read (no access, or it is a link): "+glancelot::detail::displayName(folderText)+". The saved location is kept.";denied=true;}
         else {
             const auto files=imageFiles(folder,cancellation);
             if(!files.empty()) destination=files.front();
             else {
-                message="Your last folder for this window has no supported images: "+folderText+". The saved location is kept.";
+                message="Your last folder for this window has no supported images: "+glancelot::detail::displayName(folderText)+". The saved location is kept.";
                 Navigator visited;visited.setCancellation(cancellation); // E4: the view names the folder
                 if(visited.openDirectory(folder,ec))return Private::NavigationResult{std::move(visited),std::nullopt,message};
             }

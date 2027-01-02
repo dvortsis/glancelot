@@ -2,7 +2,11 @@
 // with the true name. One window for all cases. Generated files only, and nothing is ever confirmed here.
 #include "b1_followup_test_folder.hpp"
 #include "display_text.hpp"
+#include "glancelot/settings_file.hpp"
 #include <QAccessible>
+#include <QFile>
+#include <QJsonObject>
+#include <QProcess>
 #include <memory>
 
 namespace {
@@ -11,6 +15,16 @@ constexpr int kWait = 15000;
 const QString kPhoto = QString("ab") + QChar(0x202E) + "cd" + QChar(0x200B) + "ef.png", kPhotoShown = QString("ab") + QChar(0xFFFD) + "cd" + QChar(0xFFFD) + "ef.png";
 const QString kTitle = QString(" ") + QChar(0x2014) + " Glancelot";
 const QString kFolder = QString("trip") + QChar(0x2066) + " 1", kFolderShown = QString("trip") + QChar(0xFFFD) + " 1";
+const QChar kOther(0x2067); // only in the folders of theLastFolderIsNamedTheSameWay
+bool linked(const QString& link, const QString& folder) {
+#ifdef Q_OS_WIN
+    QProcess made;
+    made.start("cmd.exe", {"/d", "/c", "mklink", "/J", QDir::toNativeSeparators(link), QDir::toNativeSeparators(folder)});
+    return made.waitForFinished(kWait) && made.exitStatus() == QProcess::NormalExit && made.exitCode() == 0;
+#else
+    return QFile::link(folder, link);
+#endif
+}
 bool usual(const QString& text) { return !text.contains(QChar(0x202E)) && !text.contains(QChar(0x200B)) && !text.contains(QChar(0x2066)); }
 }
 
@@ -98,6 +112,34 @@ private slots:
         QVERIFY2(unusual().isEmpty(), qPrintable(unusual()));
         h->viewer.closeTab(1);
         QTRY_VERIFY_WITH_TIMEOUT(h->viewer.tabs().size() < 2, kWait);
+    }
+    // A window that can't show its last folder again says why, with the folder. The saved place keeps the true name.
+    void theLastFolderIsNamedTheSameWay_data() {
+        QTest::addColumn<QString>("name"); QTest::addColumn<QString>("before"); QTest::addColumn<QString>("after");
+        QTest::newRow("gone") << "gone" << "Your last folder for this window is unavailable: " << ". Open a photo to continue; the saved location is kept.";
+        QTest::newRow("a link") << "link" << "Your last folder for this window cannot be read (no access, or it is a link): " << ". The saved location is kept.";
+        QTest::newRow("without photos") << "empty" << "Your last folder for this window has no supported images: " << ". The saved location is kept.";
+    }
+    void theLastFolderIsNamedTheSameWay() {
+        QFETCH(QString, name); QFETCH(QString, before); QFETCH(QString, after);
+        const QString last = files->filePath(name + kOther + " 1"), shown = files->filePath(name + QChar(0xFFFD) + " 1");
+        QVERIFY(b1_followup::testFolder.holds(last));
+        if (name == "empty") QVERIFY(QDir().mkpath(last));
+        if (name == "link" && !linked(last, folder())) QSKIP("A link to a folder can't be made here");
+        QTRY_VERIFY_WITH_TIMEOUT(glancelot::updateSettings([&](QJsonObject& root) { root["windows"] = QJsonObject{{"7", QJsonObject{{"folder", last}, {"image", last + "/gone.png"}}}}; }).ok(), kWait);
+        bool said = false;
+        QString status;
+        {
+            ViewerController window;
+            window.setWindowSlot(7);
+            window.restoreWindow();
+            said = QTest::qWaitFor([&] { status = window.status(); return status == before + shown + after; }, kWait);
+        }
+        if (name == "link") QVERIFY(QDir().rmdir(last) || QFile::remove(last)); // the link, not what is in it
+        QVERIFY2(said, qPrintable(status));
+        QJsonObject settings;
+        QVERIFY(glancelot::readSettings(settings).ok());
+        QCOMPARE(settings.value("windows").toObject().value("7").toObject().value("folder").toString(), last);
     }
     // Hebrew reads as before, and an emoji that is made of several stays whole.
     void otherNamesStayAsTheyAre() {
