@@ -6,7 +6,9 @@
 #include "glancelot/copy_move_service.hpp"
 #include "glancelot/file_operation_service.hpp"
 #include "glancelot/mutation_service.hpp"
+#include <QDeadlineTimer>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QScopeGuard>
 #include <QSignalSpy>
@@ -533,6 +535,96 @@ private slots:
         const auto e = expand({nativeOf(dir.filePath("album.jpg"))}, Scope::Asset, Operation::Trash, nullptr);
         QCOMPARE(included(e), QStringList{"album.jpg"});
         QVERIFY(e.excluded.empty());
+        // A link to a file is in no group, and holds its .xmp file back. So that one goes with it.
+        std::error_code error;
+        touch(dir, "photo.jpg");
+        touch(dir, "link.xmp");
+        fs::create_symlink(nativeOf(dir.filePath("photo.jpg")), nativeOf(dir.filePath("link.jpg")), error);
+        if (error) return; // this machine makes no links
+        QCOMPARE(included(expand({nativeOf(dir.filePath("link.jpg"))}, Scope::Asset, Operation::Trash, nullptr)), (QStringList{"link.jpg", "link.xmp"}));
+    }
+
+    // --- Files in no group (SIDECARS): a video alone, a .psd. What holds a sidecar back takes it along
+    void aFileInNoGroupFindsItsSidecars_data() {
+        QTest::addColumn<QStringList>("files");
+        QTest::addColumn<QStringList>("asked");
+        QTest::addColumn<bool>("sensitive");
+        QTest::addColumn<QStringList>("found");    // in this order, after what was asked for
+        QTest::addColumn<QString>("together");     // which files have one key: the same letter for each, in the order of all that is included
+        const auto row = [](const char* what, const QStringList& files, const QStringList& asked, const QStringList& found, const QString& together, bool sensitive = false) {
+            QTest::newRow(what) << files << asked << sensitive << found << together;
+        };
+        row("a video alone", {"a.mov", "a.xmp", "b.xmp"}, {"a.mov"}, {"a.xmp"}, "aa");
+        row("both names", {"a.psd", "a.psd.xmp", "a.xmp"}, {"a.psd"}, {"a.psd.xmp", "a.xmp"}, "aaa");
+        row("in other letters", {"IMG.psd", "img.XMP"}, {"IMG.psd"}, {"img.XMP"}, "aa");
+        row("in other letters, on a drive that tells them apart", {"IMG.psd", "img.xmp"}, {"IMG.psd"}, {"img.xmp"}, "aa", true);
+        row("the one in the same letters first", {"IMG.psd", "IMG.xmp", "img.xmp"}, {"IMG.psd"}, {"IMG.xmp"}, "aa", true);
+        row("each its own", {"a.psd", "a.psd.xmp", "a.mov", "a.mov.xmp"}, {"a.psd", "a.mov"}, {"a.psd.xmp", "a.mov.xmp"}, "abab");
+        row("two share one", {"a.psd", "a.txt", "a.xmp"}, {"a.psd", "a.txt"}, {"a.xmp"}, "aaa");
+        row("asked for too", {"a.psd", "a.psd.xmp"}, {"a.psd.xmp", "a.psd"}, {}, "aa");
+        row("a name without an ending", {"notes", "notes.xmp", "notes.txt"}, {"notes"}, {"notes.xmp"}, "aa");
+        row("the sidecar of a photo that stays", {"a.psd", "a.CR2", "a.xmp"}, {"a.psd"}, {"a.xmp"}, "aa");
+        row("a set that was asked for has it", {"a.psd", "a.CR2", "a.xmp"}, {"a.psd", "a.CR2"}, {"a.xmp"}, "abb");
+        row("nobody knows whose it is", {"a.psd", "a.CR2", "a.NEF", "a.xmp"}, {"a.psd", "a.CR2"}, {}, "ab");
+        row("an export beside its photo", {"a.tif", "a.CR2", "a.xmp"}, {"a.tif"}, {"a.xmp"}, "aa");
+        row("a file that never has one", {"a.aae", "a.xmp"}, {"a.aae"}, {}, "a");
+        row("the sidecar alone", {"a.psd", "a.xmp"}, {"a.xmp"}, {}, "a");
+        row("a file that is gone", {"b.psd", "a.xmp"}, {"a.psd"}, {}, "a");
+    }
+    void aFileInNoGroupFindsItsSidecars() {
+        QFETCH(QStringList, files);
+        QFETCH(QStringList, asked);
+        QFETCH(bool, sensitive);
+        QFETCH(QStringList, found);
+        QFETCH(QString, together);
+        FakeVolume volume;
+        InstallVolume install(volume);
+        volume.directories[root()] = files;
+        volume.sensitive = sensitive;
+        std::vector<fs::path> requested;
+        for (const QString& file : asked) requested.push_back(root() / assets::detail::nativePath(file));
+        for (const Operation operation : {Operation::Trash, Operation::Copy, Operation::Move}) {
+            volume.reads = volume.stats = 0;
+            const auto keyed = assets::detail::expandWithAssetKeys(requested, Scope::Asset, operation, nullptr);
+            QStringList all = included(keyed.expansion), sidecars;
+            for (const auto& item : keyed.expansion.included) if (item.member.role == Role::Sidecar) sidecars << name(item.member.path);
+            QCOMPARE(all.mid(0, asked.size()), asked);
+            for (const QString& file : asked) sidecars.removeAll(file);
+            QCOMPARE(sidecars, found);
+            QCOMPARE(volume.reads, 1);              // the one that the groups need anyway
+            QCOMPARE(volume.stats, 0);
+            if (QStringList rest = all.mid(asked.size()); rest != found) { // the set's own photos
+                for (const QString& file : found) rest.removeAll(file);
+                for (const QString& file : rest) QVERIFY2(file == "a.CR2", qPrintable(file));
+            }
+            std::map<std::string, QChar> letters;
+            QString keys;
+            for (const std::string& key : keyed.assetKeys) keys += letters.try_emplace(key, QChar('a' + int(letters.size()))).first->second;
+            QCOMPARE(keys, together);
+        }
+        // With only the files themselves, what was found is listed as staying.
+        const auto only = expand(requested, Scope::FileOnly, Operation::Move, nullptr);
+        QCOMPARE(included(only), asked);
+        const auto left = excluded(only);
+        for (const QString& file : found) {
+            QVERIFY(left.contains(file));
+            QCOMPARE(left.at(file), Exclusion::NotApplicable);
+        }
+    }
+    void sidecarsOfFilesInNoGroupStopAtTheCap() {
+        FakeVolume volume;
+        InstallVolume install(volume);
+        std::vector<fs::path> requested;
+        QStringList files{"a.psd", "a.xmp"};
+        for (std::size_t i = 0; i < kMaxExpandedItems; ++i) files << QString("f%1.psd").arg(i);
+        for (const QString& file : files) if (file != "a.xmp") requested.push_back(root() / assets::detail::nativePath(file));
+        requested.pop_back();
+        volume.directories[root()] = files;
+        const auto e = expand(requested, Scope::Asset, Operation::Copy, nullptr);
+        QCOMPARE(e.included.size(), kMaxExpandedItems);
+        const auto left = excluded(e);
+        QVERIFY(left.contains("a.xmp"));
+        QCOMPARE(left.at("a.xmp"), Exclusion::LimitReached);
     }
 
     // --- Bounds
@@ -1086,7 +1178,7 @@ private slots:
         QVERIFY(QFile::exists(xmp) && !QFile::exists(cr2));
     }
     // C2B: rejected photos go with their sidecars. One that another photo may need stays, and so does one whose photo stays.
-    void sidecarsGoAfterTheirPhotos_data() { QTest::addColumn<QString>("scope"); for (const char* scope : {"sidecars", "assetInOrder", "asset"}) QTest::newRow(scope) << scope; }
+    void sidecarsGoAfterTheirPhotos_data() { QTest::addColumn<QString>("scope"); for (const char* scope : {"sidecars", "asset"}) QTest::newRow(scope) << scope; }
     void sidecarsGoAfterTheirPhotos() {
         QFETCH(QString, scope);
         QTemporaryDir media, bin;
@@ -1145,24 +1237,28 @@ private slots:
     // Nobody can say whose sidecars they are once the folder can't be read, so they stay, and the plan says that it doesn't know.
     void sidecarsStayWhenTheirFolderCantBeRead_data() {
         QTest::addColumn<int>("good");                          // so many looks at the folder are answered: for the set, for the plan, and for the run
-        QTest::addColumn<bool>("empty");                        // and then it looks empty, as a folder that may not be read can
-        for (const int good : {1, 2}) for (const bool empty : {false, true}) QTest::addRow("%s, %s", good == 1 ? "for the plan" : "for the run", empty ? "it looks empty" : "an error") << good << empty;
+        QTest::addColumn<QString>("then");                      // a folder that may not be read can look empty, and a drive can go away partway
+        for (const int good : {1, 2}) for (const char* then : {"an error", "it looks empty", "it breaks off"}) QTest::addRow("%s, %s", good == 1 ? "for the plan" : "for the run", then) << good << QString(then);
     }
     void sidecarsStayWhenTheirFolderCantBeRead() {
         QFETCH(int, good);
-        QFETCH(bool, empty);
+        QFETCH(QString, then);
         struct Once final : assets::detail::LookupBackend {
             assets::detail::LookupBackend& real = assets::detail::activeLookupBackend();
             int good{};
-            bool empty{};
+            QString then;
             std::atomic_int reads{};
-            bool readDirectory(const fs::path& directory, const std::function<bool(const ListingInput&)>& visit) override { return ++reads <= good ? real.readDirectory(directory, visit) : empty; }
+            bool readDirectory(const fs::path& directory, const std::function<bool(const ListingInput&)>& visit) override {
+                if (++reads <= good) return real.readDirectory(directory, visit);
+                if (then == "it breaks off") real.readDirectory(directory, visit); // whatever came until then, the sidecar too, isn't all of it
+                return then == "it looks empty";
+            }
             std::optional<MutationTarget> snapshot(const fs::path& path) override { return real.snapshot(path); }
             bool caseSensitive(const fs::path& directory, const fs::path& sample) override { return real.caseSensitive(directory, sample); }
             std::chrono::steady_clock::time_point now() override { return real.now(); }
         } volume;
         volume.good = good;
-        volume.empty = empty;
+        volume.then = then;
         QTemporaryDir media, bin;
         const QString jpg = touch(media, "a.jpg"), xmp = touch(media, "a.xmp");
         assets::detail::setLookupBackendForTests(&volume);
@@ -1187,7 +1283,7 @@ private slots:
         QTest::addColumn<QString>("other");
         QTest::addColumn<bool>("late");
         QStringList others{"IMG.srw", "IMG.crw", "IMG.x3f", "IMG.rwl", "IMG.3fr", "IMG.gpr", "IMG.hif", "IMG.psd", "IMG.tif", "IMG.txt", "IMG"};
-        for (const char* scope : {"sidecars", "assetInOrder", "asset"}) for (const bool late : {false, true}) for (const QString& other : std::as_const(others))
+        for (const char* scope : {"sidecars", "asset"}) for (const bool late : {false, true}) for (const QString& other : std::as_const(others))
             QTest::addRow("%s, %s %s", scope, qPrintable(other), late ? "comes" : "is there") << scope << other << late;
 #if !defined(Q_OS_WIN) && !defined(Q_OS_MACOS)
         for (const bool late : {false, true}) QTest::addRow("sidecars, IMG.JPG %s", late ? "comes" : "is there") << "sidecars" << "IMG.JPG" << late; // another file here
@@ -1225,7 +1321,7 @@ private slots:
         for (const auto& row : finished[0][1].toList()) if (const QVariantMap one = row.toMap(); one["name"].toString() == "IMG.xmp") {
             QCOMPARE(one["outcome"].toString(), QString("cancelled"));
             QCOMPARE(one["kept"].toString(), QString("needed"));
-            QVERIFY2(one["message"].toString().contains(QStringLiteral("“%1” is still there").arg(other)), qPrintable(one["message"].toString()));
+            QVERIFY2(one["message"].toString().contains(QStringLiteral("because “%1” may need it").arg(other)), qPrintable(one["message"].toString()));
         }
         QVERIFY(QFile::exists(xmp) && QFile::exists(media.filePath(other)));
         QCOMPARE(QFile::exists(own), sameName);
@@ -1281,7 +1377,7 @@ private slots:
     void aSidecarStaysInDoubt_data() {
         QTest::addColumn<QString>("scope");
         QTest::addColumn<bool>("late");
-        for (const char* scope : {"sidecars", "assetInOrder", "asset"}) for (const bool late : {false, true}) QTest::addRow("%s, %s", scope, late ? "while the question is open" : "before the plan") << scope << late;
+        for (const char* scope : {"sidecars", "asset"}) for (const bool late : {false, true}) QTest::addRow("%s, %s", scope, late ? "while the question is open" : "before the plan") << scope << late;
     }
     void aSidecarStaysInDoubt() {
         QFETCH(QString, scope);
@@ -1308,7 +1404,13 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, kWait);
         QCOMPARE(namesIn(ready[0][1].toMap()["targets"].toList()), late ? QStringList({"a.jpg", "a.xmp", "b.jpg", "b.xmp"}) : QStringList({"a.jpg", "a.xmp"}));
         if (late) QVERIFY(QFile::rename(b, away));
-        else QCOMPARE(ready[0][1].toMap()["rejected"].toList().value(0).toMap()["sidecars"].toString(), QString("b.xmp"));
+        else {
+            const QVariantMap summary = ready[0][1].toMap();
+            QCOMPARE(summary["rejected"].toList().value(0).toMap()["sidecars"].toString(), QString("b.xmp"));
+            QVERIFY(!summary.contains("sidecarsStaying"));      // no file that is there needs it
+            for (const auto& row : summary["companions"].toList()) if (const QVariantMap one = row.toMap(); one["name"].toString() == "b.xmp") QCOMPARE(one["exclusion"].toString(), QString("neededGone"));
+            QVERIFY(namesIn(summary["companions"].toList()).contains("b.xmp"));
+        }
         QVERIFY(service.confirm(id));
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, kWait);
         QVERIFY(QFile::exists(away) && QFile::exists(bXmp));
@@ -1318,6 +1420,119 @@ private slots:
         QCOMPARE(kept["name"].toString(), QString("b.xmp"));
         QCOMPARE(kept["kept"].toString(), QString("gone"));
         QVERIFY2(kept["message"].toString().contains(QStringLiteral("“b.jpg” was gone")), qPrintable(kept["message"].toString()));
+    }
+    // What another program keeps beside a photo never has an .xmp file, so it holds none back. It stays itself, because nobody asked for it.
+    void whatNeverHasASidecar_data() {
+        QTest::addColumn<QString>("other");
+        QTest::addColumn<bool>("named"); // it was asked for with the photo
+        for (const char* other : {"IMG.aae", "IMG.THM", "IMG.CR2.pp3", "IMG.pp3", "IMG.CR2.dop"}) for (const bool named : {false, true})
+            QTest::addRow("%s%s", other, named ? ", asked for" : "") << QString(other) << named;
+    }
+    void whatNeverHasASidecar() {
+        QFETCH(QString, other);
+        QFETCH(bool, named);
+        QTemporaryDir media, bin;
+        QStringList asked{touch(media, "IMG.CR2")};
+        for (const char* file : {"IMG.xmp", "IMG.CR2.xmp"}) touch(media, file);
+        const QString beside = touch(media, other);
+        if (named) asked << beside;
+        auto backend = std::make_unique<FakeTrash>(nativeOf(bin.path()));
+        backend->failNames = {other};                           // and when it can't go
+        FileOperationService service(std::move(backend));
+        QSignalSpy ready(&service, &FileOperationService::planReady), finished(&service, &FileOperationService::finished);
+        const quint64 id = service.planScoped(asked, "grid", "asset");
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, kWait);
+        QVERIFY(!ready[0][1].toMap().contains("sidecarsStaying"));
+        QVERIFY(service.confirm(id));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, kWait);
+        QCOMPARE(QDir(media.path()).entryList(QDir::Files, QDir::Name), QStringList{other});
+    }
+    // Two folders in one command: each has its own files, and only one keeps its sidecar. A folder is no file that needs one.
+    void eachFolderHasItsOwnSidecars_data() { QTest::addColumn<bool>("late"); QTest::newRow("before the plan") << false; QTest::newRow("while the question is open") << true; }
+    void eachFolderHasItsOwnSidecars() {
+        QFETCH(bool, late);
+        QTemporaryDir media, bin;
+        QStringList asked;
+        for (const char* folder : {"one", "two"}) {
+            QVERIFY(QDir(media.path()).mkpath(QString("%1/IMG").arg(folder)) && QDir(media.path()).mkpath(QString("%1/IMG.tif").arg(folder)));
+            asked << touch(media, QString("%1/IMG.jpg").arg(folder));
+            touch(media, QString("%1/IMG.xmp").arg(folder));
+        }
+        if (!late) touch(media, "two/IMG.txt");
+        FileOperationService service(std::make_unique<FakeTrash>(nativeOf(bin.path())));
+        QSignalSpy ready(&service, &FileOperationService::planReady), finished(&service, &FileOperationService::finished);
+        const quint64 id = service.planScoped(asked, "grid", "asset");
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, kWait);
+        QCOMPARE(ready[0][1].toMap()["targets"].toList().size(), late ? 4 : 3);
+        QCOMPARE(ready[0][1].toMap()["sidecarsStaying"].toInt(), late ? 0 : 1);
+        if (late) touch(media, "two/IMG.txt");
+        QVERIFY(service.confirm(id));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, kWait);
+        QCOMPARE(QDir(media.filePath("one")).entryList(QDir::Files, QDir::Name), QStringList());
+        QCOMPARE(QDir(media.filePath("two")).entryList(QDir::Files, QDir::Name), (QStringList{"IMG.txt", "IMG.xmp"}));
+        for (const char* folder : {"one/IMG", "one/IMG.tif", "two/IMG", "two/IMG.tif"}) QVERIFY2(QDir(media.filePath(folder)).exists(), folder);
+    }
+    // What is in the list twice says how. Only another name of a file is something that stays behind.
+    void whyAnItemIsLeftOut() {
+        QTemporaryDir media, bin;
+        QVERIFY(QDir(media.path()).mkpath("trip"));
+        const QString a = touch(media, "a.jpg"), b = media.filePath("b.jpg"), inside = touch(media, "trip/c.jpg");
+        std::error_code error;
+        fs::create_hard_link(nativeOf(a), nativeOf(b), error);
+        FileOperationService service(std::make_unique<FakeTrash>(nativeOf(bin.path())));
+        QSignalSpy ready(&service, &FileOperationService::planReady);
+        QStringList asked{a, a, media.filePath("trip"), media.filePath("trip"), inside};
+        if (!error) asked << b;
+        service.planScoped(asked, "grid", "file");
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, kWait);
+        const QVariantMap summary = ready[0][1].toMap();
+        QCOMPARE(namesIn(summary["targets"].toList()), (QStringList{"a.jpg", "trip"}));
+        QStringList said;
+        for (const auto& row : summary["rejected"].toList()) said << row.toMap()["name"].toString() + ' ' + row.toMap()["reason"].toString();
+        said.sort();
+        QStringList expected{"a.jpg listedTwice", "c.jpg duplicate", "trip listedTwice"};
+        if (!error) expected.insert(1, "b.jpg anotherName");
+        QCOMPARE(said, expected);
+        if (error) QSKIP("this volume has no hard links, so that part wasn't checked");
+    }
+    // 20,000 sidecars that stay. It says how long the interface thread was held at once, and has no limit for it.
+    void manyThatStay() {
+#ifdef Q_OS_WIN
+        constexpr int kMany = 4000;                             // files take much longer to make there
+#else
+        constexpr int kMany = 20000;
+#endif
+        QTemporaryDir media, bin;
+        QStringList photos;
+        for (int i = 0; i < kMany; ++i) {
+            const QString stem = QString("p%1").arg(i, 5, 10, QLatin1Char('0'));
+            photos << touch(media, stem + ".jpg", "x");
+            touch(media, stem + ".xmp", "x");
+            touch(media, stem + ".txt", "x");
+        }
+        FileOperationService service(std::make_unique<FakeTrash>(nativeOf(bin.path())));
+        QVariantMap summary;
+        QObject receiver;
+        QObject::connect(&service, &FileOperationService::planReady, &receiver, [&](quint64, const QVariantMap& plan) { summary = plan; });
+        QElapsedTimer all, turn;
+        all.start();
+        service.planScoped(photos, "grid", "asset");
+        const qint64 command = all.elapsed();
+        qint64 longest = 0;
+        QDeadlineTimer limit(8 * kWait);
+        while (summary.isEmpty() && !limit.hasExpired()) {
+            turn.start();
+            QCoreApplication::processEvents(QEventLoop::AllEvents);
+            longest = std::max(longest, turn.nsecsElapsed());
+        }
+        qInfo("%d photos of which each leaves its sidecar: the plan after %lld ms, the command %lld ms, the longest wait meanwhile %lld us", kMany,
+              static_cast<long long>(all.elapsed()), static_cast<long long>(command), static_cast<long long>(longest / 1000));
+        QCOMPARE(summary["targets"].toList().size(), kMany);
+        QCOMPARE(summary["sidecarsStaying"].toInt(), kMany);
+        int named = 0;
+        for (const auto& row : summary["companions"].toList()) named += row.toMap()["exclusion"].toString() == "needed";
+        QVERIFY(named > 0 && named <= 2 * int(kMaxExcludedListed));
+        QCOMPARE(named + summary["companionsNotListed"].toInt(), kMany);
     }
     // The person named each file. A sidecar stays with a photo that they named too, and goes when they named only the sidecar.
     void sidecarsAmongTheNamedFiles() {
@@ -1517,6 +1732,17 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
         QVERIFY(QFile::exists(target.filePath("notes.pdf"))); // skip leaves only what collides
         QCOMPARE(QDir(target.path()).entryList(QDir::Files).size(), 2);
+    }
+    void aFileInNoGroupIsNumberedWithItsSidecars() {
+        QTemporaryDir source, target;
+        const QString psd = touch(source, "art.psd"), txt = touch(source, "art.txt");
+        for (const char* file : {"art.psd.xmp", "art.xmp"}) touch(source, file);
+        touch(target, "art.psd", "another one");
+        CopyMoveService service;
+        QCOMPARE(namesIn(planOf(service, {psd}, target.path(), "sidecars")["targets"].toList(), "renamedTo"), (QStringList{"art (2).psd", "art (2).psd.xmp", "art (2).xmp"}));
+        const QVariantMap both = planOf(service, {psd, txt}, target.path(), "sidecars");
+        QCOMPARE(namesIn(both["targets"].toList(), "renamedTo"), (QStringList{"art (2).psd", "art (2).psd.xmp", "art (2).txt", "art (2).xmp"})); // the two share art.xmp
+        QVERIFY(!both.contains("otherCompanions"));
     }
     void aLeftOutDerivedKeepsItsOwnSidecar() {
         QTemporaryDir source, target;
@@ -1869,7 +2095,8 @@ private slots:
             QCOMPARE(namesIn(summary["rejected"].toList(), "reason"), (QStringList{"targetTooLong", "targetTooLong"}));
         }
     }
-    // A sidecar that may belong to two photos stays with the one that can't go, and the other one then gets the name it has without it.
+    // A sidecar that may belong to two photos stays with the one that can't go, and the other one then gets the name it has without it: its own,
+    // or a number where the sidecar of another photo has that name.
     void aSidecarStaysWithAPhotoThatCantGo_data() {
         QTest::addColumn<bool>("tooLong"); // otherwise no number is free for it
         QTest::newRow("its path would be too long") << true;
@@ -1882,14 +2109,17 @@ private slots:
         touch(source, "IMG.xmp");
         const auto back = qScopeGuard([] { copy_safety::targetLimitForTesting = 0; });
         if (tooLong) copy_safety::targetLimitForTesting = target.filePath("IMG.tiff").size(); // one character more than the others have
-        else for (const char* name : {"IMG.tiff", "IMG (2).tiff", "IMG.xmp"}) touch(target, name, "there");
+        else {
+            for (const char* name : {"IMG.tiff", "IMG.xmp"}) touch(target, name, "there");
+            QVERIFY(QDir(target.path()).mkdir("IMG (2).tiff")); // a folder takes the name too, and no photo would share "IMG (2).xmp"
+        }
         NumberLimitScope limit(3); // only (2) may be tried
         CopyMoveService service;
         for (const auto mode : {CopyMoveService::TransferMode::Copy, CopyMoveService::TransferMode::Move}) {
             const bool move = mode == CopyMoveService::TransferMode::Move;
             const QVariantMap summary = planOf(service, {raw, other}, target.path(), "asset", mode);
             QCOMPARE(namesIn(summary["targets"].toList()), move ? QStringList{"IMG.CR2"} : (QStringList{"IMG.CR2", "IMG.xmp"}));
-            QCOMPARE(namesIn(summary["targets"].toList(), "renamedTo"), move ? QStringList{""} : tooLong ? (QStringList{"", ""}) : (QStringList{"IMG (2).CR2", "IMG (2).xmp"}));
+            QCOMPARE(namesIn(summary["targets"].toList(), "renamedTo"), move ? QStringList{tooLong ? "" : "IMG (2).CR2"} : tooLong ? (QStringList{"", ""}) : (QStringList{"IMG (2).CR2", "IMG (2).xmp"}));
             QCOMPARE(namesIn(summary["rejected"].toList()), QStringList{"IMG.tiff"});
             QCOMPARE(namesIn(summary["rejected"].toList(), "reason"), QStringList{tooLong ? "targetTooLong" : "noFreeName"});
             QCOMPARE(summary["rejected"].toList().value(0).toMap()["sidecars"].toString(), move ? QString("IMG.xmp") : QString());

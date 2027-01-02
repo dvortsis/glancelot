@@ -2261,7 +2261,7 @@ private slots:
         QCOMPARE(more->property("text").toString(), QString("and 2 more"));
         QQuickItem* scope = overlayItem(h, "deleteScope"); QVERIFY(scope);
         QCOMPARE(scope->property("text").toString(), QString("6 files and 1 folder (containing 3 files and 1 folder)"));
-        QVERIFY(overlayItem(h, "deleteNote")->property("text").toString().contains("sidecars"));
+        QVERIFY(overlayItem(h, "deleteNote")->property("text").toString().contains("share their names"));
         // Initial focus is on Cancel; Delete and a held (auto-repeating) Enter cannot confirm.
         QQuickItem* cancel = overlayItem(h, "deleteCancel"); QQuickItem* confirm = overlayItem(h, "deleteConfirm");
         QVERIFY(cancel && confirm);

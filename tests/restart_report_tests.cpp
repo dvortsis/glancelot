@@ -178,6 +178,63 @@ struct Rig {
             QCOMPARE(operation->recordOutcomes(outcomes).code, Code::Ok);
         }
     }
+    // One operation that stopped: each step is "name > new name", and "done: " stands before those that were done. `count` is how many were planned.
+    void stopped(Kind kind, const QString& scope, int count, const QStringList& steps) const {
+        const auto journal = OperationJournal::open(journalDir(), nullptr);
+        QVERIFY(journal);
+        OperationHeader header;
+        header.kind = kind; header.scope = scope; header.itemCount = quint32(count); header.totalPathBytes = quint64(count) * 2000;
+        const auto operation = journal->begin(header, nullptr);
+        QVERIFY(operation);
+        std::vector<ItemIntent> intents;
+        std::vector<ItemOutcome> outcomes;
+        for (QString step : steps) {
+            const bool done = step.startsWith("done: ");
+            if (done) step.remove(0, 6);
+            const QString from = step.section(" > ", 0, 0), to = step.section(" > ", 1);
+            if (!QFile::exists(file(from))) QVERIFY(writeBytes(file(from), from.toUtf8()));
+            QVERIFY(QDir().mkpath(QFileInfo(file(to)).path()));
+            ItemIntent i = intent(kind, from, to);
+            i.index = quint32(intents.size());
+            if (done) outcomes.push_back({i.index, Outcome::Done});
+            intents.push_back(i);
+        }
+        QCOMPARE(operation->recordIntents(intents).code, Code::Ok);
+        for (const ItemOutcome& one : outcomes) {
+            const ItemIntent& i = intents[one.index];
+            QVERIFY(QFile::rename(i.source.path, i.target));
+        }
+        QCOMPARE(operation->recordOutcomes(outcomes).code, Code::Ok);
+    }
+    // A move of `count` items that stopped between the last photo and its .xmp file. Nothing of the photos before it is there.
+    void longMove(int count) const {
+        const auto journal = OperationJournal::open(journalDir(), nullptr);
+        QVERIFY(journal);
+        OperationHeader header;
+        header.kind = Kind::Move; header.scope = "sidecars"; header.itemCount = quint32(count); header.totalPathBytes = quint64(count) * 2000;
+        const auto operation = journal->begin(header, nullptr);
+        QVERIFY(operation);
+        for (const char* name : {"a.jpg", "a.xmp"}) QVERIFY(writeBytes(file(name), name));
+        QVERIFY(QDir().mkpath(file("there")));
+        const ItemIntent photo = intent(Kind::Move, "a.jpg", "there/a.jpg"), ratings = intent(Kind::Move, "a.xmp", "there/a.xmp");
+        QVERIFY(QFile::rename(photo.source.path, photo.target));
+        for (int from = 0; from < count; from += int(kMaxIntentBatch)) {
+            std::vector<ItemIntent> batch;
+            std::vector<ItemOutcome> outcomes;
+            for (int n = from; n < (std::min)(count, from + int(kMaxIntentBatch)); ++n) {
+                ItemIntent i = n + 1 == count ? ratings : photo;
+                i.index = quint32(n);
+                if (n + 2 < count) {
+                    i.source.path = file(QStringLiteral("%1.jpg").arg(n));
+                    i.target = file(QStringLiteral("there/%1.jpg").arg(n));
+                }
+                if (n + 1 < count) outcomes.push_back({i.index, Outcome::Done});
+                batch.push_back(std::move(i));
+            }
+            QCOMPARE(operation->recordIntents(batch).code, Code::Ok);
+            if (!outcomes.empty()) QCOMPARE(operation->recordOutcomes(outcomes).code, Code::Ok);
+        }
+    }
     // One operation of `count` moves without a clear result: the photos are at neither of their places. The first `named` had a temporary name.
     void unclearMoves(int count, int named) const {
         const auto journal = OperationJournal::open(journalDir(), nullptr);
@@ -319,6 +376,66 @@ private slots:
         QVERIFY(r.refresh());
         QCOMPARE(r.service.state(), "ready");
         QCOMPARE(r.only()["path"].toString(), QDir::toNativeSeparators(held));
+    }
+    // The list of files shows no .xmp files, so a photo that was parted from its own is named, and where both are.
+    void aPhotoWithoutItsRatingsIsNamed_data() {
+        QTest::addColumn<int>("kind");
+        QTest::addColumn<QString>("scope");
+        QTest::addColumn<int>("count");
+        QTest::addColumn<QStringList>("steps");
+        QTest::addColumn<QStringList>("others");    // files that are there as well
+        QTest::addColumn<QStringList>("says");      // for each such photo: it, its folder's name, its .xmp files and the name of theirs
+        const int rename = int(Kind::Rename), move = int(Kind::Move);
+        const QStringList none{};
+        QTest::newRow("a rename") << rename << "" << 2 << QStringList{"done: a.jpg > b.jpg", "a.xmp > b.xmp"} << none << QStringList{"b.jpg in photos: a.xmp in photos"};
+        QTest::newRow("both styles") << rename << "" << 3 << QStringList{"done: a.jpg > b.jpg", "a.jpg.xmp > b.jpg.xmp", "a.xmp > b.xmp"} << none << QStringList{"b.jpg in photos: a.jpg.xmp, a.xmp in photos"};
+        QTest::newRow("one of two") << rename << "" << 3 << QStringList{"done: a.jpg > b.jpg", "done: a.jpg.xmp > b.jpg.xmp", "a.xmp > b.xmp"} << none << QStringList{"b.jpg in photos: a.xmp in photos"};
+        QTest::newRow("another ending, so it is still its own") << rename << "" << 3 << QStringList{"done: a.jpg > a.jpeg", "done: a.jpg.xmp > a.jpeg.xmp", "a.xmp > c.xmp"} << none << none;
+        QTest::newRow("a move") << move << "sidecars" << 4 << QStringList{"done: a.jpg > there/a.jpg", "a.xmp > there/a.xmp", "c.jpg > there/c.jpg", "c.xmp > there/c.xmp"} << none << QStringList{"a.jpg in there: a.xmp in photos"};
+        QTest::newRow("a move, and all is together") << move << "sidecars" << 4 << QStringList{"done: a.jpg > there/a.jpg", "done: a.xmp > there/a.xmp", "c.jpg > there/c.jpg", "c.xmp > there/c.xmp"} << none << none;
+        QTest::newRow("recorded as far as the photo") << move << "sidecars" << 2 << QStringList{"done: a.jpg > there/a.jpg"} << QStringList{"a.xmp"} << QStringList{"a.jpg in there: a.xmp in photos"};
+        QTest::newRow("recorded as far as the photo, which went alone") << move << "file" << 2 << QStringList{"done: a.jpg > there/a.jpg"} << QStringList{"a.xmp"} << none;
+    }
+    void aPhotoWithoutItsRatingsIsNamed() {
+        QFETCH(int, kind); QFETCH(QString, scope); QFETCH(int, count); QFETCH(QStringList, steps); QFETCH(QStringList, others); QFETCH(QStringList, says);
+        Rig rig;
+        for (const QString& name : others) QVERIFY(writeBytes(rig.file(name), "ratings"));
+        rig.stopped(Kind(kind), scope, count, steps);
+        if (QTest::currentTestFailed()) return;
+        Report r(rig);
+        QVERIFY(r.check());
+        QCOMPARE(r.announced.size(), 1);
+        const QVariantList operations = r.announced.at(0).at(0).toMap()["operations"].toList();
+        QCOMPARE(operations.size(), 1);
+        QCOMPARE(operations.at(0).toMap().contains("apart"), !says.isEmpty());
+        QStringList found;
+        for (const QVariant& each : operations.at(0).toMap()["apart"].toList()) {
+            const QVariantMap row = each.toMap();
+            const auto folder = [&](const char* key) { return QFileInfo(QDir::fromNativeSeparators(row[key].toString())).fileName(); };
+            const QStringList ratings = row["ratings"].toStringList();
+            found << row["photo"].toString() + " in " + folder("photoFolder") + ": " + ratings.join(", ") + " in " + folder("folder");
+            QCOMPARE(QDir::fromNativeSeparators(row["path"].toString()), rig.file(ratings.value(0)));
+        }
+        QCOMPARE(found, says);
+        QCOMPARE(operations.at(0).toMap()["apartNotListed"].toInt(), 0);
+    }
+    // What stopped last is at the end of the record, however long that is.
+    void aPhotoAtTheEndOfALongRecordIsNamed() {
+        Rig rig;
+        rig.longMove(4200);
+        if (QTest::currentTestFailed()) return;
+        Report r(rig);
+        QVERIFY(r.check());
+        QCOMPARE(r.announced.size(), 1);
+        const QVariantList operations = r.announced.at(0).at(0).toMap()["operations"].toList();
+        QCOMPARE(operations.size(), 1);
+        QCOMPARE(operations.at(0).toMap()["done"].toInt(), 4199);
+        const QVariantList apart = operations.at(0).toMap()["apart"].toList();
+        QCOMPARE(apart.size(), 1);
+        QCOMPARE(apart.at(0).toMap()["photo"].toString(), "a.jpg");
+        QCOMPARE(apart.at(0).toMap()["ratings"].toStringList(), QStringList{"a.xmp"});
+        QCOMPARE(QDir::fromNativeSeparators(apart.at(0).toMap()["path"].toString()), rig.file("a.xmp"));
+        QCOMPARE(operations.at(0).toMap()["apartNotListed"].toInt(), 0);
     }
     // An interrupted copy: said once, and nothing of it is left.
     void anInterruptedOperationIsAnnouncedOnce() {

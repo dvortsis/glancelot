@@ -183,7 +183,7 @@ UiDialog {
                 || rowMatches("Next photo after a mark", "Stars pick reject label rating")
                 || rowMatches("Show filmstrip", "Thumbnails of the current folder")
                 || rowMatches("Pin folder tree open", "Keeps the folder panel visible")
-                || rowMatches("Show hidden files and folders", "Includes items whose name begins with a dot marked as hidden")
+                || rowMatches("Show hidden files and folders", "Includes items whose name begins with a dot marked as hidden .xmp files with ratings and edits")
                 || fileOpeningRows.anyMatch
         }
         if (secId === "controls") {
@@ -825,7 +825,7 @@ UiDialog {
                     objectName: "hiddenItems"
                     Layout.fillWidth: true
                     text: qsTr("Show hidden files and folders")
-                    description: qsTr("Includes items whose name begins with a dot and, on Windows, items marked as hidden.")
+                    description: qsTr("Includes items whose name begins with a dot, the .xmp files with ratings and edits and, on Windows, items marked as hidden.")
                     visible: dialog.rowMatches(text, description)
                     modified: viewer.hiddenItemsShown
                     checked: viewer.hiddenItemsShown

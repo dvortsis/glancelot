@@ -149,6 +149,7 @@ Viewing never writes to your photos. Every change below happens only on an expli
 - **Asks only when there is something to decide:** paste runs at once if nothing stands in the way (`ui/TransferFlow.qml`). It asks first when:
   - a name is already taken in the folder; you choose Keep both or Skip. A copy pasted into its own folder doesn't ask and gets a numbered name;
   - a file has companions, such as a RAW original or an `.xmp` sidecar; you choose whether they go along;
+  - a photo would share the ratings in an `.xmp` sidecar with one of the same name that is already there or comes from another folder; you choose whether they are the same photo;
   - an item can't be copied or moved, the folder is gone, or not everything could be checked;
   - files were cut before you opened the folder that is shown now. The question names the files and both folders.
 - **Cut and copied files follow the system's clipboard:** as soon as anything else is copied, here or in another program, the mark on cut files goes and Paste no longer uses them. Paste works only in the window in which the files were cut or copied. Files that were cut aren't offered to other programs, and files copied in another program can't be pasted in Glancelot (`src/app/file_clipboard.cpp`, `tests/clipboard_ui_tests.cpp`).
@@ -161,7 +162,7 @@ Viewing never writes to your photos. Every change below happens only on an expli
 | Copy file path, copy file, copy image to the clipboard | **Ctrl+Shift+C**, **Ctrl+C**, **Ctrl+Alt+C** | Yes | Yes | Inside the remote desktop only | `docs/verification/CLIPBOARD-OPS-01.md` |
 | Reveal in file manager; open terminal here | **Ctrl+Alt+R**; **Ctrl+Alt+T** | Explorer; Windows Terminal or PowerShell | `xdg-open`; `$TERMINAL` or a known emulator | No file manager or terminal is installed in the image | `docs/verification/PLATFORM-OPS-01.md`, `PLATFORM-TEST-ENV-01.md` |
 
-A photo's companions (the RAW or JPEG of a pair, and sidecars) can be copied, moved and deleted with it. Files are renamed one at a time: a set renamed together is previewed and then refused (`ui/RenameFlow.qml`). Overwrite and renaming a pair together are planned for 1.1 ([decision](decisions/2026-12-22-overwrite-and-pair-rename-1.1.md)).
+A photo's companions (the RAW or JPEG of a pair, and sidecars) can be copied, moved and deleted with it. Files are renamed one at a time, and the photo's own `.xmp` files get the new name with it: a RAW and JPEG pair renamed together is previewed and then refused (`ui/RenameFlow.qml`). Overwrite and renaming a pair together are planned for 1.1 ([decision](decisions/2026-12-22-overwrite-and-pair-rename-1.1.md)).
 
 Not delivered yet: undo, batch rename, drag and drop of files between folders, and a record of unfinished operations that is checked after a crash (the journal exists in the code, but no operation uses it yet). On a read-write Docker mount, where the Trash ends up is **unverified**.
 

@@ -390,6 +390,8 @@ private slots:
     void neededPreimageIsNeverDeleted_data();
     void neededPreimageIsNeverDeleted();
     void onlyPointerToAPartialIsNotPruned();
+    void aRecordWithOnlyAPathKeepsTheCopy_data();
+    void aRecordWithOnlyAPathKeepsTheCopy();
     void unreadableFileLeavesTheRecordAsItIs_data();
     void unreadableFileLeavesTheRecordAsItIs();
     void restoredFileThatCannotBeReadIsNotDoneLater();
@@ -1726,6 +1728,43 @@ void OperationJournalTests::onlyPointerToAPartialIsNotPruned() {
     journal->reconcile();
     QVERIFY(journal->list().at(0).reconciled);
     QVERIFY(prunedPast(*journal, id));
+}
+
+// Such a record can't say whether the original is as it was, so the unfinished copy stays, whatever is under the original's name. A full
+// record of the same empty file can, and there the copy goes.
+void OperationJournalTests::aRecordWithOnlyAPathKeepsTheCopy_data() {
+    QTest::addColumn<bool>("onlyPath");
+    QTest::addColumn<bool>("empty");
+    QTest::newRow("only a path, a photo") << true << false;
+#ifndef Q_OS_WIN // where no file can have the time 0
+    QTest::newRow("only a path, an empty file without a time") << true << true;
+    QTest::newRow("a full record, an empty file without a time") << false << true;
+#endif
+}
+void OperationJournalTests::aRecordWithOnlyAPathKeepsTheCopy() {
+    QFETCH(bool, onlyPath);
+    QFETCH(bool, empty);
+    Rig rig;
+    const QString source = rig.file("a.jpg");
+    if (empty) {
+        QVERIFY(writeBytes(source, {}));
+        QFile file(source);
+        QVERIFY(file.open(QIODevice::ReadWrite) && file.setFileTime(QDateTime::fromSecsSinceEpoch(0), QFileDevice::FileModificationTime));
+        file.close();
+        const TargetSnapshot now = snapshot(source);
+        QVERIFY(now.bytes == 0 && now.modified == 0 && now.identity.file != 0);
+    }
+    const auto journal = rig.open();
+    auto operation = beginOne(*journal, Kind::Copy);
+    ItemIntent intent = plan("copy", rig.media(), *operation);
+    if (onlyPath) { intent.source = {}; intent.source.path = source; }
+    QCOMPARE(operation->recordIntents({intent}).code, Code::Ok);
+    QVERIFY(writeBytes(intent.partialPath, "half"));
+    QCOMPARE(operation->setState(State::Failed).code, Code::Ok);
+    operation.reset();
+    journal->reconcile();
+    QCOMPARE(QFile::exists(intent.partialPath), onlyPath);
+    QVERIFY(QFile::exists(source));
 }
 
 namespace {

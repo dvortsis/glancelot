@@ -36,7 +36,8 @@ public:
     // One read of `directory` through the same backend and case probe as expand(), with every entry included: hidden and
     // system files, folders, and links whether or not they resolve. When the folder can't be listed, contains() falls back
     // to a no-follow stat of the name in it. Check `cancel` after the call: a cancelled read is incomplete.
-    static NameSet read(const std::filesystem::path& directory, std::stop_token cancel = {});
+    // `also` sees each entry of that read.
+    static NameSet read(const std::filesystem::path& directory, std::stop_token cancel = {}, const std::function<void(const ListingInput&)>& also = {});
     // An empty set with the given rule, nothing on disk behind it.
     explicit NameSet(bool caseSensitive);
 
