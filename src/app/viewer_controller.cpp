@@ -17,6 +17,7 @@
 #include "decode_cache.hpp"
 #include "decode_client.hpp"
 #include "decode_ladder.hpp"
+#include "decoder_ahead.hpp"
 #include "glancelot/raw_preview.hpp"
 #include "glancelot/command_registry.hpp"
 #include "binding_validation.hpp"
@@ -152,6 +153,7 @@ struct ViewerController::Private {
     QJsonObject confirmedBindings;
     // INPUT-02: explicit modifier -> action entries. "none" lives in `wheel`; an unset "alt" follows it.
     QJsonObject wheelModifiers{{"ctrl","zoom"},{"shift","pan-horizontal"}};
+    glancelot::detail::DecoderAhead decoderAhead; // DECODER-AHEAD: before the client that takes from it
     // EN-12: the foreground decoder session; fenced against `generation`.
     glancelot::detail::DecodeClient decodeClient{q,[this]{return generation;},[this]{notifyIoStatsChanged();}};
     glancelot::detail::DecodeClient fullClient{q,[this]{return generation;},[this]{notifyIoStatsChanged();}}; // startEarlyFull()
@@ -232,6 +234,7 @@ struct ViewerController::Private {
     bool observedGone{};
     QTimer decodeStart;
     bool decodeAwaitingBaseline{},decodeStartedWithoutBaseline{};
+    QString lateLook; // the file as the watcher's late first look saw it, while the decode that began before that still runs
     bool quietDecode{}; // EN-11: a late-baseline refresh of a shown image keeps the newer status line.
     std::unique_ptr<fs_watch::Monitor> monitor;
     std::optional<fs_watch::Observation> pendingObservation;
@@ -790,36 +793,13 @@ struct ViewerController::Private {
                 if(decodeAwaitingBaseline) {
                     decodeStart.stop();decodeAwaitingBaseline=false;decode(path,generation);
                 } else if(decodeStartedWithoutBaseline) {
-                    // EN-11: a late baseline is a background refresh. It keeps the
-                    // generation and never touches navigation, so the open's own
-                    // listing and any newer user request already in flight still
-                    // land. Pixels whose verified source revision is the registered
-                    // revision are current; otherwise one fresh decode validates them,
-                    // quietly when an image is already shown.
+                    // EN-11: a late baseline is a background refresh. Pixels whose verified source revision is the registered
+                    // revision are current; otherwise readAgain() validates them, quietly when an image is already shown.
                     decodeStartedWithoutBaseline=false;
                     const auto registered=fs_watch::sourceToken(value.imageAfter);
-                    const bool shown=!loading&&imageReady;
-                    const bool proven=!registered.isEmpty()&&registered==shownToken; // also for pixels too large to cache
-                    if(!(shown&&proven)) {
-                        const bool background=shown;
-                        const auto copying=copyRequest; // the same photo: a copy that waits for it still does
-                        const auto refresh=[this,token=generation,background] {
-                            if(token!=generation||decoding())return;
-                            quietDecode=background;decode(path,token);
-                        };
-                        cacheReuseAllowed=false;
-                        // The decoders before it end first, also one that has delivered its picture and is only on its way
-                        // out: a refresh never runs beside what it replaces.
-                        const auto left=std::make_shared<int>(0);
-                        const bool refining=refinementPending;
-                        for(auto* client:{&decodeClient,&fullClient}) {
-                            if(!client->active())continue;
-                            ++*left;
-                            retire(*client,[this,refresh,left]{if(--*left==0)refresh();});
-                        }
-                        cancel();refinementPending=refining;copyRequest=copying;
-                        if(*left==0)refresh();
-                    }
+                    // A decode that still runs says at its end which revision it read, and only then is it known to be outdated.
+                    if(loading&&decodeClient.active()&&!registered.isEmpty())lateLook=registered;
+                    else if(loading||!imageReady||registered.isEmpty()||registered!=shownToken)readAgain(); // the token also for pixels too large to cache
                 }
             }
             if(pendingObservation&&pendingObservation->scope==value.scope) {
@@ -1149,7 +1129,7 @@ struct ViewerController::Private {
     void cancel(std::uint8_t traceFlags = glancelot::perf::Cancelled) {
         ++metadataGeneration;pendingMetadata.reset();metadataStop.request_stop();metadataModel.clear();
         animationController.clear();
-        cancelLookahead();
+        cancelLookahead();lateLook.clear();
         finishDecodeTrace(std::uint8_t(traceFlags | (perfGeneration != generation ? glancelot::perf::Stale : 0)));
         decodeStart.stop();
         stopWaiting();
@@ -1167,6 +1147,35 @@ struct ViewerController::Private {
             if(retiredGeneration==generation&&!loading&&imageReady&&navigationReady)scheduleLookahead();
         });
         notifyIoStatsChanged();
+    }
+
+    // EN-11: one fresh decode of the photo that is open. It keeps the generation and never touches navigation, so the open's
+    // own listing and any newer user request already in flight still land.
+    void readAgain() {
+        const auto copying=copyRequest; // the same photo: a copy that waits for it still does
+        const auto refresh=[this,token=generation,background=!loading&&imageReady] {
+            if(token!=generation||decoding())return;
+            quietDecode=background;decode(path,token);
+        };
+        cacheReuseAllowed=false;
+        // The decoders before it end first, also one that has delivered its picture and is only on its way out: a refresh
+        // never runs beside what it replaces.
+        const auto left=std::make_shared<int>(0);
+        const bool refining=refinementPending;
+        for(auto* client:{&decodeClient,&fullClient}) {
+            if(!client->active())continue;
+            ++*left;
+            retire(*client,[this,refresh,left]{if(--*left==0)refresh();});
+        }
+        cancel();refinementPending=refining;copyRequest=copying;
+        if(*left==0)refresh();
+    }
+    // True if the late first look saw another revision than this one, which a decode has read. The photo is then read again.
+    bool outdated(const QString& sourceToken) {
+        const auto seen=std::exchange(lateLook,{});
+        if(seen.isEmpty()||seen==sourceToken)return false;
+        readAgain();
+        return true;
     }
 
     bool aheadFits(const glancelot::detail::DecodeClient::Need& need,quint64 allowance) const {
@@ -1292,6 +1301,8 @@ struct ViewerController::Private {
     // `unreadable`: the worker read the file and refused it, rather than running out of memory, time or luck.
     // `canPass`: the same file may open later without changing. `memory`: there was no room for it.
     void fail(const QString& given,bool unreadable=false,bool canPass=false,bool memory=false) {
+        // The file may have been replaced before the late first look, so read it once more. Not after a timeout or for want of memory.
+        if(!std::exchange(lateLook,{}).isEmpty()&&(unreadable||!canPass)){readAgain();return;}
         // E4: never blame the file when its drive is away.
         const bool drive=(unreadable||canPass)&&!memory,lost=drive&&reachNow()==Reach::Lost;
         const QString message=lost?lostReason():given;
@@ -1957,6 +1968,7 @@ struct ViewerController::Private {
     // Puts a decoded tier on screen, if the apply rule lets it, and says what follows from that.
     void apply(glancelot::detail::DecodeClient::Result result,quint64 token,const QString& source,bool refine,bool refresh) {
         if (result.pixels.isNull()) { if(refine)endRefinement(noMemoryForFull(),true); else fail(memoryReason(),false,true,true); return; }
+        if (!refine&&outdated(result.sourceToken)) return;
         rereading=false;
         if (!mayApply(result.tier,result.edge,refresh)) { // the same once more
             finishDecodeTrace(glancelot::perf::Stale);
@@ -2084,6 +2096,7 @@ struct ViewerController::Private {
         glancelot::detail::DecodeClient::Request request{file,token,JobPriority::Foreground,revisionOnly,true};
         request.tier=key.tier;request.edge=key.sizeBucket;
         const bool scaled=key.sizeBucket>0&&!revisionOnly;
+        if(scaled&&step==Step::First)request.ahead=&decoderAhead;
         glancelot::detail::DecodeClient::Handlers handlers;
         if(scaled)handlers.raiseToFull=[this,token](const glancelot::detail::DecodeClient::Probe& photo) {
             using glancelot::detail::DecodeLadder;
@@ -2190,6 +2203,7 @@ struct ViewerController::Private {
             return true;
         };
         handlers.revision=[this,token,key,file](const QString& sourceToken) {
+            if(outdated(sourceToken))return;
             glancelot::detail::DecodeCacheKey hit;glancelot::detail::DecodeFacts about;
             const QImage reused=cache.reuse(key,sourceToken,&hit,&about);
             finishDecodeTrace(glancelot::perf::None);
@@ -2631,6 +2645,7 @@ void ViewerController::setWindowClaim(const glancelot::WindowClaim& identity){
     }
     emit stateChanged();
 }
+void ViewerController::keepDecoderReady(const QString& lockFile){d->decoderAhead.enable(lockFile);}
 void ViewerController::setSafeMode(bool enabled){if(d->safeMode==enabled)return;d->safeMode=enabled;emit stateChanged();}
 void ViewerController::flushWindowPosition(){d->writePosition();}
 void ViewerController::restoreWindow(){

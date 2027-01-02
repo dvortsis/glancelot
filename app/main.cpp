@@ -1,4 +1,3 @@
-#include "perf_replay.hpp"
 #include "glancelot/perf_trace.hpp"
 #include "glancelot/pane_layout.hpp"
 #include "glancelot/monitor_customization.hpp"
@@ -36,6 +35,7 @@
 #include "open_requests.hpp"
 #include "file_opening.hpp"
 #include "file_associations.hpp"
+#include "perf_replay.hpp" // last: it brings windows.h
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -247,6 +247,7 @@ int main(int argc,char** argv) {
     viewer.setRestartReport(&restartReport);
     const glancelot::resource::LimitProbe memoryLimits; // after the controller, which sets up the ledger
     viewer.setSafeMode(intent.safeMode);
+    if(!intent.safeMode)viewer.keepDecoderReady(QDir(settingsNamespace).filePath("decoder-ahead.lock")); // DECODER-AHEAD
     if(windowSlot)viewer.setWindowClaim(windowSlot->claimIdentity());
     QObject::connect(&app,&QGuiApplication::aboutToQuit,&app,[&]{viewer.flushWindowPosition();});
     // If coordination was busy at startup, keep trying for a while instead of silently running without memory.

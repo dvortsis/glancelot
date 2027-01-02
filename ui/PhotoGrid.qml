@@ -487,10 +487,12 @@ Rectangle {
         searchQuery = ""
         preSearchPath = ""
         searchTimer.stop()
-        fileGrid.setActive(visible) // hidden: no listing, no rows, no thumbnail requests
-        if (visible) Qt.callLater(enter)
-        else noticeText = ""
+        if (visible) { fileGrid.setActive(true); Qt.callLater(enter) }
+        else { noticeText = ""; Qt.callLater(rest) }
     }
+    // Hidden: no listing, no rows, no thumbnail requests. A moment later, because between two views that both have the grid it can
+    // be hidden and shown again in one go, and then it keeps its rows.
+    function rest() { if (!visible) fileGrid.setActive(false) }
     // A grid restored as visible at start-up (a saved grid or combined mode) never sees a visibility change.
     Component.onCompleted: if (visible) { fileGrid.setActive(true); Qt.callLater(enter) }
     onDirectoryErrorChanged: if (visible && directoryError.length) showNotice(directoryError)

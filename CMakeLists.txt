@@ -407,6 +407,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/CullingTests.cmake) # C2A; also adds src/app/culling_controller.cpp to glancelot_platform
   include(cmake/ShownFileIdentityTests.cmake) # SHOWN-FILE-IDENTITY
   include(cmake/ComparePanesTests.cmake) # C3
+  include(cmake/OpenFasterTests.cmake) # NO-NEEDLESS-RESTART, OPEN-BEFORE-THUMBNAILS, GRID-KEEPS-LIST, DECODER-AHEAD
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   if(NOT GLANCELOT_FUZZ) # the fuzz target opens no images
