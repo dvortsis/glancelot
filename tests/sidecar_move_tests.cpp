@@ -482,6 +482,7 @@ private slots:
         QTest::newRow("it has none, and there is one") << QStringList{"a.jpg", "b.xmp"} << "b.jpg" << "sidecars" << takes;
         QTest::newRow("its own stays, and there is one") << QStringList{"a.jpg", "a.xmp", "b.xmp"} << "b.jpg" << "file" << takes;
         QTest::newRow("its own has the whole name") << QStringList{"a.jpg", "a.jpg.xmp", "b.CR2"} << "b.jpg" << "sidecars" << "";
+        QTest::newRow("its own counts first") << QStringList{"a.jpg", "a.jpg.xmp", "b.xmp"} << "b.jpg" << "sidecars" << "";
         QTest::newRow("they share it already") << QStringList{"a.jpg", "a.psd", "a.xmp"} << "a.jpeg" << "sidecars" << "";
         QTest::newRow("a video has its own") << QStringList{"a.jpg", "a.xmp", "b.mov"} << "b.jpg" << "sidecars" << "";
         QTest::newRow("nobody") << QStringList{"a.jpg", "a.xmp", "c.CR2"} << "b.jpg" << "sidecars" << "";
