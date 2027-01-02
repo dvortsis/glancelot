@@ -94,11 +94,21 @@ Rectangle {
     }
     // The list has the keys, or had them until the row menu opened. Not in the favourites and the address, which are in the tree as well.
     readonly property bool listHasKeys: (list.focus && list.visible) || rowMenu.visible
-    function cursorIsRoot() {
-        if (!listHasKeys || list.currentIndex < 0) return false
-        const info = folderTree.rowInfo(list.currentIndex)
+    // A dialog that opened from the list, such as the command list, has the keys for now and gives them back. What it says about a drive
+    // counts for the list all the same. Only a reason not to run comes from this: what a command acts on needs `listHasKeys`.
+    readonly property bool listKeepsKeys: !!host && host.modalOpen && host.treeHadKeys && host.treeFocusItem === list
+    property int rowsRevision: 0 // rowInfo() tells nobody about a change
+    Connections {
+        target: folderTree
+        function onModelReset() { ++panel.rowsRevision }
+        function onRowsInserted() { ++panel.rowsRevision }
+        function onRowsRemoved() { ++panel.rowsRevision }
+    }
+    readonly property bool rootAtCursor: {
+        const info = rowsRevision >= 0 && list.currentIndex >= 0 ? folderTree.rowInfo(list.currentIndex) : null
         return !!info && info.depth === 0
     }
+    function cursorIsRoot() { return (listHasKeys || listKeepsKeys) && rootAtCursor }
     function focusAddress() { address.forceActiveFocus(Qt.ShortcutFocusReason); address.selectAll() }
     // "Go to the folder path on the clipboard": paste over the field and navigate, only if something was pasted.
     function pasteAddress() {
