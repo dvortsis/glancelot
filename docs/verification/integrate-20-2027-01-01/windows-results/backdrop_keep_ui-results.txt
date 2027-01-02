@@ -1,0 +1,23 @@
+********* Start testing of BackdropKeepUiTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : BackdropKeepUiTests::initTestCase()
+QWARN  : BackdropKeepUiTests::everyPresetIsThereAfterARestart() QFontDatabase: Cannot find font directory <runner>/_tool/glancelot-qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+QWARN  : BackdropKeepUiTests::everyPresetIsThereAfterARestart() No QRhi found for window 0x21491c3fce0, QQuickRhiItem will not be functional
+QWARN  : BackdropKeepUiTests::everyPresetIsThereAfterARestart() No QRhi found for window 0x21491c3d5e0, QQuickRhiItem will not be functional
+PASS   : BackdropKeepUiTests::everyPresetIsThereAfterARestart()
+PASS   : BackdropKeepUiTests::aWindowWithoutAChoiceKeepsTheOtherOnes()
+QWARN  : BackdropKeepUiTests::theLastChoiceWinsOverOneThatStillWaits() No QRhi found for window 0x21491c40ce0, QQuickRhiItem will not be functional
+PASS   : BackdropKeepUiTests::theLastChoiceWinsOverOneThatStillWaits()
+QWARN  : BackdropKeepUiTests::aChoiceWhoseWriteFailedIsSavedOnClosing() No QRhi found for window 0x21491c3f7e0, QQuickRhiItem will not be functional
+QWARN  : BackdropKeepUiTests::aChoiceWhoseWriteFailedIsSavedOnClosing() Glancelot: the canvas backdrop could not be saved
+PASS   : BackdropKeepUiTests::aChoiceWhoseWriteFailedIsSavedOnClosing()
+PASS   : BackdropKeepUiTests::tabsShareIt()
+QWARN  : BackdropKeepUiTests::aResetAndAnImportShowAtOnce() No QRhi found for window 0x21492826250, QQuickRhiItem will not be functional
+PASS   : BackdropKeepUiTests::aResetAndAnImportShowAtOnce()
+PASS   : BackdropKeepUiTests::theSettingsRowSaysThatItIsNotTheDefault()
+PASS   : BackdropKeepUiTests::anUnknownValueIsDarkGray()
+PASS   : BackdropKeepUiTests::aRestoredCopyBringsTheBackdrop()
+PASS   : BackdropKeepUiTests::cleanupTestCase()
+Totals: 11 passed, 0 failed, 0 skipped, 0 blacklisted, 40909ms
+********* Finished testing of BackdropKeepUiTests *********
