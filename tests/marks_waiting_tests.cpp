@@ -186,7 +186,7 @@ int secondCopy(const QString& root, const QString& where) {
         rig.culling->mark("rate-3", {rig.photos[0]});
         if (last == 2 && !has(1)) return 2;
         rig.culling->mark("rate-5", {rig.photos[1]});
-        QTest::qWaitFor([] { return false; }, kWait);
+        (void)QTest::qWaitFor([] { return false; }, kWait);
         return 3;
     }
     const QStringList marked = where == "all saved" ? rig.photos.mid(0, 2) : rig.photos;
@@ -194,11 +194,11 @@ int secondCopy(const QString& root, const QString& where) {
     if (where == "nothing saved" || where == "from outside") rig.culling->mark("label-red", {rig.photos[5]});
     if (!has(where == "all saved" ? 2 : where == "two saved" ? 6 : 7)) return 2;
     if (where == "nothing saved") endHere(kEnded);
-    if (where == "from outside") { QTest::qWaitFor([] { return false; }, 4 * kWait); return 3; }
+    if (where == "from outside") { (void)QTest::qWaitFor([] { return false; }, 4 * kWait); return 3; }
     rig.fileHeld = true;                        // it ends before the file is brought up to date
     QObject::connect(rig.service.get(), &SidecarService::finished, rig.service.get(), [] { endHere(kEnded); });
     rig.turns.release(1);                       // one portion: two photos
-    QTest::qWaitFor([] { return false; }, kWait);
+    (void)QTest::qWaitFor([] { return false; }, kWait);
     return 3;
 }
 }
@@ -263,7 +263,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(rig.kept().size() > 10, kWait);
         QTRY_VERIFY_WITH_TIMEOUT(rig.isQuiet() && rig.files().isEmpty(), 4 * kWait);
         qInfo("100 marks on a slow drive: the file was written or removed %d times", rig.saves.load());
-        QVERIFY2(rig.saves >= 2 && rig.saves <= 25, qPrintable(QString::number(rig.saves)));
+        QVERIFY2(rig.saves >= 2 && rig.saves <= 25, qPrintable(QString::number(rig.saves.load())));
         for (const QString& photo : std::as_const(rig.photos)) QCOMPARE(rig.says(photo), QString("4 none -"));
     }
     // The photo stays the same, and the drive sleeps.
