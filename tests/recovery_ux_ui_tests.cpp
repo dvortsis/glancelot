@@ -323,6 +323,11 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(shown(h, "lostFolderNotice"), 45000);
         QVERIFY(h.viewer.imageReady()); QVERIFY(!h.canvas()->image().isNull()); QCOMPARE(buttons(h), QString("Try again")); QCOMPARE(focused(h), QString("canvas"));
         QVERIFY(textOf(h, "lostFolderText").startsWith("This folder can't be reached.")); shot(h, "lost-notice");
+        // LOST-FOLDER-STATUS: there is a photo, although the folder has none any more. Its details keep both views.
+        QCOMPARE(h.viewer.fileCount(), 0);
+        QMetaObject::invokeMethod(h.window, "wakeHud"); QTRY_VERIFY_WITH_TIMEOUT(shown(h, "photoSize"), 10000); QVERIFY(!shown(h, "photoCounter"));
+        h.viewer.setMetadataVisible(true); QTRY_VERIFY_WITH_TIMEOUT(shown(h, "metadataHud") && shown(h, "metadataOverview") && shown(h, "metadataAll"), 10000);
+        h.viewer.setMetadataVisible(false); QTRY_VERIFY_WITH_TIMEOUT(!shown(h, "metadataHud"), 10000); QCOMPARE(focused(h), QString("canvas"));
         QTest::keyClick(h.window, Qt::Key_Tab); QTRY_COMPARE_WITH_TIMEOUT(focused(h), QString("lostFolderRetry"), 10000);
         *away = false; sendKey(h.window, Qt::Key_Space, false);
         QTRY_VERIFY_WITH_TIMEOUT(!shown(h, "lostFolderNotice"), 45000); QVERIFY(opened(h, folder.path("p1.png"))); // which is read again, as with F5

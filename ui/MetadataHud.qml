@@ -119,7 +119,7 @@ Rectangle {
         // META-01-FULL: the overview, or all details with the raw tags
         GridLayout {
             objectName: "metadataViews"
-            visible: viewer.fileCount > 0
+            visible: viewer.fileCount > 0 || viewer.imageReady // as with the photo of a folder that is lost
             columns: width >= overviewButton.implicitWidth + allButton.implicitWidth + columnSpacing ? 2 : 1 // large text in a narrow panel
             columnSpacing: Theme.gapXs
             rowSpacing: Theme.gapXs
