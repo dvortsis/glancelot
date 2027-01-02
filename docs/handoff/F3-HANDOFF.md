@@ -3,8 +3,8 @@
 | | |
 | --- | --- |
 | Branch | `claude/f3-gps-handoff`, PR 24, base `lead/integrate-27` |
-| Exact base | `5d9762aa`, merged in `2d57ec5c`. Nothing was rebased |
-| To see only this part | `git diff 5d9762aa HEAD`. What changed after the review of `0add5973`: `git show 60932f9c` |
+| Exact base | `3d44b86c`, merged in `6b9fb498`. Nothing was rebased |
+| To see only this part | `git diff 3d44b86c HEAD`. What changed after the review of `0add5973`: `git show 60932f9c` |
 | Requirement | F072, META-03 |
 | State | The findings of `docs/verification/F3-REVIEW.md` (`claude/review-f3`) are worked in. Not compiled and not run yet: the runs are queued, see "Tests" |
 
