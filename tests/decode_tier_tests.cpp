@@ -21,6 +21,7 @@
 #include <atomic>
 #include <QtEndian>
 #include <memory>
+#include <utility>
 #include "animation_stream.hpp"
 #include "decode_cache.hpp"
 #include "decode_client.hpp"
@@ -32,6 +33,11 @@
 #include "glancelot/viewer_controller.hpp"
 #include "../src/render/image_canvas.hpp"
 #include "picture_compare.hpp"
+#ifndef Q_OS_WIN
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 using glancelot::DecodeTier;
 using glancelot::DisplayManager;
@@ -564,6 +570,26 @@ private slots:
             const auto reply=decodeWith(arguments);
             QVERIFY2(reply.last.value("error").toString().startsWith(error),qPrintable(reply.last.value("error").toString()));
         }
+    }
+
+    // A file that is replaced before the decoder has found out what it is isn't an unknown one: the viewer tries it again.
+    // The decoder opens a pipe, which holds it until the test has the other end, so the order of events is certain.
+    void aFileReplacedWhileItsFormatIsReadCanPass_data() { QTest::addColumn<bool>("replaced");QTest::newRow("replaced")<<true;QTest::newRow("the same")<<false; }
+    void aFileReplacedWhileItsFormatIsReadCanPass() {
+#ifdef Q_OS_WIN
+        QSKIP("Needs a pipe with a name in a folder.");
+#else
+        QFETCH(bool,replaced);QTemporaryDir dir;const auto path=dir.filePath("photo.ico");
+        const auto name=fs_watch::native(path);QVERIFY(::mkfifo(name.c_str(),0600)==0);
+        QProcess process;process.start(QStringLiteral(GLANCELOT_DECODER_PATH),{path});
+        int writer=-1;const auto end=qScopeGuard([&]{if(writer>=0)::close(writer);});
+        QVERIFY(QTest::qWaitFor([&]{writer=::open(name.c_str(),O_WRONLY|O_NONBLOCK|O_CLOEXEC);return writer>=0;},kDeadline)); // refused until the decoder has looked at the file and opens it
+        if(replaced)QVERIFY(QFile::remove(path)&&write(path,"another file"));
+        ::close(std::exchange(writer,-1)); // the decoder finds nothing in what it has open
+        const auto error=nextMessage(process).value("error").toString();
+        QVERIFY2(error.startsWith(replaced?"Source revision changed while decoding":"This alpha supports "),qPrintable(error));
+        QVERIFY(process.waitForFinished(kDeadline));
+#endif
     }
 
     void theProbeSaysWhetherThereAreMorePictures_data() {

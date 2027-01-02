@@ -32,10 +32,10 @@ glancelot::MetadataRecord infoAfter(const QString& path, const QJsonObject& mess
     return glancelot::detail::readMetadata(path, glancelot::detail::PictureFacts::from(message));
 }
 
-// Decodes a file as the viewer does: size first, then the pixels through shared memory.
-Decoded decodePhoto(const QString& path) {
+// Decodes a file as the viewer does: size first, then the pixels through shared memory. In full, or in the step given.
+Decoded decodePhoto(const QString& path, const QStringList& step = {}) {
     QProcess decoder;
-    decoder.start(QStringLiteral(GLANCELOT_DECODER_PATH), {path});
+    decoder.start(QStringLiteral(GLANCELOT_DECODER_PATH), step + QStringList{path});
     QJsonObject message = nextMessage(decoder);
     QImage image;
     if (message.value("phase").toString() == "probe") {
@@ -244,6 +244,12 @@ QImage iconPicture(QSize size, int depth = 32) {
 
 Icon bitmapIcon(QSize size, int depth = 32) { return {iconBitmap(iconPicture(size, depth), depth), size, depth}; }
 Icon pngIcon(QSize size) { return {pngOf(iconPicture(size)), size, 32}; }
+// Its header says that it is 8 wide, and the checksum doesn't fit.
+Icon damagedPngIcon(QSize size, QSize listed) {
+    Icon icon{pngOf(iconPicture(size)), listed};
+    qToBigEndian<quint32>(8, icon.data.data() + 16);
+    return icon;
+}
 
 QString firstDifference(const QImage& shown, const QImage& expected) { // empty if there is none; a clear pixel has no colour
     if (shown.size() != expected.size()) return QStringLiteral("%1 by %2 pixels").arg(shown.width()).arg(shown.height());
@@ -284,7 +290,9 @@ private slots:
     void testIconLargerThanItsDirectoryCanSay();
     void testDamagedIcon_data();
     void testDamagedIcon();
+    void testIconWithDamagedHeader_data();
     void testIconWithDamagedHeader();
+    void testIconWithDamagedSmallerPicture();
     void testIconCutAnywhere();
     void testCutShortIcon_data();
     void testCutShortIcon();
@@ -859,15 +867,12 @@ void FormatTests::testDamagedIcon_data() {
     QTest::newRow("bitmap: deeper than its pixels") << bitmap(14, 32, 2);
     QTest::newRow("bitmap: compressed") << bitmap(16, 1, 4);
     QTest::newRow("bitmap: another header") << bitmap(0, 124, 4);
-    // Beside a whole picture of 64 by 64. Each would count as the smaller one if its header were believed.
-    const auto png = [](QSize size, qsizetype at, quint32 value) {
-        Icon picture = pngIcon(size);
-        qToBigEndian(value, picture.data.data() + at);
-        return iconFile({pngIcon({64, 64}), picture});
-    };
-    QTest::newRow("PNG: the largest says it is 8 wide") << png({400, 300}, 16, 8);
-    QTest::newRow("PNG: wrong width of a smaller one") << png({16, 16}, 16, 17);
-    QTest::newRow("PNG: wrong length of a smaller one's header") << png({16, 16}, 8, 12);
+    // Each damaged PNG would count as the smaller picture if its header were believed.
+    const QSize most(0, 0); // 256 or more
+    QTest::newRow("PNG: the largest is damaged") << iconFile({pngIcon({64, 64}), damagedPngIcon({400, 300}, most)});
+    QTest::newRow("PNG: damaged, listed as large as the whole one") << iconFile({pngIcon({64, 64}), damagedPngIcon({64, 64}, {64, 64})});
+    QTest::newRow("PNG: damaged, listed as 256 or more") << iconFile({{pngOf(iconPicture({400, 300})), most}, damagedPngIcon({300, 300}, most)});
+    QTest::newRow("PNG: all damaged") << iconFile({damagedPngIcon({64, 64}, {64, 64}), damagedPngIcon({16, 16}, {16, 16})});
     const Icon noise{QByteArray(4096, '\xAA'), {16, 16}};
     QTest::newRow("a small picture that doesn't say its size") << iconFile({bitmapIcon({48, 48}), noise});
     QTest::newRow("16 bits beside 8 bits") << iconFile({bitmapIcon({32, 32}, 8), bitmapIcon({32, 32}, 16)});
@@ -893,24 +898,66 @@ void FormatTests::testDamagedIcon() {
     QVERIFY(record.displayWidth <= 0 && record.displayHeight <= 0);
 }
 
-// No byte of a PNG picture's header can be wrong, whether it is the largest picture, and wherever it stands. The size in a
-// damaged header means nothing, so the damaged picture could always be the largest.
+void FormatTests::testIconWithDamagedHeader_data() {
+    QTest::addColumn<int>("first");
+    QTest::addColumn<int>("end");
+    QTest::newRow("signature") << 0 << 8;
+    QTest::newRow("length") << 8 << 12; // the checksum doesn't cover it
+    QTest::newRow("kind") << 12 << 16;
+    QTest::newRow("size and colours") << 16 << 29;
+    QTest::newRow("checksum") << 29 << 33;
+}
+
+// Any wrong byte in the header of a PNG picture is noticed. If the directory lists the picture as the largest, no smaller one
+// takes its place. If it lists it as a smaller one, the largest is still shown. Without its signature nothing says that it is
+// a PNG, and the file is refused, as for any picture that doesn't say its size.
 void FormatTests::testIconWithDamagedHeader() {
-    const auto opens = [](const Icon& first, const Icon& second) {
-        QByteArray bytes = iconFile({first, second});
+    QFETCH(int, first);
+    QFETCH(int, end);
+    const auto chosen = [](const QList<Icon>& pictures) {
+        QByteArray bytes = iconFile(pictures);
         QBuffer file(&bytes);
-        return file.open(QIODevice::ReadOnly) && glancelot::detail::largestIconPicture(file).has_value();
+        const auto picture = file.open(QIODevice::ReadOnly) ? glancelot::detail::largestIconPicture(file) : std::nullopt;
+        return picture ? picture->bytes : QByteArray();
     };
-    const Icon little = pngIcon({16, 16}), middle = bitmapIcon({48, 48}), large = pngIcon({300, 200});
+    const Icon little = pngIcon({16, 16}), middle = bitmapIcon({48, 48}), large{pngOf(iconPicture({300, 200})), {0, 200}};
+    const QByteArray shown = chosen({middle});
+    QVERIFY(!shown.isEmpty() && chosen({little, middle}) == shown && chosen({large, middle}) == chosen({large}));
     for (const Icon& picture : {little, large}) {
-        QVERIFY(opens(picture, middle) && opens(middle, picture));
-        for (int at = 0; at < 33; ++at) // the signature, then length, kind, data and checksum of the header
+        const QByteArray expected = picture.data == little.data && first >= 8 ? shown : QByteArray();
+        for (int at = first; at < end; ++at)
             for (const int change : {0x01, 0x80, 0xFF}) {
                 Icon damaged = picture;
                 damaged.data[at] = char(uchar(damaged.data[at]) ^ change);
-                QVERIFY2(!opens(damaged, middle) && !opens(middle, damaged),
-                         qPrintable(QStringLiteral("%1 wide, byte %2, change %3").arg(picture.listed.width()).arg(at).arg(change)));
+                QVERIFY2(chosen({damaged, middle}) == expected && chosen({middle, damaged}) == expected,
+                         qPrintable(QStringLiteral("%1 picture, byte %2, change %3").arg(QString(expected.isEmpty() ? "no" : "a whole")).arg(at).arg(change)));
             }
+    }
+}
+
+// Everything that shows the icon takes the whole picture, wherever the damaged one stands in the file.
+void FormatTests::testIconWithDamagedSmallerPicture() {
+    const QString path = QDir(m_tempDir->path()).filePath(QStringLiteral("smaller.ico"));
+    const QImage largest = iconPicture({256, 256});
+    const Icon whole = pngIcon({256, 256}), damaged = damagedPngIcon({16, 16}, {16, 16});
+    for (const QList<Icon>& pictures : {QList<Icon>{whole, damaged}, QList<Icon>{damaged, whole}}) {
+        QVERIFY(writeFile(path, iconFile(pictures)));
+        const auto photo = decodePhoto(path), step = decodePhoto(path, {"--tier", "fit", "--edge", "1024"});
+        QVERIFY2(!photo.second.isNull(), qPrintable(photo.first.value("error").toString()));
+        QCOMPARE(firstDifference(photo.second, largest), QString());
+        QCOMPARE(firstDifference(step.second, largest), QString());
+        QCOMPARE(firstDifference(readDirectly(path), largest), QString());
+        const QImage thumbnail = decodeThumbnail(path).second;
+        QCOMPARE(thumbnail.size(), QSize(64, 64));
+        QVERIFY(qAbs(qRed(thumbnail.pixel(60, 30)) - qRed(largest.pixel(242, 122))) < 8);
+        const glancelot::MetadataRecord record = infoAfter(path, photo.first);
+        QCOMPARE(QSize(record.displayWidth, record.displayHeight), QSize(256, 256));
+        QCOMPARE(record.fileFormat, QStringLiteral("ICO"));
+        glancelot::AnimationController controller;
+        QSignalSpy loaded(&controller, &glancelot::AnimationController::loaded);
+        controller.load(path, 1);
+        QTRY_COMPARE_WITH_TIMEOUT(loaded.count(), 1, 10000);
+        QVERIFY(!controller.isActive());
     }
 }
 
