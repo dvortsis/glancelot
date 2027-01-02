@@ -1,7 +1,7 @@
 # QML-GC-CRASH: a crash in Qt's clean-up of QML memory
 
-- Branch `claude/qml-gc-crash`, base `89e800ca` (`origin/main`), not stacked.
-- Code and tests: `ea6a018512ca63b0bd7701862699f4f25f66f422`. Later commits change only this document.
+- Branch `claude/qml-gc-crash`, stacked on `lead/integrate-25`. The first two steps ran on `89e800ca` (`origin/main`).
+- First step: `ea6a0185` and its function `collectQmlMemoryInOneGo()`. The class `QmlEngineSettings` replaced it with the choice, so the runs before January 2, 2027 didn't use that class.
 - **The setting alone isn't enough.** With a collection at every allocation, a copy of our layout code crashes in compiled JavaScript with the setting and without it. With the interpreter it doesn't.
 - The second step is done, and the lead chose the interpreter with limit 0. See "The choice".
 

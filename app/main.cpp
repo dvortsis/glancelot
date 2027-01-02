@@ -317,8 +317,8 @@ int main(int argc,char** argv) {
     folder_history_wiring::follow(viewer, folderHistory); // E4
     glancelot::CapabilityService capabilities(viewer); // D2; before the engine, whose windows use it
     const auto qmlVariables=[]{return QString(qEnvironmentVariable("QV4_GC_TIMELIMIT","-")+' '+qEnvironmentVariable("QV4_FORCE_INTERPRETER","-"));};
-    const auto qmlMadeWith=qmlVariables();
     QQmlApplicationEngine engine;
+    const auto qmlMadeWith=qmlVariables(); // here, so that an end that comes too early shows in the report
     qmlSettings.reset(); // the engine has read them
     engine.rootContext()->setContextProperty("fileOpening",&fileOpening);engine.rootContext()->setContextProperty("fileAssociations",&fileAssociations);
     engine.addImageProvider("thumb",new ThumbnailProvider(&thumbnails));
