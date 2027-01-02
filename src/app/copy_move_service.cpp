@@ -2620,8 +2620,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             const QString destinationChanged = QStringLiteral("DestinationChanged: skipped because the destination changed after you confirmed.");
             const QString sourceChanged = mode == TransferMode::Move ? QStringLiteral("Changed: it changed while it was being moved, so it was left in place.")
                                                                      : QStringLiteral("Changed: it changed while it was being copied, so it was not copied.");
-            const QString changedCopyLeft = mode == TransferMode::Move ? QStringLiteral("ChangedCopyLeft: it changed while it was being moved, so it was left in place. An older copy may be in the destination.")
-                                                                       : QStringLiteral("ChangedCopyLeft: it changed while it was being copied, and the unfinished copy could not be removed.");
+            const QString changedCopyLeft = QStringLiteral("ChangedCopyLeft: it changed while it was being moved, so it was left in place. An older copy may be in the destination."); // only after an Overwrite
             // Nothing was removed: the copy couldn't be read, or isn't the one that was made, or it may be the only one left.
             const QString copyUnconfirmed = QStringLiteral("CopyUnconfirmed: the copy could not be confirmed. Source and copy were not removed.");
 
@@ -3037,10 +3036,17 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 if (!there && complete) return keepCopy();
                 if (entry) settle(outcomeOf(why), why); // before the copy goes: while it is there, it shows that this item didn't finish
                 if (placed ? copy_safety::removeIfUnchanged(destPath, {copyState, {}, false}) != copy_safety::Removal::Removed : !temporary->discard()) {
+                    // What is at the source's place is known to differ from a whole copy, or couldn't be compared with it. Then the message
+                    // vouches for neither, and the copy is kept, as reconcile keeps one: no second try to remove it, and no sweep.
+                    const bool differs = there && complete && (why == sourceChanged || now == copy_safety::Condition::Changed);
+                    const bool notCompared = there && complete && why == notComparable;
+                    if (!placed && (differs || notCompared)) temporary->keepUnnamed();
                     // Its temporary name goes with the message, or nobody could find it.
                     const QString name = placed ? QString() : QStringLiteral(" It is %1.").arg(QDir::toNativeSeparators(temporary->path()));
                     const bool whole = complete && why != mismatch; // all bytes are there. That doesn't say that they are saved, or still what the source holds
-                    return fail((there && why == sourceChanged ? changedCopyLeft
+                    return fail((differs && why == kNotSaved ? QStringLiteral("CopyDiffers: NotSaved: what has the source's name now isn't what was copied. The drive reported an error when the copy was saved, and it could not be removed.")
+                              : differs ? QStringLiteral("CopyDiffers: what has the source's name now isn't what was copied, and the copy could not be removed.")
+                              : notCompared ? QStringLiteral("CopyNotCompared: source and copy could not be compared, and the copy could not be removed.")
                               : there && why == inUse ? QStringLiteral("CopyInUse: another program is using the new copy, so it could not be finished or removed. Source not removed.")
                               : there && placed && (why == notConfirmed || why == cannotConfirm) ? QStringLiteral("CopyNotChecked: the copy is complete, but it could not be checked whether it is saved, and it could not be removed. Source not removed.")
                               : there && whole && why == kNotSaved ? QStringLiteral("CopyNotSaved: the drive reported an error when the copy was saved, and it could not be removed. Source not removed.")

@@ -2400,7 +2400,7 @@ private slots:
             return armed && !heldOpen && point == FaultPoint::ReadState && path == copy && ++reads > 1; // after the check before the delete
         });
         QVERIFY(armed);
-        QCOMPARE(ran.failures, QStringList{changed ? kChangedCopyLeft : heldOpen ? QString("a.xmp: Could not save the copy to disk. Source preserved.")
+        QCOMPARE(ran.failures, QStringList{changed ? QString("a.xmp: CopyDiffers: what has the source's name now isn't what was copied, and the copy could not be removed.") : heldOpen ? QString("a.xmp: Could not save the copy to disk. Source preserved.")
                                                     : "a.xmp: CopyNotSaved: the drive reported an error when the copy was saved, and it could not be removed. Source not removed." + whereIs(partialIn(target))});
         QCOMPARE(contents(a), changed ? QByteArray("rating=5") : QByteArray("rating=1"));
         QCOMPARE(QFile::exists(copy), changed); // one that isn't saved never has the final name

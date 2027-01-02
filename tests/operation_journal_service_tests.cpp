@@ -7,6 +7,7 @@
 #include <QTemporaryDir>
 #include <atomic>
 #include <csignal>
+#include <filesystem>
 #include <mutex>
 #include <thread>
 #include <utility>
@@ -155,6 +156,72 @@ struct Transfer {
         if (!QTest::qWaitFor([&] { return !done.isEmpty(); }, 60000)) return false;
         succeeded = done.at(0).at(1).toInt(); failed = done.at(0).at(2).toInt();
         return QTest::qWaitFor([] { return copy_safety::sweepsPendingForTesting == 0; }, 20000);
+    }
+};
+
+// A transfer that ends with a whole copy which has to stay, while the source isn't known to hold the same. `what` is what ends it. Only the
+// first try to remove the copy is refused, so a later one would show.
+struct KeptCopy {
+    Rig rig;
+    Transfer t{rig};
+    QString source, said;
+    QByteArray ours, inSource;
+    QStringList there;
+    bool run(const QString& what, bool move) {
+        rig.install();
+        source = rig.photos(1, 100000).at(0);
+        ours = inSource = bytesOf(source);
+        const QString copy = t.to + "/p000.jpg", folder = QDir(t.to).canonicalPath();
+        const bool replaces = what != "edited" && what != "not compared";
+        bool reached = false, refused = false, replaced = false; // used by the copying thread, read after it is done
+#ifdef Q_OS_WIN
+        HANDLE open = INVALID_HANDLE_VALUE;
+        const auto closed = qScopeGuard([&] { if (open != INVALID_HANDLE_VALUE) CloseHandle(open); });
+#endif
+        const auto back = qScopeGuard([patience = copy_safety::patienceMs.load()] {
+            copy_safety::setFaultHookForTesting({});
+            copy_safety::forgetUnsavedFoldersForTesting();
+            copy_safety::patienceMs = patience;
+        });
+        copy_safety::patienceMs = 50;
+        copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString& path, qint64) {
+            const auto stop = [&](bool here) { reached |= here; return here; };
+            switch (point) {
+            case FaultPoint::BeforeRename: return true;
+            case FaultPoint::RemovePartial: return !std::exchange(refused, true);
+            case FaultPoint::LastLook:
+                if (what == "edited") {
+                    QFile file(source);
+                    stop(file.open(QIODevice::Append) && file.write("more") == 4);
+                    inSource = ours + "more";
+                }
+                return stop(what == "not compared");
+            case FaultPoint::Sync:
+                if (stop(what == "cancelled")) t.service.cancel();
+                return stop(what == "contents");
+            case FaultPoint::SyncFolder: return stop(what == "name" && QDir(path).canonicalPath() == folder);
+#ifdef Q_OS_WIN
+            case FaultPoint::RenameOpen: return what == "in use"; // so the copy is closed before it gets its name
+            case FaultPoint::RenameClosed:
+                if (what == "in use") open = CreateFileW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(path).utf16()), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+                stop(open != INVALID_HANDLE_VALUE);
+                return false;
+#endif
+            case FaultPoint::ReadState:
+                if (replaces && reached && path == source && !replaced) { // closed by now, so Windows lets it go too
+                    std::error_code error;
+                    inSource = kSomebodyElses;
+                    if (writeBytes(source + ".new", inSource)) std::filesystem::rename((source + ".new").toStdU16String(), source.toStdU16String(), error);
+                    replaced = !error;
+                }
+                return what == "name" && reached && path == copy; // it can't be looked at any more, so it isn't removed
+            default: return false;
+            }
+        });
+        if (!t.run({source}, move ? CopyMoveService::TransferMode::Move : CopyMoveService::TransferMode::Copy)) return false;
+        said = t.errors.value("p000.jpg");
+        there = entriesIn(t.to);
+        return reached && replaced == replaces && t.succeeded == 0 && bytesOf(source) == inSource;
     }
 };
 
@@ -2703,6 +2770,63 @@ private slots:
         QCOMPARE(there.at(0) == "p000.jpg", named);
         QCOMPARE(said.contains(there.at(0)), !named); // a temporary name is said, or nobody could find it
         QCOMPARE(bytesOf(t.to + '/' + there.at(0)) == bytes, code != "CopyLeft: ");
+    }
+    // The message then says to check both, whatever ended the transfer.
+    void aCopyThatIsToBeChecked_data() {
+        QTest::addColumn<bool>("move");
+        QTest::addColumn<QString>("what");
+        QTest::addColumn<QString>("code");
+        QTest::addColumn<bool>("named");
+        for (const bool move : {true, false}) {
+            const char* const mode = move ? "move" : "copy";
+            QTest::addRow("%s, the drive reports an error for its contents", mode) << move << "contents" << "CopyDiffers: NotSaved: " << false;
+            QTest::addRow("%s, the drive reports an error for its name", mode) << move << "name" << "CopyDiffers: NotSaved: " << true;
+            QTest::addRow("%s, cancelled", mode) << move << "cancelled" << "CopyDiffers: what " << false;
+#ifdef Q_OS_WIN
+            QTest::addRow("%s, open in another program", mode) << move << "in use" << "CopyDiffers: what " << false;
+#endif
+        }
+        QTest::newRow("copy, edited") << false << "edited" << "CopyDiffers: what " << false;
+        QTest::newRow("copy, not compared") << false << "not compared" << "CopyNotCompared: " << false;
+    }
+    void aCopyThatIsToBeChecked() {
+        QFETCH(bool, move);
+        QFETCH(QString, what);
+        QFETCH(QString, code);
+        QFETCH(bool, named);
+        KeptCopy kept;
+        QVERIFY2(kept.run(what, move), qPrintable(kept.said));
+        QVERIFY2(kept.said.startsWith(code), qPrintable(kept.said));
+        QCOMPARE(kept.there.size(), 1);
+        QCOMPARE(kept.there.at(0) == "p000.jpg", named);
+        QCOMPARE(kept.said.contains(kept.there.at(0)), !named);
+        QCOMPARE(bytesOf(kept.t.to + '/' + kept.there.at(0)), kept.ours);
+    }
+    // And it is still there when the person looks.
+    void aCopyThatIsToBeCheckedStays_data() {
+        QTest::addColumn<bool>("move");
+        QTest::addColumn<QString>("what");
+        QTest::newRow("move, cancelled") << true << "cancelled";
+        QTest::newRow("copy, cancelled") << false << "cancelled";
+        QTest::newRow("copy, edited") << false << "edited";
+        QTest::newRow("copy, not compared") << false << "not compared";
+#ifdef Q_OS_WIN
+        QTest::newRow("move, open in another program") << true << "in use";
+#endif
+    }
+    void aCopyThatIsToBeCheckedStays() {
+        QFETCH(bool, move);
+        QFETCH(QString, what);
+        KeptCopy kept;
+        QVERIFY2(kept.run(what, move), qPrintable(kept.said));
+        QCOMPARE(kept.there.size(), 1);
+        const QString path = kept.t.to + '/' + kept.there.at(0);
+        QVERIFY(copy_safety::isTemporaryName(kept.there.at(0)));
+        QVERIFY(isMarked(path));
+        copy_safety::sweepClockAheadForTesting = 25LL * 60 * 60 * 1000;
+        const auto back = qScopeGuard([] { copy_safety::sweepClockAheadForTesting = 0; });
+        QCOMPARE(copy_safety::removeStaleTemporaries(kept.t.to), 0);
+        QCOMPARE(bytesOf(path), kept.ours);
     }
 #ifndef Q_OS_WIN
     void aMoveNeedsTheNewFolderConfirmed_data() {

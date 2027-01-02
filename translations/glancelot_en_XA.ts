@@ -4286,28 +4286,36 @@
         <translation>[Àñõthér prõgràm wàs ûsîñg thé ñéw çõpý, sõ ît wàs rémõvéd. Thé õrîgîñàl îs ûñçhàñgéd. Trý àgàîñ.]</translation>
     </message>
     <message>
-        <source>The copy is complete, but Glancelot couldn&apos;t check whether it was saved, and couldn&apos;t remove it. It&apos;s in “%1”. The original is unchanged. Check the copy before you delete anything.</source>
-        <translation>[Thé çõpý îs çõmplété, bût Glàñçélõt çõûldñ&apos;t çhéçk whéthér ît wàs sàvéd, àñd çõûldñ&apos;t rémõvé ît. Ît&apos;s îñ “%1”. Thé õrîgîñàl îs ûñçhàñgéd. Çhéçk thé çõpý béfõré ýõû délété àñýthîñg.]</translation>
+        <source>The copy is complete, but Glancelot couldn&apos;t check whether it was saved, and couldn&apos;t remove it. It&apos;s “%1”. The original is unchanged. Check the copy before you delete anything.</source>
+        <translation>[Thé çõpý îs çõmplété, bût Glàñçélõt çõûldñ&apos;t çhéçk whéthér ît wàs sàvéd, àñd çõûldñ&apos;t rémõvé ît. Ît&apos;s “%1”. Thé õrîgîñàl îs ûñçhàñgéd. Çhéçk thé çõpý béfõré ýõû délété àñýthîñg.]</translation>
     </message>
     <message>
-        <source>The drive reported an error when the copy was saved, so the copy may be damaged. It couldn&apos;t be removed. Check “%1” for it. The original is still where it was. Keep that one.</source>
-        <translation>[Thé drîvé répõrtéd àñ érrõr whéñ thé çõpý wàs sàvéd, sõ thé çõpý màý bé dàmàgéd. Ît çõûldñ&apos;t bé rémõvéd. Çhéçk “%1” fõr ît. Thé õrîgîñàl îs stîll whéré ît wàs. Kéép thàt õñé.]</translation>
+        <source>The drive reported an error when the copy was saved, so the copy may be damaged. It couldn&apos;t be removed. It&apos;s “%1”. The original is still where it was. Keep that one.</source>
+        <translation>[Thé drîvé répõrtéd àñ érrõr whéñ thé çõpý wàs sàvéd, sõ thé çõpý màý bé dàmàgéd. Ît çõûldñ&apos;t bé rémõvéd. Ît&apos;s “%1”. Thé õrîgîñàl îs stîll whéré ît wàs. Kéép thàt õñé.]</translation>
     </message>
     <message>
-        <source>Glancelot stopped before the copy was finished and checked, and couldn&apos;t remove it. Check “%1” for it. The original is still where it was. Keep that one.</source>
-        <translation>[Glàñçélõt stõppéd béfõré thé çõpý wàs fîñîshéd àñd çhéçkéd, àñd çõûldñ&apos;t rémõvé ît. Çhéçk “%1” fõr ît. Thé õrîgîñàl îs stîll whéré ît wàs. Kéép thàt õñé.]</translation>
+        <source>Glancelot stopped before the copy was finished and checked, and couldn&apos;t remove it. It&apos;s “%1”. The original is still where it was. Keep that one.</source>
+        <translation>[Glàñçélõt stõppéd béfõré thé çõpý wàs fîñîshéd àñd çhéçkéd, àñd çõûldñ&apos;t rémõvé ît. Ît&apos;s “%1”. Thé õrîgîñàl îs stîll whéré ît wàs. Kéép thàt õñé.]</translation>
     </message>
     <message>
-        <source>It wasn&apos;t fully copied, and the unfinished copy couldn&apos;t be removed. Check “%1” for it.</source>
-        <translation>[Ît wàsñ&apos;t fûllý çõpîéd, àñd thé ûñfîñîshéd çõpý çõûldñ&apos;t bé rémõvéd. Çhéçk “%1” fõr ît.]</translation>
+        <source>What&apos;s at the original place now isn&apos;t what was copied. The copy is “%1”. It couldn&apos;t be removed, and may be all that is left of the file. The drive reported an error when it was saved, so it may be damaged. Check both before you delete anything.</source>
+        <translation>[Whàt&apos;s àt thé õrîgîñàl plàçé ñõw îsñ&apos;t whàt wàs çõpîéd. Thé çõpý îs “%1”. Ît çõûldñ&apos;t bé rémõvéd, àñd màý bé àll thàt îs léft õf thé fîlé. Thé drîvé répõrtéd àñ érrõr whéñ ît wàs sàvéd, sõ ît màý bé dàmàgéd. Çhéçk bõth béfõré ýõû délété àñýthîñg.]</translation>
+    </message>
+    <message>
+        <source>What&apos;s at the original place now isn&apos;t what was copied. The copy is “%1”. It couldn&apos;t be removed, and may be all that is left of the file. Check both before you delete anything.</source>
+        <translation>[Whàt&apos;s àt thé õrîgîñàl plàçé ñõw îsñ&apos;t whàt wàs çõpîéd. Thé çõpý îs “%1”. Ît çõûldñ&apos;t bé rémõvéd, àñd màý bé àll thàt îs léft õf thé fîlé. Çhéçk bõth béfõré ýõû délété àñýthîñg.]</translation>
+    </message>
+    <message>
+        <source>The original and its copy couldn&apos;t be compared, and the copy couldn&apos;t be removed. The copy is “%1”. Check both before you delete anything.</source>
+        <translation>[Thé õrîgîñàl àñd îts çõpý çõûldñ&apos;t bé çõmpàréd, àñd thé çõpý çõûldñ&apos;t bé rémõvéd. Thé çõpý îs “%1”. Çhéçk bõth béfõré ýõû délété àñýthîñg.]</translation>
+    </message>
+    <message>
+        <source>It wasn&apos;t fully copied, and the unfinished copy couldn&apos;t be removed. It&apos;s “%1”.</source>
+        <translation>[Ît wàsñ&apos;t fûllý çõpîéd, àñd thé ûñfîñîshéd çõpý çõûldñ&apos;t bé rémõvéd. Ît&apos;s “%1”.]</translation>
     </message>
     <message>
         <source>It changed after you confirmed, so it was left in place. An older copy couldn&apos;t be removed. Check “%1” for it.</source>
         <translation>[Ît çhàñgéd àftér ýõû çõñfîrméd, sõ ît wàs léft îñ plàçé. Àñ õldér çõpý çõûldñ&apos;t bé rémõvéd. Çhéçk “%1” fõr ît.]</translation>
-    </message>
-    <message>
-        <source>It changed while it was being copied, and the unfinished copy couldn&apos;t be removed. Check “%1” for it.</source>
-        <translation>[Ît çhàñgéd whîlé ît wàs béîñg çõpîéd, àñd thé ûñfîñîshéd çõpý çõûldñ&apos;t bé rémõvéd. Çhéçk “%1” fõr ît.]</translation>
     </message>
     <message>
         <source>It changed after you confirmed, so it wasn&apos;t copied.</source>
