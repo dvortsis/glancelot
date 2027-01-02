@@ -1,5 +1,5 @@
 #pragma once
-// C1B: the decoder's sidecar mode (sidecar_protocol.hpp has the messages). Included by main.cpp only. Untrusted XMP is parsed here and
+// C1B: the decoder's sidecar mode (sidecar_protocol.hpp has the messages). Included by main.cpp, and by tests. Untrusted XMP is parsed here and
 // nowhere in the viewer. This side reads folders, never a file, and writes nothing.
 #include "sidecar_protocol.hpp"
 #include "../app/asset_group_internal.hpp"
@@ -23,10 +23,12 @@ namespace glancelot::sidecar_server {
 namespace fs = std::filesystem;
 namespace protocol = glancelot::detail::sidecar_protocol;
 inline constexpr std::size_t kMaxListed = 1000000; // names in one folder
+// Tests only, which run this side themselves: hears of each listing ("list") and each document that is read ("read"), before it happens.
+inline void (*noteForTesting)(const char* what) = nullptr;
 
 // The names in one folder, found by their stems.
 struct Listing {
-    struct Entry { fs::path name; QString text, folded; };
+    struct Entry { fs::path name; QString text, folded; bool plain{}; }; // `plain`: an ordinary file for sure, as the listing itself says
     QString folder;
     bool caseSensitive{};
     std::vector<Entry> entries;
@@ -35,8 +37,9 @@ struct Listing {
 inline QString stemOf(const QString& name) { return assets::detail::splitAssetName(name, assets::SidecarStyle::None).stem; }
 
 // Null, or why the folder can't be listed.
-inline const char* list(const QString& folder, const QString& sample, Listing& listing) {
+inline const char* list(const QString& folder, const QString& sample, bool kinds, Listing& listing) { // `kinds`: also what is `plain`
     listing = {};
+    if (noteForTesting) noteForTesting("list");
     const fs::path path = assets::detail::nativePath(folder);
     std::error_code error;
     fs::directory_iterator it(glancelot::detail::systemPath(path), error);
@@ -47,6 +50,10 @@ inline const char* list(const QString& folder, const QString& sample, Listing& l
         entry.name = it->path().filename();
         entry.text = assets::detail::displayPath(entry.name);
         entry.folded = entry.text.toCaseFolded();
+        if (std::error_code unsure; kinds) {        // comes with the name, except for a link and on a few drives
+            const bool link = it->is_symlink(unsure);
+            entry.plain = !unsure && !link && it->is_regular_file(unsure) && !unsure;
+        }
         listing.byStem[stemOf(entry.folded)].push_back(listing.entries.size());
         listing.entries.push_back(std::move(entry));
         it.increment(error);
@@ -68,7 +75,7 @@ inline assets::Role roleOf(const fs::path& photo, bool caseSensitive) {
     return assets::Role::Other;
 }
 
-inline QJsonObject resolve(const Listing& listing, const QString& photo, bool withHalf) {
+inline QJsonObject resolve(const Listing& listing, const QString& photo, bool withHalf, bool pass = false) {
     const fs::path folder = assets::detail::nativePath(listing.folder), path = folder / assets::detail::nativePath(photo);
     const QString name = photo.toCaseFolded(), stem = stemOf(name);
     // What can matter: the files that share the photo's stem, a sidecar with the photo's whole name, and a file whose name is the stem,
@@ -88,11 +95,15 @@ inline QJsonObject resolve(const Listing& listing, const QString& photo, bool wi
         return nullptr;
     };
     std::error_code unread;
-    if (!onDisk(photo) || !fs::is_regular_file(fs::status(glancelot::detail::systemPath(path), unread))) return {{"missing", true}}; // a folder, too
+    const Listing::Entry* self = onDisk(photo);
+    if (!self || (!(pass && self->plain) && !fs::is_regular_file(fs::status(glancelot::detail::systemPath(path), unread)))) return {{"missing", true}}; // a folder, too
+    // So it is with most photos.
+    if (pass && std::none_of(related.begin(), related.end(), [&listing](std::size_t i) { return assets::detail::namedAsSidecar(listing.entries[i].name); })) return {{"none", true}};
     std::vector<assets::ListingInput> files;
     files.reserve(related.size());
     for (const std::size_t i : related) {
         const fs::path file = folder / listing.entries[i].name;
+        if (pass && listing.entries[i].plain) { files.push_back({file, true}); continue; }
         std::error_code error;
         const auto status = fs::symlink_status(glancelot::detail::systemPath(file), error);
         files.push_back({file, !error && fs::is_regular_file(status)});
@@ -141,11 +152,12 @@ inline QJsonObject resolveAll(const QJsonObject& request, Listing& listing) {
         if (!name || name->isEmpty()) return {{"error", "request"}};
         photos << *name;
     }
+    const bool halves = request.value("halves").toBool(), pass = request.value("pass").toBool() && !halves; // never for a write
     if (!request.value("again").toBool() || listing.folder != *folder) {
-        if (const char* why = list(*folder, photos.first(), listing)) { listing = {}; return {{"error", why}}; }
+        if (const char* why = list(*folder, photos.first(), pass, listing)) { listing = {}; return {{"error", why}}; }
     }
     QJsonArray found;
-    for (const QString& photo : photos) found.append(resolve(listing, photo, request.value("halves").toBool()));
+    for (const QString& photo : photos) found.append(resolve(listing, photo, halves, pass));
     return {{"photos", found}, {"caseSensitive", listing.caseSensitive}};
 }
 
@@ -204,6 +216,7 @@ inline int run() {
         if (op == QLatin1String("resolve")) {
             if (!answer(resolveAll(request, listing), *id)) return 1;
         } else if (op == QLatin1String("read")) {
+            if (noteForTesting) noteForTesting("read");
             const xmp::ReadResult read = xmp::read(document);
             QJsonObject said = saidBy(document, read);
             said["refusal"] = xmp::refusalName(read.refusal);

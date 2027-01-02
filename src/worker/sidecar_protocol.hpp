@@ -7,9 +7,13 @@
 // kMaxBodyBytes. Every message carries "protocol" and "id"; an answer has the id of its request. Both sides check every length and
 // number before they use it. A worker that can't read a request ends; a viewer that gets anything unexpected ends the worker.
 //
-//   resolve  {folder, photos:[name], again, halves} -> {photos:[{missing} | {existing:[name], create:name, ambiguous, half}], caseSensitive}
+//   resolve  {folder, photos:[name], again, halves, pass} -> {photos:[{missing} | {none} | {existing:[name], create:name, ambiguous, half}],
+//             caseSensitive}
 //            `again`: the folder's last listing still counts, if this process has it: made for the same operation, or a moment ago for
-//            another read, whose answer the viewer then checks. A write always starts with a new listing
+//            another read, whose answer the viewer then checks, or for an earlier portion of the same pass. A write always starts with a
+//            new listing
+//            `pass`: a read of a whole folder. What the listing says of a file holds, and nobody looks at the file itself. `none`, only
+//            then: there is no sidecar
 //            `half`: {name, existing:[name]}, the other photo that the shared IMG.xmp belongs to, or will once it is there, and the
 //            sidecars that it has now. Only with `halves`, which a write asks for, and if there is one
 //   read     {bytes} + document               -> {refusal, marks, hasStars, starsUnknown, hasFlag, hasLabel, ratingInDoubt, labelInDoubt}
@@ -32,7 +36,7 @@
 #include <optional>
 
 namespace glancelot::detail::sidecar_protocol {
-inline constexpr int kVersion = 4;                              // raise it with every change to a message
+inline constexpr int kVersion = 5;                              // raise it with every change to a message
 inline constexpr char kArgument[] = "--sidecar-server";
 inline constexpr int kMaxPhotos = 128;                          // in one resolve
 inline constexpr int kMaxSidecars = 8;                          // of one photo; more only by odd spellings of one name

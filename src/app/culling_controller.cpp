@@ -283,9 +283,18 @@ struct Folder {
     std::vector<fs::path> files;
     std::atomic<int> from{-1};           // the row to go on with, or -1 to go on as before
     std::stop_source stop;
+    // A folder can change while it is read, again and again. Another reading follows then, which goes on with what this one has.
+    std::atomic<bool> leave{};           // this one ends with its portion
+    std::atomic<bool> engaged{};         // the headers of the photos are wanted as well
+    quint64 first{};                     // the id of the first one since the folder was opened
+    std::shared_ptr<Folder> before;
+    std::shared_ptr<sidecar::SidecarPass> pass = std::make_shared<sidecar::SidecarPass>(); // all of them have the same one. Its .xmp files are found with one listing
     // The worker's own; its jobs run one after the other.
     std::shared_ptr<const Listing> listing;
-    std::vector<char> insideDone;       // also set where the sidecar decides
+    std::vector<char> read;             // whose sidecars it has read, or one before it
+    int portion{kReadFirst};
+    std::vector<char> looked;           // whose header it has read, or one before it. Also set where the sidecar decides, as in the next one
+    std::vector<char> insideDone;       // the same, and it was this one
 };
 struct InsideRow { QString key; std::optional<std::int8_t> rating; OwnStars own{OwnStars::Unreadable}; bool sure{}; }; // whatever a sidecar says. `sure`: no rating means that there is none
 
@@ -681,9 +690,9 @@ struct CullingController::Private {
         MetadataKeyCache::instance().invalidate(key);
         return true;
     }
-    quint64 readAgain(const QStringList& paths, bool changedOnDisk = false) {
+    quint64 readAgain(const QStringList& paths, bool changedOnDisk = false, bool strict = false) {
         if (paths.isEmpty()) return 0;
-        const quint64 id = service.read(paths);
+        const quint64 id = service.read(paths, strict);
         if (id) reads.insert(id, {link->clock.load(), changedOnDisk});
         return id;
     }
@@ -774,7 +783,8 @@ struct CullingController::Private {
         folderTimer.stop();
         if (!viewer.settled()) { folderTimer.start(); return; } // the list is about to be replaced
         const auto& files = viewer.files();
-        if (folder) folder->stop.request_stop();
+        const std::shared_ptr<Folder> before = folder;
+        if (before) before->leave = true;
         fileCount = files.size();
         firstFile = files.empty() ? fs::path() : files.front();
         middleFile = files.empty() ? fs::path() : files[files.size() / 2];
@@ -789,11 +799,18 @@ struct CullingController::Private {
             if (const auto photo = photos.constFind(key); photo != photos.constEnd()) onScreen.emplace_back(key, photo->path);
         lookInside(std::move(onScreen));
         folder = std::make_shared<Folder>();
-        folder->id = ++lastFolder;
+        folder->id = folder->first = ++lastFolder;
         folder->files = files;
+        folder->engaged = engaged;
+        if (before) {
+            folder->first = before->first;
+            folder->pass = before->pass;
+            folder->before = before;
+            folder->stop = before->stop;        // whoever leaves the folder ends both
+        }
         const QString current = viewer.current();
         if (!filter.isEmpty() && !listing) tellPass(0);
-        folderPool->start([this, link = link, folder = folder, read = service.reader(), current] { readFolder(this, link, *folder, folder, read, current); });
+        folderPool->start([this, link = link, folder = folder, read = service.reader(folder->pass), current] { readFolder(this, link, *folder, folder, read, current); });
     }
     void leaveFolder() {
         photos.removeIf([this](QHash<QString, Photo>::iterator photo) { return photo.key() != shownKey && !together.contains(photo.key()) && !waits.contains(photo->path); });
@@ -815,6 +832,7 @@ struct CullingController::Private {
     static void readFolder(Private* d, const std::shared_ptr<Link>& link, Folder& work, const std::shared_ptr<Folder>& folder,
                            const SidecarService::Reader& read, const QString& current) {
         const std::stop_token stop = work.stop.get_token();
+        if (work.leave) return;                 // the next one is waiting already
         const auto listing = std::make_shared<Listing>();
         listing->keys.reserve(work.files.size());
         listing->paths.reserve(work.files.size());
@@ -834,12 +852,36 @@ struct CullingController::Private {
         if (stop.stop_requested()) return;
         work.listing = listing;
         work.insideDone.assign(listing->keys.size(), 0);
-        int at = std::max(0, listing->rows.value(keyFor(current), 0));
+        work.looked = work.read = work.insideDone;
+        std::shared_ptr<Folder> earlier = std::move(work.before); // its job has ended, because there is one thread
+        while (earlier && !earlier->listing) earlier = std::shared_ptr<Folder>(earlier->before); // that one never began
+        if (earlier) {
+            for (std::size_t row = 0; row < listing->keys.size(); ++row)
+                if (const int old = earlier->listing->rows.value(listing->keys[row], -1); old >= 0) { work.read[row] = earlier->read[std::size_t(old)]; work.looked[row] = earlier->looked[std::size_t(old)]; }
+            work.portion = earlier->portion;
+            earlier.reset();
+        }
+        const int first = std::max(0, listing->rows.value(keyFor(current), 0));
+        int at = first;
         post(link, [d, id = work.id, listing = std::shared_ptr<const Listing>(listing)] { d->listed(id, listing); });
 
-        std::vector<char> done(listing->keys.size(), 0);
-        for (int most = kReadFirst;; most = std::min(most * 2, kReadMost)) {
-            const std::vector<int> rows = takeRows(work, done, most, at);
+        // First the photos that nobody has read yet, and then their headers. What was read before the change shows meanwhile, and is looked at
+        // again after that: of what hasn't changed on the disk only the size and the times.
+        std::vector<char> done = work.read, known = work.read;
+        if (std::find(known.begin(), known.end(), 1) == known.end()) known.clear();
+        for (;; work.portion = std::min(work.portion * 2, kReadMost)) {
+            std::vector<int> rows = takeRows(work, done, work.portion, at);
+            if (rows.empty() && !known.empty()) {
+                if (work.engaged) {
+                    post(link, [d, id = work.id] { if (d->isCurrent(id)) { d->sidecarsDone = true; d->judgeAll(); emit d->q->progressChanged(); } });
+                    std::vector<char> seen = work.looked;
+                    if (!readHeaders(d, link, work, seen, first)) return;
+                }
+                for (std::size_t row = 0; row < done.size(); ++row) done[row] = !known[row];
+                known.clear();
+                at = first;
+                rows = takeRows(work, done, work.portion, at);
+            }
             if (rows.empty()) break;
             QStringList asked;
             for (const int row : rows) asked << listing->paths[std::size_t(row)];
@@ -850,23 +892,33 @@ struct CullingController::Private {
                 marks.clear();
                 for (const QString& path : std::as_const(asked)) marks.push_back({path});
             }
-            for (std::size_t i = 0; i < rows.size(); ++i)
-                if (marks[i].rating()) work.insideDone[std::size_t(rows[i])] = 1;
+            for (std::size_t i = 0; i < rows.size(); ++i) {
+                work.read[std::size_t(rows[i])] = 1;
+                if (marks[i].rating()) work.looked[std::size_t(rows[i])] = work.insideDone[std::size_t(rows[i])] = 1;
+            }
             post(link, [d, id = work.id, before, marks = std::move(marks)] { d->folderRead(id, before, marks); });
+            if (work.leave) return;
         }
+        work.portion = kReadFirst;
         post(link, [d, folder] { d->folderDone(folder); });
     }
-    static void readFolderInside(Private* d, const std::shared_ptr<Link>& link, Folder& work) {
+    // Of the photos that aren't `done`. False if somebody ended it.
+    static bool readHeaders(Private* d, const std::shared_ptr<Link>& link, Folder& work, std::vector<char>& done, int at) {
         const std::stop_token stop = work.stop.get_token();
-        for (int at = 0;;) {
-            const std::vector<int> rows = takeRows(work, work.insideDone, kInsideBatch, at);
-            if (rows.empty()) break;
+        for (;;) {
+            const std::vector<int> rows = takeRows(work, done, kInsideBatch, at);
+            if (rows.empty()) return true;
             std::vector<std::pair<QString, QString>> wanted;
             for (const int row : rows) wanted.emplace_back(work.listing->keys[std::size_t(row)], work.listing->paths[std::size_t(row)]);
             auto found = readInside(wanted, MetaPass::Folder, stop);
-            if (stop.stop_requested()) return;
-            post(link, [d, id = work.id, found = std::move(found)] { if (d->isCurrent(id)) d->insideRead(found); });
+            if (stop.stop_requested()) return false;
+            for (const int row : rows) work.looked[std::size_t(row)] = work.insideDone[std::size_t(row)] = 1;
+            post(link, [d, id = work.id, found = std::move(found)] { if (d->folder && id >= d->folder->first) d->insideRead(found); });
+            if (work.leave) return false;
         }
+    }
+    static void readFolderInside(Private* d, const std::shared_ptr<Link>& link, Folder& work) {
+        if (!readHeaders(d, link, work, work.insideDone, 0)) return;
         post(link, [d, id = work.id] {
             if (!d->isCurrent(id)) return;
             d->insideDone = true;
@@ -887,7 +939,7 @@ struct CullingController::Private {
         continueSearch();
     }
     void folderRead(quint64 id, quint64 at, const std::vector<sidecar::PhotoMarks>& marks) {
-        if (!isCurrent(id)) return;
+        if (!folder || id < folder->first) return; // the last portion of the reading before this one counts, or nobody would read it again
         bool stale = false;
         for (const auto& said : marks) stale = takeRow(said, at, false) || stale;
         if (stale) emit q->ratingsStale();
@@ -907,6 +959,7 @@ struct CullingController::Private {
     void engage() {
         if (engaged) return;
         engaged = true;
+        if (folder) folder->engaged = true;
         if (sidecarsDone) startInside();
         emit q->progressChanged();
     }
@@ -1383,7 +1436,7 @@ struct CullingController::Private {
         checking = true;
         checkTimer.start();
         emit q->keptChanged();
-        photoPool->start([this, link = link, store = store, asked = keptBefore, read = service.reader(), at = link->clock.load(), stop = checkStop.get_token()] {
+        photoPool->start([this, link = link, store = store, asked = keptBefore, read = service.reader({}, true), at = link->clock.load(), stop = checkStop.get_token()] {
             auto answer = kept_marks::check(asked->marks, read, insideNow, stemKeyOf, [&store] { return store->lastLate(); }, stop);
             if (!stop.stop_requested()) post(link, [this, at, asked, answer = std::move(answer)] { lookAtOthers(at, asked, answer); });
         }, 1);
@@ -1581,7 +1634,7 @@ struct CullingController::Private {
         if (one.open = waitingAmong(one.files); !one.open.isEmpty()) return; // another mark came meanwhile
         if (one.filter.isEmpty()) return settled(id, {{QStringLiteral("paths"), one.paths}});
         if (one.filter == QLatin1String("tagged")) return settledWith(id, {}, {});
-        one.read = readAgain(one.paths);
+        one.read = readAgain(one.paths, false, true); // files go by the answer, so it doesn't rest on the listing of the pass
         if (!one.read) settledWith(id, {}, {});  // the app is closing, or there is too much to do: nothing is known
     }
     void settled(int id, const QVariantMap& now) { settles.erase(id); emit q->marksSettled(id, now); }
@@ -2229,10 +2282,13 @@ void CullingController::follow() {
     }
     d->showCurrent();
     const auto& files = d->viewer.files();
-    if (!files.empty() && !d->folderTimer.isActive() && !d->listedOrderHolds(files)) d->folderTimer.start();
+    if (!files.empty() && !d->folderTimer.isActive() && !d->listedOrderHolds(files)) { if (d->folder) d->folder->pass->changed(); d->folderTimer.start(); }
 }
-void CullingController::folderChanged() { d->folderTimer.start(); }
+void CullingController::folderChanged() { if (d->folder) d->folder->pass->changed(); d->folderTimer.start(); }
+void CullingController::watchBegan() { if (d->folder) d->folder->pass->changed(); }
 void CullingController::sidecarsChanged(const QStringList& sidecars) {
+    // First of all: a later portion of the folder would go by the old listing, and take back what is read below.
+    if (d->folder) d->folder->pass->changed();
     if (!d->listing) return;
     QStringList paths;
     for (const QString& file : sidecars) {
