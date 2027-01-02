@@ -119,8 +119,6 @@ exec "$here/bin/glancelot" "$@"
     copy_plugins(repo, build, qt, root / "qt/plugins")
     qml_imports = copy_qml(repo, qt, root / "qt/qml")
     (root / "QML-IMPORTS.json").write_bytes(encoded({"schema": 1, **qml_imports}))
-    qt_sbom.write(qt / "sbom", root / "qt/plugins/imageformats/libqtiff.so", tiff_sources(build), root / "qt-sbom")
-    require(any((root / "qt-sbom").glob("*.spdx.json")), "Qt SPDX inventory absent")
     for name in ("README.md", "LICENSE", "THIRD_PARTY_NOTICES.md"):
         shutil.copy2(repo / name, root / name)
     shutil.copy2(repo / "assets/fonts/geist/OFL.txt", root / "Geist-OFL.txt")
@@ -150,6 +148,9 @@ exec "$here/bin/glancelot" "$@"
     for path in sorted(root.rglob("*")):
         if path.is_file() and elf(path) and not prefer_own_libraries(path):
             print("No run path of its own:", path.relative_to(root).as_posix(), flush=True)
+    # After the last change to the TIFF plugin, because its checksum is in there.
+    qt_sbom.write(qt / "sbom", root / "qt/plugins/imageformats/libqtiff.so", tiff_sources(build), root / "qt-sbom")
+    require(any((root / "qt-sbom").glob("*.spdx.json")), "Qt SPDX inventory absent")
     (root / "BUILD-ENVIRONMENT.json").write_bytes(encoded({"schema": 1, "toolchain_image": toolchain_image,
         "runtime_baseline": "ubuntu-24.04-x86_64-x11", "qt_deployment": "materialized_transitive_sonames",
         "native_wayland": "not_in_this_toolkit"}))
