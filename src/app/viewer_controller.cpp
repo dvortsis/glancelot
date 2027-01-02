@@ -153,7 +153,7 @@ struct ViewerController::Private {
     QJsonObject bindings;
     QJsonObject confirmedBindings;
     // commands() is made once for each state of the shortcuts and each language. A loop in QML over a list property reads the whole
-    // property again for each element, so making the list for each read took most of the time in which a window opens.
+    // property again for each element, and making the list for each read was the largest single cost of opening a window.
     struct Language final:QObject {
         bool changed{};
         bool eventFilter(QObject* watched,QEvent* event) override {
