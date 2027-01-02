@@ -18,7 +18,7 @@ Nothing new while marks are saved quickly. Marks that wait longer than a moment,
 - The last mark of a photo wins. If the file can have an earlier mark of a photo that is marked again, or of its RAW or JPEG half, the file gets the new mark before the sidecar does. The sidecar waits for that for two seconds at most, and not at all if the drive with the file refuses or hangs.
 - `QSaveFile` writes beside the file and renames, so it is whole or not there. What such a write leaves behind is removed at the next start, only under the lock of that file and only with a name that `QSaveFile` makes.
 
-About 170 lines of program code, comments included.
+About 200 lines of program code, comments included.
 
 ## Decisions taken
 
