@@ -10,6 +10,7 @@
 #include "monitor_customization_state.hpp"
 #include <QJsonArray>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <algorithm>
 #include <cmath>
@@ -305,15 +306,15 @@ bool PaneLayout::savePreset(const QString& name) {
     // Placement, visibility and content mode only: lock and freeze stay with the layout's own lock/freeze authority.
     QJsonObject entry{{"version",1},{"panes",presetPanes(panes_)},{"center",QJsonObject{{"orientation",center_.value("orientation")},{"ratio",center_.value("ratio")},{"mode",baseMode_}}}};
     enum class Refusal{None,TooMany,Newer,Unreadable,MonitorName} refusal=Refusal::None;
-    const auto aside=glancelot::settings_detail::putPresetsAside(); // the start of the window couldn't, or the file has changed since
+    glancelot::settings_detail::PresetsAside aside;
     const auto say=[&](const QString& text) {
         const auto kept=aside.file.isEmpty()?QString():glancelot::settings_detail::presetsAsideText(aside.file);
         feedback_=text.isEmpty()||kept.isEmpty()?text+kept:text+QLatin1Char(' ')+kept;emit changed();
     };
     const auto result=glancelot::updateSettings([&](QJsonObject& settings){
-        const auto value=settings.value("layoutPresets");
-        if(!value.isUndefined()&&!value.isObject()){refusal=Refusal::Unreadable;return;}
-        auto presets=value.toObject();
+        aside=glancelot::settings_detail::putPresetsAside(settings); // the start of the window couldn't, or the file has changed since
+        if(aside.unreadable&&aside.file.isEmpty()){refusal=Refusal::Unreadable;return;}
+        auto presets=settings.value("layoutPresets").toObject();
         // Only a new name is checked: re-saving a preset under its own name updates it, even a legacy record that
         // already shares its name with a display workspace preset.
         if(!presets.contains(name)) {
@@ -327,6 +328,7 @@ bool PaneLayout::savePreset(const QString& name) {
         for(auto it=entry.begin();it!=entry.end();++it)previous[it.key()]=it.value(); // unknown fields of the old record survive
         presets[name]=previous;settings["layoutPresets"]=presets;
     });
+    if(!result.ok()&&!aside.file.isEmpty()){QFile::remove(aside.file);aside.file.clear();} // they are still in the settings
     if(refusal==Refusal::TooMany){say(QCoreApplication::translate("Layout","You can keep up to 12 presets. Delete one first."));return false;}
     if(refusal==Refusal::Newer){say(QCoreApplication::translate("Layout","A newer version of Glancelot saved a preset with that name. Choose another name."));return false;}
     if(refusal==Refusal::Unreadable) { // no room for their file

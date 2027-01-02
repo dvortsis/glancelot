@@ -5,12 +5,14 @@
 #include "glancelot/viewer_controller.hpp"
 #include "file_lock.hpp"
 #include "restore_offer.hpp"
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <algorithm>
 
 using namespace glancelot;
 
@@ -38,6 +40,29 @@ struct Config {
     QJsonValue keptValue() const { return kept().size() == 1 ? QJsonDocument::fromJson(bytesOf(kept().first())).object().value("layoutPresets") : QJsonValue(QJsonValue::Undefined); }
     bool named(const QString& text) const { return kept().size() == 1 && text.contains("“" + QDir::toNativeSeparators(kept().first()) + "”"); }
 };
+// The names that the file could get within the next two minutes are taken: by files of somebody else, or by links to a folder that isn't
+// there, so that a file can't be written under them.
+struct Taken {
+    static constexpr int kSeconds = 120;
+    QDateTime from{QDateTime::currentDateTime()};
+    QStringList paths;
+    bool links, made{true};
+    Taken(const Config& config, int forEachSecond, bool withLinks = false) : links(withLinks) {
+        for (int second = 0; second <= kSeconds; ++second) for (int n = 1; n <= forEachSecond; ++n) {
+            paths << config.dir.filePath("layout-presets.unreadable-" + from.addSecs(second).toString("yyyyMMdd-HHmmss") + (n == 1 ? QString() : '-' + QString::number(n)) + ".json");
+            QFile file(paths.last());
+            made = made && (links ? QFile::link(config.dir.filePath("gone/presets.json"), paths.last()) : file.open(QIODevice::WriteOnly) && file.write("mine") == 4);
+        }
+    }
+    bool untouched() const {
+        return std::all_of(paths.begin(), paths.end(), [this](const QString& path) { return links ? QFileInfo(path).isSymLink() : bytesOf(path) == "mine"; });
+    }
+    bool lasted() const { return from.secsTo(QDateTime::currentDateTime()) < kSeconds; } // else the test was too slow to show anything
+};
+bool exported(const QString& path) {
+    QFile out(path);
+    return out.open(QIODevice::WriteOnly) && out.write(QJsonDocument(QJsonObject{{"schema", 1}, {"wheel", "zoom"}, {"layoutPresets", QJsonObject{{"Trip", QJsonObject{{"version", 1}}}}}}).toJson()) > 0;
+}
 QString said(ViewerController& viewer) { return qobject_cast<RestoreOffer*>(viewer.workspaceRestore())->takePresetsText(); }
 }
 
@@ -88,6 +113,44 @@ private slots:
         QCOMPARE(config.keptValue(), damaged); QVERIFY2(config.named(layout.feedback()), qPrintable(layout.feedback()));
         QCOMPARE(layout.presetNames(), kBuiltIn + QStringList{"Trip"});
     }
+    // No file can be written for them: nothing leaves the settings, and whoever saves or imports is told why it didn't work.
+    void withoutAPlaceTheyStay_data() {
+        QTest::addColumn<bool>("links");
+        QTest::newRow("every name is taken") << false;
+#ifndef Q_OS_WIN // it needs a right to make links
+        QTest::newRow("the file can't be written") << true;
+#endif
+    }
+    void withoutAPlaceTheyStay() {
+        QFETCH(bool, links);
+        const QJsonValue damaged = true;
+        const Config config(damaged); QVERIFY(config.written);
+        QTemporaryDir files; QVERIFY(files.isValid() && exported(files.filePath("exported.json")));
+        const Taken taken(config, links ? 1 : 9, links); QVERIFY(taken.made);
+        const QStringList before = config.kept();
+        ViewerController viewer;
+        QCOMPARE(said(viewer), QString()); QCOMPARE(config.root().value("layoutPresets"), damaged);
+        PaneLayout layout; layout.setSlot(1);
+        QVERIFY(!layout.savePreset("Trip"));
+        QVERIFY2(layout.feedback().contains("there is no room to keep them elsewhere. Check “" + QDir::toNativeSeparators(config.dir.path()) + "”"), qPrintable(layout.feedback()));
+        QCOMPARE(config.root().value("layoutPresets"), damaged); QCOMPARE(layout.presetNames(), kBuiltIn);
+        QVERIFY(!viewer.importSettings(files.filePath("exported.json")));
+        QCOMPARE(viewer.status(), QString("The layout presets on this computer can't be read, so nothing was imported."));
+        QCOMPARE(config.root().value("layoutPresets"), damaged); QCOMPARE(config.root().value("wheel").toString(), QString("pan"));
+        QVERIFY(taken.untouched()); QCOMPARE(config.kept(), before); QVERIFY(taken.lasted());
+    }
+    void aNameThatIsTakenIsLeftAlone() {
+        const QJsonValue damaged = 7;
+        const Config config(damaged); QVERIFY(config.written);
+        const Taken taken(config, 1); QVERIFY(taken.made);
+        PaneLayout layout; layout.setSlot(1);
+        QVERIFY(layout.savePreset("Trip"));
+        QVERIFY(taken.untouched()); QVERIFY(taken.lasted());
+        QStringList added = config.kept(); added.removeIf([&](const QString& path) { return taken.paths.contains(path); });
+        QCOMPARE(added.size(), 1); QVERIFY2(added.first().endsWith("-2.json"), qPrintable(added.first()));
+        QCOMPARE(QJsonDocument::fromJson(bytesOf(added.first())).object().value("layoutPresets"), damaged);
+        QVERIFY2(layout.feedback().contains("“" + QDir::toNativeSeparators(added.first()) + "”"), qPrintable(layout.feedback()));
+    }
     void anImportPutsThemAsideToo() {
         const QJsonValue damaged = "no list";
         const Config config(QJsonObject{}); QVERIFY(config.written);
@@ -95,10 +158,7 @@ private slots:
         QVERIFY(updateSettings([&](QJsonObject& root) { root["layoutPresets"] = damaged; }).ok()); // while the window is open
         QTemporaryDir files; QVERIFY(files.isValid());
         const QString source = files.filePath("exported.json");
-        {
-            QFile out(source); QVERIFY(out.open(QIODevice::WriteOnly));
-            QVERIFY(out.write(QJsonDocument(QJsonObject{{"schema", 1}, {"layoutPresets", QJsonObject{{"Trip", QJsonObject{{"version", 1}}}}}}).toJson()) > 0);
-        }
+        QVERIFY(exported(source));
         QVERIFY2(viewer.importSettings(source), qPrintable(viewer.status()));
         QCOMPARE(config.keptValue(), damaged); QVERIFY2(config.named(viewer.status()), qPrintable(viewer.status()));
         QCOMPARE(config.root().value("layoutPresets").toObject().keys(), QStringList{"Trip"});

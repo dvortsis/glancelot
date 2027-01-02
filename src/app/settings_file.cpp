@@ -434,7 +434,7 @@ settings_detail::PresetsAside settings_detail::putPresetsAside(QJsonObject& sett
     PresetsAside aside{true, {}};
     const QByteArray bytes = QJsonDocument(QJsonObject{{"layoutPresets", presets}}).toJson(QJsonDocument::Indented);
     const QString name = QDir(settingsDirectory()).filePath("layout-presets.unreadable-" + QDateTime::currentDateTime().toString("yyyyMMdd-HHmmss"));
-    for (int n = 1; n < 100; ++n) { // the lock of the settings is held, so no other window takes the name meanwhile
+    for (int n = 1; n < 10; ++n) { // the lock of the settings is held, so no other window takes the name meanwhile
         const QString path = name + (n == 1 ? QString() : '-' + QString::number(n)) + ".json";
         if (QFileInfo::exists(path)) continue;
         QSaveFile file(path);
