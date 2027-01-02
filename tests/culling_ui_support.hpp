@@ -128,6 +128,10 @@ struct CullingWindow {
         flow->setProperty("noticeText", "");
         for (int i = 0; i < 20 && !flow->property("keptNotice").toString().isEmpty(); ++i) QMetaObject::invokeMethod(flow, "closeNotice");
     }
+    QString gridState() const {
+        return QString("grid in front %1, grid mode %2, loading %3, %4 photos, cursor at %5, notice \"%6\"")
+            .arg(flag(*h, "gridScope")).arg(flag(*h, "gridMode")).arg(h->fileGrid.loading()).arg(h->fileGrid.count()).arg(h->fileGrid.cursorRow()).arg(gridNotice());
+    }
     QString gridNotice() const { return h->object("photoGrid")->property("noticeText").toString(); }
     // Before a test's folder goes: a write that fails afterwards would be the next test's notice.
     bool allWritten(const Media& media) const { return QTest::qWaitFor([&] { for (int i = 0; i < media.count; ++i) if (!isWritten(media.path(i))) return false; return culling->unsaved() == 0; }, kWait); }
