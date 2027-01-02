@@ -91,10 +91,37 @@ Publishing is outward, so only the lead prepares a release, and only after the u
 3. Raise the version in `CMakeLists.txt` in a `chore(release): X.Y.Z` PR through the normal merge gate, with the release notes, grouped by `feat`, `fix` and `perf` and naming every breaking change, in `docs/releases/X.Y.Z.md`.
 4. Fuzz the metadata parser for 60 minutes on the merged commit: `gh workflow run build.yml --ref main -f minutes=60`. This is the `fuzz-smoke` job with `-max_len=262144`. It must pass, and the run's head SHA must be the commit you tag. The public log withholds the details of a failure: reproduce it as `tests/fuzz/corpus/README.md` says, keep the input private, and don't tag until it is fixed. On the same commit, run the full gate with Docker, whatever changed: `gh workflow run windows-gate.yml --ref main -f docker=always`. Both parts must pass before the tag.
 5. Tag the merged commit `vX.Y.Z` (annotated). Tags are immutable: never move or delete a published tag, and fix a bad release with a new patch.
-6. Build once from that tag with provenance injected, and ship the same artifacts under every name. Docker images get both `X.Y.Z` and `sha-<full SHA>` tags, plus the OCI `version`, `revision` and `created` labels. `latest`, if used at all, is only a convenience alias.
+6. Build once from that tag with provenance injected (see [Packages and the installer](#packages-and-the-installer)), and ship the same artifacts under every name. Docker images get both `X.Y.Z` and `sha-<full SHA>` tags, plus the OCI `version`, `revision` and `created` labels. `latest`, if used at all, is only a convenience alias.
 7. Check the built app's About and `--version` show the version and short SHA, and record the artifacts' digests as the rollback target.
 
+8. Run [the install runbook](runbooks/INSTALL.md) with the files of step 6 before anyone else gets them.
+
 Before step 5, finish the [dependency security review](#dependency-security-review) for the commit to be tagged. A row that is unknown or needs a fix stops the release.
+
+## Packages and the installer
+
+A release has four files: `Glancelot-windows-x86_64-setup.exe`, `Glancelot-windows-x86_64.zip`, `Glancelot-linux-x86_64.tar.gz` and `SHA256SUMS`. All come from one clean checkout of the tag on machines that are made for the job. [`F6-RELEASE-JOB.md`](handoff/F6-RELEASE-JOB.md) has the proposed job.
+
+```powershell
+$epoch = [long](git show -s --format=%ct HEAD)
+./tools/platform/windows_package.ps1 -Output <new folder> -Epoch $epoch -Kind release
+./tools/platform/windows_installer.ps1 -Package <that folder>/Glancelot -Output <that folder>
+```
+
+```sh
+docker build --target qt -t glancelot-qt:6.8.3 .
+GLANCELOT_QT_IMAGE=glancelot-qt:6.8.3 tools/platform/linux_package.sh --output <new folder> --epoch "$(git show -s --format=%ct HEAD)" --kind release
+python3 tools/platform/artifacts.py checksums <folder>/SHA256SUMS <folder>/*.exe <folder>/*.zip <folder>/*.tar.gz
+```
+
+For a release candidate, use `-Suffix -rc.1` in place of `-Kind release`, and `--suffix=-rc.1` for Linux.
+
+- **Installer.** It is made with Inno Setup, from the same sealed folder as the zip. Take the version and checksum from the proposed job, and compare the checksum before you start the download. The installer is for one person and never asks for an administrator. `tools/platform/windows_installer_check.ps1` tries install, upgrade and uninstall, on a machine that is thrown away.
+- **Notices.** `tools/platform/notices.py` writes the folder `licenses` of each package. It fails for a program file that it doesn't know. With `-Kind release` it also fails while the text of a licence is missing from `tools/platform/licenses`, so the first release can't be made before they are all there.
+- **Sources.** THIRD_PARTY_NOTICES.md names the exact source archives of Qt and libtiff. Before each release, check that every address still answers. If one doesn't, attach the archive to the release.
+- **Not signed.** The Windows files have no signature. Put this on the download page:
+
+> Glancelot isn't signed yet, so Windows may show "Windows protected your PC" when you start it. Select **More info**, then **Run anyway**, if you downloaded it from this page. You can check your download against `SHA256SUMS` first. On a PC with Smart App Control on, Windows may block Glancelot completely, the portable version too, and there is no way to allow a single app.
 
 ## Files that a later version reads
 

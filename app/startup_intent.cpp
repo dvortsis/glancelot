@@ -147,4 +147,9 @@ QStringList originalArguments(int argc,char** argv) {
 #endif
     return result;
 }
+void showRunning() {
+#ifdef Q_OS_WIN
+    CreateMutexW(nullptr,FALSE,L"Glancelot-is-running"); // AppMutex in tools/platform/installer.iss; Windows closes it with the process
+#endif
+}
 }

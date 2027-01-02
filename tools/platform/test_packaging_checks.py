@@ -152,6 +152,21 @@ message(STATUS "accepted")
         self.assertEqual((accepted, archive.exists()), (False, False))
 
 
+class InstallerTests(unittest.TestCase):
+    """What the installer's script says twice, or says about the app. Only Inno Setup on Windows can try the rest."""
+
+    def test_names_agree(self):
+        script = (REPO / "tools/platform/installer.iss").read_text(encoding="utf-8")
+        check = (REPO / "tools/platform/windows_installer_check.ps1").read_text(encoding="utf-8")
+        mutex = re.search(r"^AppMutex=(\S+)$", script, re.M)[1]
+        self.assertIn(f'L"{mutex}"', (REPO / "app/startup_intent.cpp").read_text(encoding="utf-8"))
+        self.assertIn("{" + re.search(r'#define Id "([0-9A-F-]{36})"', script)[1] + "}_is1", check)
+        self.assertIn("PrivilegesRequired=lowest\n", script)
+        # Folders are only ever deleted by name, and the program's own only where Glancelot is.
+        for line in re.findall(r"^Type: .*$", script, re.M):
+            self.assertRegex(line, r'^Type: filesandordirs; Name: "(\{app\}\\[a-z-]+"; Check: HoldsGlancelot|\{#Settings\}\\cache")$')
+
+
 class NoticeTests(Folder):
     """A package with two made-up Qt libraries. The first one has a part inside it, which has a part of its own."""
 

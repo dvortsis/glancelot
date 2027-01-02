@@ -206,6 +206,7 @@ int main(int argc,char** argv) {
     const bool newWindow=!intent.safeMode&&glancelot::FileOpening::newWindowWanted();
     if(!intent.onlyFiles)router.listen(!intent.files.isEmpty(),newWindow);
     else if(router.handOver(intent.files,newWindow))return 0;
+    glancelot::startup::showRunning();
     const glancelot::diagnostics::Session diagnostics(glancelot::diagnostics::Process::App,glancelot::settingsDirectory());
     QGuiApplication app(argc,argv);
     const auto settingsNamespace=intent.safeMode?safeEnvironment.context.directory:glancelot::startup::resolveOriginalConfig(originalConfig);

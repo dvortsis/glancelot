@@ -22,4 +22,5 @@ struct Intent {
 void configure(QCommandLineParser&);
 Intent parse(const QStringList& arguments,QCommandLineParser&);
 QStringList originalArguments(int argc,char** argv);
+void showRunning(); // F6: the installer and the uninstaller ask the person to close the app while this is held, which is until it ends
 }
