@@ -617,17 +617,21 @@ struct HeldItem {
     QString path;           // where the original sits now
     Look held;
     bool proven{};          // the held file still has the content the preimage was made from, or there is no preimage
+    QByteArray entry;       // what record() has added to the record
     const TargetSnapshot& original() const { return intent.overwritten ? *intent.overwritten : intent.source; }
     Status record(std::optional<Outcome> result, const QString& message) {
         if (result) { outcome.outcome = *result; outcome.undo = 0; }
         outcome.message = message;
-        const Status written = claim->log.append(outcomeLine(outcome, std::nullopt, QDateTime::currentMSecsSinceEpoch(), outcome.outcome == Outcome::Unknown));
+        const QByteArray line = outcomeLine(outcome, std::nullopt, QDateTime::currentMSecsSinceEpoch(), outcome.outcome == Outcome::Unknown);
+        const Status written = claim->log.append(line);
+        if (written.code == Code::Ok) entry = line;
         return {Code::Ok, written.code == Code::Ok ? QString() : QStringLiteral("done, but not recorded: ") + written.detail};
     }
 };
-HeldItem openHeld(const Core& core, quint64 id, quint32 index) {
+// `known`: whether this thread's KnownRecord may be used. The item's own lines are read from the record in any case.
+HeldItem openHeld(const Core& core, quint64 id, quint32 index, bool known = false) {
     HeldItem h;
-    h.claim = claim(core, id);
+    h.claim = claim(core, id, nullptr, nullptr, known ? std::optional(index) : std::nullopt);
     h.status = h.claim->status;
     if (!*h.claim) return h;
     const auto item = std::find_if(h.claim->scan.items.begin(), h.claim->scan.items.end(), [index](const ItemState& i) { return i.index == index; });
@@ -1057,12 +1061,16 @@ BackupFinding damagedFinding(quint64 id, const HeldName& name, bool away) {
 OperationJournal::ReconcileReport OperationJournal::reconcile(std::stop_token cancel) {
     ReconcileReport report;
     Core& core = *d->core;
-    for (const quint64 id : core.ids()) {
+    // One listing for all: one for each record takes longer with the square of their number.
+    Core::Folder folder = core.folder();
+    if (!folder.whole) { folder.records.clear(); for (const quint64 id : core.ids()) folder.records.push_back({id}); }
+    for (const Core::Folder::Record& listed : folder.records) {
         if (cancel.stop_requested()) break;
+        const quint64 id = listed.id;
         const Core::Entry e = core.entry(id);
         const bool pending = !e.summary.reconciled && (!terminal(e.summary.state) || e.unresolved > 0);
         if (e.health == Health::Empty || (e.health != Health::Corrupt && !pending && e.summary.heldBackups == 0 && e.summary.displaced == 0)) continue;
-        const auto owned = claim(core, id);
+        const auto owned = claim(core, id, &listed, &folder);
         if (!*owned) {                  // still running, another process is at it, or it can't be trusted
             // Nothing can be recorded now, and nobody runs it. A later start decides; until then its partials are kept like any other.
             if (owned->status.code == Code::Unwritable && owned->scan.health == Health::Good)
@@ -1205,7 +1213,9 @@ Status OperationJournal::saveCopy(OperationId operation, quint32 index, const QS
     return {Code::Ok, {}};
 }
 Status OperationJournal::trashBackup(OperationId operation, quint32 index) {
-    HeldItem h = openHeld(*d->core, operation.value, index);
+    HeldItem h = openHeld(*d->core, operation.value, index, true);
+    KnownRecord* const known = KnownRecord::here();
+    if (known && (!*h.claim || h.status.code == Code::Corrupt)) known->forget();
     if (h.status.code != Code::Ok) return h.status;
     const TargetSnapshot& original = h.original();
     const Look name = look(original.path, original.identity.volume);
@@ -1229,7 +1239,49 @@ Status OperationJournal::trashBackup(OperationId operation, quint32 index) {
     // Without its original the item is no longer displaced: it failed, and the user removed what was left. If that was another file,
     // the original is still missing and its preimage stays.
     const bool wasOriginal = isOriginal(h.original(), h.held) && h.proven;
-    return h.record(h.outcome.outcome == Outcome::OriginalDisplaced ? std::optional(wasOriginal ? Outcome::Failed : Outcome::Unknown) : std::nullopt,
-                    QStringLiteral("the held file was moved to the trash"));
+    const bool asRead = known && sameFile(look(d->core->operationPath(operation.value)).now, h.claim->at);      // the trash may have taken long
+    if (known) known->forget();                         // until the entry is written
+    const Status recorded = h.record(h.outcome.outcome == Outcome::OriginalDisplaced ? std::optional(wasOriginal ? Outcome::Failed : Outcome::Unknown) : std::nullopt,
+                                     QStringLiteral("the held file was moved to the trash"));
+    if (asRead && !h.entry.isEmpty()) {
+        h.claim->log.close();                           // Windows can change the file's time then
+        known->wasAdded(*d->core, operation.value, *h.claim, h.entry);
+    }
+    return recorded;
+}
+Status OperationJournal::releaseBackup(OperationId operation, quint32 index, const QByteArray& sha256) {
+    const Core& core = *d->core;
+    HeldItem h = openHeld(core, operation.value, index);
+    const bool gone = *h.claim && !h.path.isEmpty() && h.held.seen == Seen::Absent;
+    if (h.status.code != Code::Ok && !gone) return h.status;
+    const ItemIntent& intent = h.intent;
+    if (!inPlace(intent.kind) || h.outcome.outcome == Outcome::OriginalDisplaced || h.outcome.outcome == Outcome::Unknown) return {Code::Conflict, QStringLiteral("the held file is not an earlier version of a file that is there")};
+    if (!gone) {
+        const auto item = std::find_if(h.claim->scan.items.begin(), h.claim->scan.items.end(), [index](const ItemState& i) { return i.index == index; });
+        QFile record(core.operationPath(operation.value));
+        QJsonObject seal;
+        if (item->preimageAt < 0 || !record.open(QIODevice::ReadOnly) || !readRecordAt(record, item->preimageAt, &seal)) return {Code::Corrupt, QStringLiteral("the record can't be read")};
+        // The same rule as Operation::removeBackup: only while the new content has the name, and only the content that was copied.
+        const Look name = lookIn(intent.target, intent.source.identity.volume);
+        if (name.seen == Seen::Unreachable) return {Code::Unwritable, QStringLiteral("the folder can't be read right now")};
+        if (name.seen != Seen::Present || name.now.kind != TargetKind::File || name.now.link || extraName(h.path, h.held, intent.target, name))
+            return {Code::Conflict, QStringLiteral("the new file is not at its name")};
+        const auto content = hashFile(intent.target, {});
+        if (!content) return {Code::Busy, QStringLiteral("the file at the name can't be read now")};
+        if (*content != sha256) return {Code::Conflict, QStringLiteral("the new file is not at its name")};
+        if (const Status removed = removeIfContent(h.path, seal.value("sha256").toString().toLatin1()); removed.code != Code::Ok) return removed;
+    }
+    const Status recorded = h.record(std::nullopt, QStringLiteral("a later write was saved, so the held file is no longer needed"));
+    if (!recorded.detail.isEmpty()) return recorded;
+    auto owner = std::move(h.claim->lock);
+    h.claim.reset();                                    // it has the record open, and Windows doesn't delete an open file
+    const Scan now = scanFile(core.operationPath(operation.value));
+    // Otherwise it stays in the history like any other, also for what it says of its other files, until it is pruned. So it does when it
+    // can't be removed now.
+    bool whole = false;
+    const auto copies = core.preimages(operation.value, &whole).value(operation.value);
+    const bool alone = whole && std::all_of(copies.begin(), copies.end(), [index](const Core::Preimage& p) { return p.index == qint64(index); });
+    if (alone && std::none_of(now.items.begin(), now.items.end(), [](const ItemState& i) { return i.outcome == Outcome::Done; })) d->core->remove(operation.value, std::move(owner), Core::Why::Dismiss);
+    return recorded;
 }
 }

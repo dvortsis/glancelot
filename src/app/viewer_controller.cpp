@@ -26,6 +26,7 @@
 #include "glancelot/navigation.hpp"
 #include "../core/sort_keys.hpp"
 #include "metadata_keys.hpp"
+#include "sidecar_service.hpp" // C1B
 #include "glancelot/settings_file.hpp"
 #include "settings_retry.hpp"
 #include "glancelot/platform_integration.hpp"
@@ -393,6 +394,7 @@ struct ViewerController::Private {
     glancelot::AnimationController animationController;
     glancelot::MutationService mutationService;
     glancelot::CopyMoveService copyMoveService;
+    glancelot::SidecarService sidecarService; // C1B
     QPointer<QObject> restartReport;
     glancelot::DisplayManager displayManager;
 
@@ -658,6 +660,9 @@ struct ViewerController::Private {
         const QDeadlineTimer deadline(1000); // for both, as both may hang on the same drive
         if(navigationPool->waitForDone(deadline))delete navigationPool;
         if(sortKeyPool->waitForDone(deadline))delete sortKeyPool;
+        // CLOSE-CLEAN-SLOW: the slot is given back right after this, and a save that still runs is refused then. The next
+        // start would take this close for a crash and find the position before the last. The window is gone by now.
+        if(recoverySession)recoverySession->waitClosed();
     }
     void notePosition(const QString& file) {
         lastDecodedPath=file;
@@ -680,7 +685,7 @@ struct ViewerController::Private {
             }
             if(final&&!recoveryFinalized) {
                 recoveryFinalized=true;recoveryPoll.stop();
-                return recoverySession->close(1000,!positionDirty);
+                recoverySession->beginClose(recovery::Session::FinalCloseMs,!positionDirty); // ~Private waits for it last
             }
             return !positionDirty;
         }
@@ -3035,6 +3040,10 @@ void ViewerController::reconcileCreatedFolder(const QString& folderPath) {
 
 glancelot::CopyMoveService* ViewerController::copyMoveService() const {
     return &d->copyMoveService;
+}
+
+glancelot::SidecarService* ViewerController::sidecarService() const {
+    return &d->sidecarService;
 }
 
 QObject* ViewerController::restartReport() const { return d->restartReport; }

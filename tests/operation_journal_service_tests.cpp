@@ -1551,6 +1551,7 @@ private slots:
     // The folder is looked through after the transfer, not while somebody waits for it, and closing doesn't wait for it either.
     void aTransferDoesNotWaitForTheSweep() {
         Rig rig;
+        rig.install();                               // the sweep needs the journal, also in the two tests below
         const QStringList files = rig.photos(2);
         Sweeping sweep(rig);
         auto service = std::make_unique<CopyMoveService>();
@@ -1630,6 +1631,7 @@ private slots:
         QFETCH(QString, meanwhile);
         QFETCH(bool, goes);
         Rig rig;
+        rig.install();
         const QStringList files = rig.photos(2, 200000);
         Sweeping sweep(rig, 1);
         const QString leftover = sweep.leftovers.at(0);
@@ -1665,6 +1667,7 @@ private slots:
     // Another window is in the middle of a copy that is a day old, and no journal says so.
     void aRunningCopyOfAnotherWindowIsNoLeftover() {
         Rig rig;
+        rig.install();                               // the other window has none, so no record names its copy
         const QStringList files = rig.photos(2, 200000);
         const QString to = rig.temp.filePath("to");
         QDir().mkpath(to);
@@ -1752,14 +1755,23 @@ private slots:
         writeBytes(record, lines.join('\n'));
         QCOMPARE(mutation_journal::unnamedNow()(all, {}), QStringList());
         writeBytes(record, intact);
-        // So might the records in a folder that can't be opened. Where there never was a folder, only the age counts.
+        // So might the records in a folder that can't be opened. The sweep needs the journal: without one that can be used nothing goes.
         mutation_journal::install(mutation_journal::adapt(nullptr, rig.journalDir()));
         Transfer second(rig), third(rig);            // a folder is swept once per service
         QVERIFY(second.run({files.at(1)}, CopyMoveService::TransferMode::Copy));
         QCOMPARE(both(), std::pair(true, true));
         mutation_journal::install(mutation_journal::adapt(nullptr, rig.temp.filePath("no journal here")));
         QVERIFY(third.run({files.at(3)}, CopyMoveService::TransferMode::Copy));
-        QCOMPARE(both(), std::pair(false, false));
+        QCOMPARE(both(), std::pair(true, true));
+        mutation_journal::install(nullptr);
+        Transfer fourth(rig), fifth(rig);
+        QVERIFY(fourth.run({files.at(4)}, CopyMoveService::TransferMode::Copy));
+        QCOMPARE(both(), std::pair(true, true));
+        // With it, what no record names goes again, and only that.
+        journal::detail::limits() = {};
+        mutation_journal::install(mutation_journal::adapt(rig.journal, rig.journalDir()));
+        QVERIFY(fifth.run({files.at(4)}, CopyMoveService::TransferMode::Copy));
+        QCOMPARE(both(), std::pair(true, false));
     }
     // Recorded or not, the original goes only after its copy is complete and on the disk.
     void anUnrecordedMoveToAnotherDriveIsVerifiedFirst() {

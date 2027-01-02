@@ -654,7 +654,8 @@ private slots:
         const int waiting = 9950 - count.split(' ').value(5).toInt();
         QVERIFY2(waiting * 311 > 2000000 && waiting * 311 < 2200000, count.constData());
     }
-    // The code of the performance trace costs 3 ms at each start of the decoder, so it must not come in through this library.
+    // The code of the performance trace costs 3 ms at each start of the decoder, so it must not come in through any library. If this
+    // fails, a file that the decoder links now calls one that it doesn't need: put that function into a file of its own.
     void theDecoderStaysSmall() {
         const auto bytes = content(GLANCELOT_DECODER_PATH);
         QVERIFY(bytes.contains("GLANCELOT_DIAGNOSTICS_DIR"));
