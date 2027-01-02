@@ -4,7 +4,7 @@ By reading. Nothing was built or run for this review.
 
 | | Reviewed | Verdict |
 |---|---|---|
-| 1. Online files | `lead/integrate-27`, `e5f8bfdb..a3c18340`, tests and runbook (PR 201) | **CHANGES REQUIRED**: B1, a few lines. One row is open besides, see O1 |
+| 1. Online files | `lead/integrate-27`, `e5f8bfdb..a3c18340`, tests and runbook (PR 201) | **CHANGES REQUIRED**: B1 and B2, both in the tests and a few lines each |
 | 2. Monitor colours | `claude/d4-monitor-colour`, `07124aa7..6acf690b` (PR 203) | **APPROVED** |
 | 3. The turning icon | `claude/small-jan2`, `cf67543d..d66bd5b6` (PR 205) | **APPROVED** |
 
@@ -19,13 +19,11 @@ No fixed sleep without a reason, no deadline under 10 s, and no new comparison o
 - Fix: skip for a refusal only without a desktop, and fail with the same text on one. `hasDesktop()` does this already in `tests/render_reuse_tests.cpp` and, on D4's branch, in `tests/canvas_stage.hpp`. Its comment gives the same reason.
 - `SYNC-ROOT-MISSING` has the same gap, and had it before this change. It also skips for "no photo", "no folder" and "the provider says nothing", which are faults of the test or its program. The new comment says "Only a refusal by Windows skips the cases". On a desktop these should be red. If a hosted machine really can't register a folder, let only that answer skip.
 
-### Open
+**B2. A pointer that the test doesn't know of holds the controls** (`tests/cloud_files_ui_tests.cpp`, `aButtonStopsTheDownload`). It makes one row red and lets a check in another pass without reason. This is the open row, "own window, main window in the photo view", red at line 264 in `b27-a3c18340-toast.log`. The trace `b27-a3c18340-diaghud.log` shows it: of all that keeps the controls, only `topBar.hovered` is true. The app is right.
 
-**O1. `aButtonStopsTheDownload` (own window, main window in the photo view) is red at line 264** in `b27-a3c18340-toast.log`: after the stop, the controls don't hide within 15 seconds. Its author is tracing it, and it isn't part of this verdict. The likely cause, from the code and the source of Qt 6.8.3 and not yet confirmed by a run, is **the test and not the app**:
-
-- On the offscreen platform the made-up pointer starts at 10,10 (`QOffscreenCursor`). A window that is shown over that point is told that the pointer entered it (`QOffscreenWindow::setVisible`). In the main window that is the top bar, so `topBar.hovered` is true, and `hideHud` keeps the controls.
-- `QTest::mouseMove` on a window doesn't move that pointer and tells no other window that it has left. In this row the test moves the mouse only in the photo's own window. In the row "photo view" it moves in the main window, which ends the hover, and that row is green.
-- Fix, if the trace shows `top: true`: move the mouse once in the main window, to a place clear of its bars, before the wait. On a real screen the system reports when the pointer leaves a window.
+- Qt's offscreen platform starts with its pointer at 10,10 and tells a window that is shown over that point that the pointer has entered it (`QOffscreenCursor`, `QOffscreenWindow::setVisible`, Qt 6.8.3). In the main window that is the top bar. `QTest::mouseMove` ends this hover only if it moves in that same window. In the red row the test moves the mouse only in the photo's own window. On a real screen the system reports when the pointer leaves.
+- **The check "the controls went during the download" can't fail in the row "photo view".** There the trace has `"top":true` when the box shows, which is before the first move of the mouse and before that check. So the hover keeps the controls, whatever `hideHud` says about the download. In the row with the photo's own window the hover was false when the box came and true before the click, so there it depends on the moment.
+- Fix: in both rows, move the mouse in the **main** window to a place clear of its bars before the download begins, and check that the top bar isn't hovered right before `hideHud` is triggered for the first time. A move only before line 264 would turn the row green and leave the earlier check empty. A move over the photo wakes the controls, so it has to come before the test hides them.
 
 ### Right
 
@@ -45,14 +43,14 @@ No fixed sleep without a reason, no deadline under 10 s, and no new comparison o
 
 | Run | Has to show |
 |---|---|
-| `toast`, or its successor, on the head with the fixes | `cloud_files_ui` green, all four rows of `aButtonStopsTheDownload` |
-| `faults` | Red in `aButtonStopsTheDownload`: "both" at "with the pointer on the photo it left", "photo view" at "the download didn't bring the controls", "own window, main window in the photo view" at "the controls went during the download". **Line 264 doesn't count as red for a fault.** Red: `nothingLiesOverTheDownload` at the side of the sentence, `theViewerLooksAheadOnlyAtPhotosThatAreHere` at the first comparison, and the others of the handoff's list. "own window beside the grid" stays green |
-| `room` | Red: all four rows, at the width of the text |
-| `hud` | Red: the two rows with the photo view, at "the controls went during the download". The other two green |
+| `toast`, or its successor, on the head with B2's fix | `cloud_files_ui` green, all four rows of `aButtonStopsTheDownload` |
+| `faults`, on the head with B2's fix | Red in `aButtonStopsTheDownload`: "both" at "with the pointer on the photo it left", "photo view" at "the download didn't bring the controls", "own window, main window in the photo view" at "the controls went during the download". Red at line 264 doesn't count. Red: `nothingLiesOverTheDownload` at the side of the sentence, `theViewerLooksAheadOnlyAtPhotosThatAreHere` at the first comparison, and the others of the handoff's list. "own window beside the grid" stays green |
+| `room`, of `a3c18340` or later | Red: all four rows, at the width of the text |
+| `hud`, on the head with B2's fix | Red: the two rows with the photo view, at "the controls went during the download". The other two green |
 | `win-cloud-tests`, over SSH | It compiles. `SKIP` with `SYNC-ROOT-REFUSED` in the functions that need the folder, no wait up to the time limit, `theViewerLooksAheadOnlyAtPhotosThatAreHere` green |
 | `desk-cloud-tests` and the full gate | No `SYNC-ROOT-` anywhere. `PASS` for `browsingASyncedFolderDownloadsNothing`, `openingASyncedPhotoDownloadsIt`, `aSyncedDownloadCanBeStopped`, `aSyncedDownloadThatFailsSaysWhy`, both rows of `copyingAndMovingASyncedPhotoReadsIt`, `aSyncedPhotoIsNotDeletedOutright`, `aFreedFileIsAnotherVersion`, `aBrokenOffRunIsClearedByTheNext`. The lines `CANCEL-FETCH:` (either answer) and `ALLOCATED` |
 
-B1's fix is for Windows only, so it needs the two Windows runs again. The Linux runs of `a3c18340` don't.
+`faults` and `hud` of `a3c18340` can't confirm the two rows with the photo view: by B2, "photo view" passes the check that `hud` is for. Their other rows count. B1's fix is for Windows only and needs the two Windows runs again.
 
 ## 2. Monitor colours
 
@@ -70,7 +68,7 @@ The comparison allows 2, so no picture can pass for two of the three when they a
 | Run | Has to show |
 |---|---|
 | `d4-6acf690b-plain` | `output_colour_app` green, with the other rows that `D4-REVIEW-R2.md` names |
-| `d4-6acf690b-faults` | `d4_control_app` **green**, or the three below prove nothing. Red: `d4_fault_f2` at the first display, `d4_fault_s` at the count of decodes, `d4_fault_h2` at the wait for the photo without conversion. The others as in `D4-REVIEW-R2.md` |
+| `d4-6acf690b-faults` | `d4_control_app` **green**, or the three below prove nothing. Red: `d4_fault_f2` at the first display, `d4_fault_s` right after the second display shows, at the count of uploads, of textures or of decodes, `d4_fault_h2` at the wait for the photo without conversion. The others as in `D4-REVIEW-R2.md` |
 | `desk-d4` of `6acf690b` | The same five rows, and not skipped |
 
 In the desktop run of `07124aa7`, `h2` and `s` were red at the same line as the control, so that run says nothing about them.
@@ -88,4 +86,4 @@ Not blocking: the test takes the usual animation. The one for a lost graphics ca
 
 ## Not verified
 
-The lines for Windows only haven't been compiled at this commit. Every run that is listed above as still to come. The cause of O1 is from reading.
+The lines for Windows only haven't been compiled at this commit. `6acf690b` has no finished build yet. Every run that is listed above as still to come.
