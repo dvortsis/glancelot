@@ -55,6 +55,7 @@ Granted: the files above, new tests with their cmake file, one line in `CMakeLis
 - the way through the sheet, for each pane, also for a pane in a window of its own, and the sheet opened from the list
 - the Settings button of the main window after another window had the keys
 - a pane that is hidden while the list is open
+- the folder that "New folder" offers
 - a window that the system doesn't make active again. The test gives it `Qt::WindowDoesNotAcceptFocus`, so Qt itself refuses, and the app needs no hook
 - Escape from the sheet and from the list, back to the folder tree and back to another window
 
@@ -62,7 +63,7 @@ Granted: the files above, new tests with their cmake file, one line in `CMakeLis
 
 | Failed | Cause | Round 2 |
 | --- | --- | --- |
-| Preview in its own window, single view (2 rows) | The command still depended on when the focus came back | The pane is carried |
+| Preview in its own window, single view (2 rows) | The list didn't keep its pane yet | It does |
 | Folder tree, `delete-selection` right after `rename` (4 rows) | The test: a closed dialog gives the focus back a moment later, and the test had set it before that | `forget()` lets that run first |
 
 **Round 2:** nothing was built or run. The expectations below come from reading the code.
@@ -77,6 +78,7 @@ Granted: the files above, new tests with their cmake file, one line in `CMakeLis
 | `cfl_fault_16` | The sheet hands the pane on | Red: own window, through the sheet |
 | `cfl_fault_32` | `treeHadKeys` follows the noted pane | Red: `escapeGivesTheKeysBackToAnotherWindow` |
 | `cfl_fault_64` | The main window's panes count again after another window | Red: `theSettingsButtonIsAboutItsOwnWindow(grid)`, and rows with a pane in its own window, already while they give a pane the keys |
+| `cfl_fault_256` | "New folder" asks for the noted pane | Red: `aNewFolderGoesWhereThePaneIs(preview)` |
 | `cfl_fault_128` | Settings gives the keys back to their pane | Red: the tree, and `escapeGivesTheKeysBack` |
 
 Point 2 has no new test here. The race exists only on Windows, and `make_folder` in PR 193 tests the function.
@@ -103,6 +105,7 @@ Point 2 has no new test here. The race exists only on Windows, and `make_folder`
 
 ## Unverified
 
+- The same condition in "Paste" and in the comparison's reasons (`ui/TransferFlow.qml`, `ui/CompareFlow.qml`): one word each, as in `ui/RenameFlow.qml`, and no row of its own.
 - Round 2 as a whole: not compiled, not run, on neither system.
 - A real desktop with a pane in its own window. The rows run on the offscreen platform on both systems.
 

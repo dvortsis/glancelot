@@ -158,7 +158,7 @@ class CommandFromListUiTests final : public QObject {
         QMetaObject::invokeMethod(settings(), "close");
         QMetaObject::invokeMethod(flow, "closeConfirm");
         if (auto* dialog = h->object("renameDialog")) QMetaObject::invokeMethod(dialog, "close");
-        QMetaObject::invokeMethod(h->object("shortcutCheatSheet"), "close");
+        for (const char* dialog : {"newFolderDialog", "shortcutCheatSheet"}) QMetaObject::invokeMethod(h->object(dialog), "close");
         QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "modalOpen") && !h->fileOperations.property("busy").toBool(), kWait);
         QCoreApplication::processEvents(); // a dialog gives the focus back a moment after it has closed
         QCOMPARE(text("listPane"), QString()); // nothing is left of it for the next command
@@ -269,6 +269,24 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(leaves({text("previewItem")}), QStringList{shown}, kWait);
         QVERIFY(keysTo("tree"));
         check(pane, opening, byMouse, preview ? QStringList{shown} : QStringList{"p2.jpg", "p3.jpg"}, preview ? shown : "p3.jpg", {}, refused);
+    }
+    // "New folder" asks for the folder in the tree only if the list was opened from the tree. Nothing is created.
+    void aNewFolderGoesWhereThePaneIs_data() {
+        QTest::addColumn<QString>("pane"); QTest::addColumn<QString>("folder");
+        QTest::newRow("tree") << "tree" << "sub";
+        QTest::newRow("preview") << "preview" << "photos";
+    }
+    void aNewFolderGoesWhereThePaneIs() {
+        QFETCH(QString, pane); QFETCH(QString, folder);
+        QVERIFY(view("view-preview", "")); QVERIFY(openP1());
+        detach("preview"); if (QTest::currentTestFailed()) return;
+        QVERIFY(view("view-combined", "combinedMode")); QVERIFY(listed());
+        forget(); if (QTest::currentTestFailed()) return;
+        QVERIFY(keysTo("tree")); QVERIFY(keysTo(pane)); // the tree had them last in this window
+        QVERIFY(openList("command")); QVERIFY(choose("new-folder", false));
+        QTRY_VERIFY_WITH_TIMEOUT(h->object("newFolderDialog")->property("visible").toBool(), kWait);
+        QCOMPARE(leaves({h->object("renameFlow")->property("newFolderParentDir").toString()}), QStringList{folder});
+        forget();
     }
     // The button of Settings is in the main window. Whoever presses it has left the other window, so the list is about the main window's
     // pane that has the keys then.
