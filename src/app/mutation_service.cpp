@@ -1,5 +1,6 @@
 #include "glancelot/mutation_service.hpp"
 #include "display_text.hpp"
+#include "../core/link_policy.hpp"
 #include "../core/read_target.hpp"
 #include "glancelot/seen_files.hpp"
 #include "name_guard.hpp"
@@ -219,6 +220,13 @@ void leaveOutOwn(Shared& shared, const std::vector<Along>& along, const QString&
     for (const bool full : {true, false}) if (std::any_of(along.begin(), along.end(), [full](const Along& one) { return !one.gone && one.full == full; }))
         shared.ratings.removeIf([&](const QString& name) { return assets::detail::sidecarKeyOf(assets::detail::nativePath(QDir(QFileInfo(target).path()).filePath(name))) == keys[full ? 0 : 1]; });
 }
+// A copy reads the file, and of one that is only online that would be a download nobody asked for. Nothing else in a rename reads one.
+QString whyNoCopy(const std::vector<Along>& along) {
+    for (const Along& one : along)
+        if (one.copy && !one.stays && !one.gone && one.from != one.to && glancelot::detail::isOnlineOnly(assets::detail::nativePath(one.from)))
+            return QCoreApplication::translate("Rename", "The ratings in “%1” also belong to another file, so this one needs a copy of them, and “%1” is only online. Download it, then try again.").arg(shownName(one.from));
+    return {};
+}
 // Why the .xmp files can't get their names, or empty. `collisions` gets each name that is taken.
 QString whyNotAlong(const std::vector<Along>& along, const QString& parent, const QString& target, QVariantList& collisions) {
     QString why;
@@ -333,7 +341,8 @@ RenamePlan buildRenamePlan(const QString& sourcePath, const QString& newName, co
                 plan.shared = std::move(around.shared);
                 for (const Along& one : around.own) plan.own << one.from;
             }
-            if (error = whyNotAlong(plan.along, parent, target, collisions); !error.isEmpty()) summary.insert(QStringLiteral("sidecarProblem"), error);
+            if (error = whyNotAlong(plan.along, parent, target, collisions); error.isEmpty()) error = whyNoCopy(plan.along);
+            if (!error.isEmpty()) summary.insert(QStringLiteral("sidecarProblem"), error);
             std::map<QString, const Along*> byPath;
             for (const Along& one : plan.along) {
                 byPath.emplace(one.from, &one);
@@ -773,6 +782,7 @@ QVariantMap performRename(const QString& sourcePath, const QString& newName, Jou
             result[QStringLiteral("error")] = QCoreApplication::translate("Rename", "It wasn't renamed, because “%1” has come into this folder and would share these ratings. Press Rename again if that is right.").arg(glancelot::detail::displayName(name));
         else if (const QString ratings = untold(around.shared.ratings, confirmed->shared.ratings); !ratings.isEmpty())
             result[QStringLiteral("error")] = QCoreApplication::translate("Rename", "It wasn't renamed, because “%1” has come into this folder and it would show those ratings. Press Rename again if that is right.").arg(glancelot::detail::displayName(ratings));
+        else if (const QString why = whyNoCopy(along); !why.isEmpty()) result[QStringLiteral("error")] = why;
         if (!result.value(QStringLiteral("error")).toString().isEmpty()) return result;
     }
     for (const bool copies : {false, true}) for (const Along& one : along) {
