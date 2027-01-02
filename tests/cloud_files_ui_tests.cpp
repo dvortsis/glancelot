@@ -6,6 +6,8 @@
 #include "../src/core/link_policy.hpp"
 #include "../src/core/read_target.hpp"
 #include <QAccessible>
+#include <QQmlContext>
+#include <QQmlExpression>
 #include <QFontMetricsF>
 #include <QSignalSpy>
 #include <algorithm>
@@ -106,6 +108,12 @@ class CloudFilesUiTests final : public QObject {
             last = now;
             return still >= 2;
         }, kWait);
+    }
+    // The pointer is over the top or the bottom bar of the main window, as its controls see it, and keeps them there.
+    static bool overBars(Harness& h) {
+        QObject* hide = h.object("hideHud"); if (!hide) return true;
+        QQmlExpression ask(qmlContext(hide), hide, "topBar.hovered || bottomHover.hovered");
+        const QVariant said = ask.evaluate(); return ask.hasError() || said.toBool();
     }
     static constexpr int kImageReady = 1, kImageError = 3; // Image.status in QML
     static QQuickItem* pictureOf(QQuickItem* tile) { // the tile's own preview
@@ -221,6 +229,9 @@ private slots:
         }
         if (photoView) {
             h.viewer.trigger("view-preview"); QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "combinedMode") && !flag(h, "gridMode"), kWait);
+            // The pointer of the offscreen platform starts at 10,10, on the top bar, and there it keeps the controls.
+            QTest::mouseMove(h.window, sceneCenter(h.window->contentItem()));
+            QTRY_VERIFY_WITH_TIMEOUT(!overBars(h), kWait);
             h.window->setProperty("hudVisible", false); // the controls have gone, and come with the download
         }
         if (both) QTest::keyClick(h.window, Qt::Key_Right); else h.viewer.next();
@@ -241,6 +252,7 @@ private slots:
         // The window's controls are there and don't go, and the pointer that comes brings nothing that takes the button's place.
         QVERIFY2(flag(h, "hudVisible"), "the download didn't bring the controls");
         const QRectF rest = sceneRect(button); QObject* hide = h.object("hideHud"); QVERIFY(hide);
+        if (photoView) QVERIFY2(!overBars(h), "the pointer is over a bar and keeps the controls by itself");
         QVERIFY(QMetaObject::invokeMethod(hide, "triggered")); QVERIFY2(flag(h, "hudVisible"), "the controls went during the download");
         QQuickItem* pane = named(button->window(), "previewLoading"); QVERIFY(pane);
         const QPoint middle = sceneCenter(pane); QVERIFY(!sceneRect(box).contains(middle));
@@ -261,8 +273,6 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!place.fetching(), kWait);
         if (photoView) { // and then they go again
             QTest::mouseMove(button->window(), middle);
-            // Without a system that says that the pointer has left it, the main window goes by an old place of it, on the top bar.
-            if (own) QTest::mouseMove(h.window, sceneCenter(h.window->contentItem()));
             QTRY_VERIFY_WITH_TIMEOUT((QMetaObject::invokeMethod(hide, "triggered"), !flag(h, "hudVisible")), kWait);
         }
     }
