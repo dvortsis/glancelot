@@ -428,6 +428,43 @@ void resetMonitorPreferences(QJsonObject& root,bool all) {
     }feature["slots"]=rows;root["monitorCustomization"]=feature;
 }
 }
+settings_detail::PresetsAside settings_detail::putPresetsAside(QJsonObject& settings) {
+    const auto presets = settings.value("layoutPresets");
+    if (presets.isUndefined() || presets.isObject()) return {};
+    PresetsAside aside{true, {}};
+    const QByteArray bytes = QJsonDocument(QJsonObject{{"layoutPresets", presets}}).toJson(QJsonDocument::Indented);
+    const QString name = QDir(settingsDirectory()).filePath("layout-presets.unreadable-" + QDateTime::currentDateTime().toString("yyyyMMdd-HHmmss"));
+    for (int n = 1; n < 100; ++n) { // the lock of the settings is held, so no other window takes the name meanwhile
+        const QString path = name + (n == 1 ? QString() : '-' + QString::number(n)) + ".json";
+        if (QFileInfo::exists(path)) continue;
+        QSaveFile file(path);
+        if (file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit()) aside.file = path;
+        break;
+    }
+    if (!aside.file.isEmpty()) settings.remove("layoutPresets");
+    return aside;
+}
+settings_detail::PresetsAside settings_detail::putPresetsAside() {
+    QJsonObject settings;
+    if (!readSettings(settings).ok()) return {};
+    const auto presets = settings.value("layoutPresets");
+    if (presets.isUndefined() || presets.isObject()) return {}; // nearly always
+    PresetsAside aside;
+    bool nothing = false;
+    const auto status = updateSettingsUnless(nothing, [&](QJsonObject& root) {
+        aside = putPresetsAside(root);
+        nothing = aside.file.isEmpty(); // another window has done it, or there is no room
+    });
+    if (!status.ok()) {
+        if (!aside.file.isEmpty()) QFile::remove(aside.file); // they are still in the settings
+        return {true, {}};
+    }
+    return aside;
+}
+QString settings_detail::presetsAsideText(const QString& file) {
+    return QCoreApplication::translate("Status", "Your saved layout presets couldn't be read, so the list starts again without them. They are kept in “%1”.")
+        .arg(QDir::toNativeSeparators(file));
+}
 bool importSettings(const QString& sourceFilePath, QString* error) {
     settings_detail::Imported details;
     return settings_detail::importSettings(sourceFilePath, error, details);
@@ -483,10 +520,11 @@ bool settings_detail::importSettings(const QString& sourceFilePath, QString* err
     }
 
     bool unreadable = false;
+    PresetsAside aside;
     const auto status = updateSettingsUnless(unreadable, [&](QJsonObject& root) {
-        const auto here = root.value("layoutPresets");
-        unreadable = !presets.isUndefined() && !here.isUndefined() && !here.isObject();
-        if (unreadable) return; // kept, as when a preset is saved
+        if (!presets.isUndefined()) aside = putPresetsAside(root);
+        unreadable = aside.unreadable && aside.file.isEmpty();
+        if (unreadable) return; // there is no other place for them
         for (auto it = imported.constBegin(); it != imported.constEnd(); ++it) {
             if (it.key() == QStringLiteral("schema")) continue;
             if (it.key() == QLatin1String("layouts")) { // one for each window number: those that the file doesn't have stay
@@ -511,9 +549,11 @@ bool settings_detail::importSettings(const QString& sourceFilePath, QString* err
         return false;
     }
     if (!status.ok()) {
+        if (!aside.file.isEmpty()) QFile::remove(aside.file); // they are still in the settings
         if (error) *error = QStringLiteral("Could not save imported settings.");
         return false;
     }
+    details.presetsFile = aside.file;
     return true;
 }
 

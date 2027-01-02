@@ -3,7 +3,8 @@ import QtQuick
 // B9 (F057): asks whether the tabs that a crash left open should come back, when the start opened something else instead
 // (src/app/restore_offer.hpp). It asks with a notice like any other (DeleteFlow.qml), which stays until it is answered and never takes
 // the keyboard by itself. Closing the notice gives nothing up: the command "Restore tabs after an interruption" does the same for as long
-// as the window is open. Safe mode and --reset-settings start without those tabs, so a notice says where they are.
+// as the window is open. Safe mode and --reset-settings start without those tabs, so a notice says where they are. Another one says where
+// saved layout presets are that couldn't be read.
 Item {
     id: flow
     objectName: "workspaceRestore"
@@ -25,9 +26,14 @@ Item {
     function begin() {
         if (offer.safeMode) notices.keepWaitingNotice(qsTr("Safe mode starts without your folders, tabs and settings. They are kept, and come back when you start Glancelot as usual."), "info")
         else if (offer.resetFile.length > 0) notices.keepWaitingNotice(host.fillText(qsTr("Glancelot has started with its default settings, and without your folders and tabs. The settings from before are kept in “%1”."), [offer.resetFile]), "info")
+        tellPresets()
         if (offer.available) ask()
     }
+    function tellPresets() {
+        const text = offer.takePresetsText()
+        if (text.length > 0) notices.keepWaitingNotice(text, "info")
+    }
     Component.onCompleted: Qt.callLater(begin) // the notices are there by then
-    Connections { target: flow.offer; function onChanged() { flow.ask() } }
+    Connections { target: flow.offer; function onChanged() { flow.ask(); flow.tellPresets() } }
     Connections { target: viewer; function onViewCommand(id) { if (id === "workspace-restore") flow.offer.restore() } }
 }

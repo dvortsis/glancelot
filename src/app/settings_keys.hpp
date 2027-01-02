@@ -51,8 +51,18 @@ struct Imported {
     int layouts{};           // taken over
     int keptLayouts{};       // not taken over, because the one here is of a newer version
     int unreadableLayouts{}; // of another version, or no layouts at all
+    QString presetsFile;     // where the layout presets from before went, because they couldn't be read; empty: they could
 };
 bool importSettings(const QString& sourceFilePath, QString* error, Imported& imported); // glancelot::importSettings() with the details
+// PRESETS-UNREADABLE: the saved layout presets in the settings are something else than a list of presets. They go into a file of their own
+// beside the settings, and the list starts again without them. Without room for that file, they stay where they are.
+struct PresetsAside {
+    bool unreadable{};
+    QString file; // where they are now; empty: still in the settings
+};
+PresetsAside putPresetsAside(QJsonObject& settings); // within an edit. If that fails afterwards, the file has to go again
+PresetsAside putPresetsAside();                      // in an edit of its own, which only happens if there is something to do
+QString presetsAsideText(const QString& file);       // what the person is told
 // What an import reads of a file: at most one byte more than settings can have, so that a file that is too large is known by it.
 QByteArray importBytes(QIODevice& file);
 // Set while ViewerController::configurationReloaded tells of an import. The panes of an open window stay as they are then: an imported

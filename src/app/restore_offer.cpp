@@ -28,6 +28,12 @@ void RestoreOffer::settingsReset(const QString& movedTo) {
     emit changed();
 }
 
+void RestoreOffer::presetsAside(const QString& text) {
+    presetsText_ = text;
+    emit changed();
+}
+QString RestoreOffer::takePresetsText() { return std::exchange(presetsText_, {}); }
+
 // The question comes once the person has arrived where they wanted to go, never while that is still being opened.
 void RestoreOffer::look() {
     if (tabs_.isEmpty()) return; // nearly always

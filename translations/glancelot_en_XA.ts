@@ -1177,16 +1177,16 @@
         <translation>[À ñéwér vérsîõñ õf Glàñçélõt sàvéd à prését wîth thàt ñàmé. Çhõõsé àñõthér ñàmé.]</translation>
     </message>
     <message>
-        <source>Saved layout presets are unreadable and were preserved; reset settings to save new presets.</source>
-        <translation>[Sàvéd làýõût préséts àré ûñréàdàblé àñd wéré présérvéd; rését séttîñgs tõ sàvé ñéw préséts.]</translation>
-    </message>
-    <message>
         <source>A display workspace preset already uses that name. Choose another name.</source>
         <translation>[À dîsplàý wõrkspàçé prését àlréàdý ûsés thàt ñàmé. Çhõõsé àñõthér ñàmé.]</translation>
     </message>
     <message>
         <source>A newer version of Glancelot saved that preset; it was preserved and not applied.</source>
         <translation>[À ñéwér vérsîõñ õf Glàñçélõt sàvéd thàt prését; ît wàs présérvéd àñd ñõt àpplîéd.]</translation>
+    </message>
+    <message>
+        <source>The preset wasn&apos;t saved: the presets from before can&apos;t be read, and there is no room to keep them elsewhere. Check “%1”, then try again.</source>
+        <translation>[Thé prését wàsñ&apos;t sàvéd: thé préséts frõm béfõré çàñ&apos;t bé réàd, àñd théré îs ñõ rõõm tõ kéép thém élséwhéré. Çhéçk “%1”, théñ trý àgàîñ.]</translation>
     </message>
 </context>
 <context>
@@ -4151,6 +4151,10 @@
     <message>
         <source>The marks of this folder are still being read. Try again in a moment.</source>
         <translation>[Thé màrks õf thîs fõldér àré stîll béîñg réàd. Trý àgàîñ îñ à mõméñt.]</translation>
+    </message>
+    <message>
+        <source>Your saved layout presets couldn&apos;t be read, so the list starts again without them. They are kept in “%1”.</source>
+        <translation>[Ýõûr sàvéd làýõût préséts çõûldñ&apos;t bé réàd, sõ thé lîst stàrts àgàîñ wîthõût thém. Théý àré képt îñ “%1”.]</translation>
     </message>
 </context>
 <context>

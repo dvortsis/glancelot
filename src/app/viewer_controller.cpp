@@ -1012,6 +1012,7 @@ struct ViewerController::Private {
         if (result.code==SettingsStatus::Unreadable) { status=QCoreApplication::translate("Status","Settings could not be read; defaults are active."); return; }
         if (!result.ok()) { status=QCoreApplication::translate("Status","Settings are invalid or from a newer version; defaults are active. Start Glancelot with --reset-settings to set a damaged file aside."); return; }
         if (result.recovered) status=QCoreApplication::translate("Status","Settings were damaged; your last saved copy was restored.");
+        if (const auto aside=glancelot::settings_detail::putPresetsAside();!aside.file.isEmpty())restoreOffer.presetsAside(glancelot::settings_detail::presetsAsideText(aside.file));
         const auto resolvedBindings=glancelot::resolveCommandBindings(object.value("bindings").toObject());
         if(resolvedBindings.valid)confirmedBindings=bindings=resolvedBindings.effective;
         else status=resolvedBindings.error;
@@ -3472,6 +3473,7 @@ bool ViewerController::importSettings(const QString& sourceFilePath) {
     if (imported.unreadableLayouts && !imported.layouts && !imported.keptLayouts) add(QCoreApplication::translate("Status", "The pane layouts in the file couldn't be read, so yours stayed."));
     else if (imported.unreadableLayouts) add(QCoreApplication::translate("Status", "Some pane layouts in the file couldn't be read, so yours stayed."));
     if (imported.layouts) add(QCoreApplication::translate("Status", "Imported pane layouts apply from the next window on."));
+    if (!imported.presetsFile.isEmpty()) add(glancelot::settings_detail::presetsAsideText(imported.presetsFile));
     add(QCoreApplication::translate("Status", "Favorites, open tabs and display settings stay as they are on this computer."));
     {
         const QScopedValueRollback announced(glancelot::settings_detail::importAnnounced, true);
