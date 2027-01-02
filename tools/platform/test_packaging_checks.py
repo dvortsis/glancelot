@@ -1,5 +1,6 @@
-"""The packaging steps for the TIFF plugin and the check of its source archives, on made-up files. No network."""
+"""The packaging steps for the TIFF plugin, the check of its source archives and the notices, on made-up files. No network."""
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -9,6 +10,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
+import notices
 import stage_linux
 
 REPO = Path(__file__).resolve().parents[2]
@@ -148,6 +150,81 @@ message(STATUS "accepted")
     def test_a_file_that_does_not_match_is_not_kept(self):
         accepted, _, archive = self.verify(self.CHANGED, None)
         self.assertEqual((accepted, archive.exists()), (False, False))
+
+
+class NoticeTests(Folder):
+    """A package with two made-up Qt libraries. The first one has a part inside it, which has a part of its own."""
+
+    COMMERCIAL = "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-3.0-only"
+
+    def setUp(self):
+        super().setUp()
+        self.root = self.work / "package"
+        bundled, source = "SPDXRef-Package-qtbase-qt-bundled-3rdparty-module-BundledMade", "SPDXRef-Package-qtbase-qt-3rdparty-sources-Core-Attribution-up"
+        self.document = {
+            "packages": [
+                {"SPDXID": "core", "name": "Core", "versionInfo": "6.8.3", "licenseConcluded": self.COMMERCIAL, "copyrightText": "Copyright Qt"},
+                {"SPDXID": "plugin", "name": "Plugin", "versionInfo": "6.8.3", "licenseConcluded": self.COMMERCIAL, "copyrightText": "Copyright Qt"},
+                {"SPDXID": bundled, "name": "BundledMade", "versionInfo": "1.2", "licenseConcluded": "BSD-3-Clause", "copyrightText": "Copyright Made Inc.\nand others"},
+                {"SPDXID": source, "name": "Core_Attribution_up", "versionInfo": "unknown", "licenseConcluded": "LicenseRef-Up", "copyrightText": "Copyright Up"},
+                {"SPDXID": "SPDXRef-Package-qtbase-system-3rdparty-System", "name": "System", "licenseConcluded": "NOASSERTION"}],
+            "files": [{"SPDXID": "f1", "fileName": "./lib/libQt6Core.so.6.8.3"}, {"SPDXID": "f2", "fileName": "./plugins/made/up.dll"}],
+            "hasExtractedLicensingInfos": [{"licenseId": "LicenseRef-Up", "extractedText": "the text of a made-up licence"},
+                                           {"licenseId": "LicenseRef-Qt-Commercial", "extractedText": "not for us"}],
+            "relationships": [
+                {"spdxElementId": "core", "relationshipType": "CONTAINS", "relatedSpdxElement": "f1"},
+                {"spdxElementId": "plugin", "relationshipType": "CONTAINS", "relatedSpdxElement": "f2"},
+                {"spdxElementId": "core", "relationshipType": "DEPENDS_ON", "relatedSpdxElement": "SPDXRef-Package-qtbase-system-3rdparty-System"},
+                {"spdxElementId": "core", "relationshipType": "DEPENDS_ON", "relatedSpdxElement": bundled},
+                {"spdxElementId": "plugin", "relationshipType": "DEPENDS_ON", "relatedSpdxElement": "DocumentRef-qtbase:core"},
+                {"spdxElementId": bundled, "relationshipType": "DEPENDS_ON", "relatedSpdxElement": "DocumentRef-qtbase:" + source}]}
+        self.write("package/qt/lib/libQt6Core.so.6", "\x7fELF made up")
+        self.write("package/plugins/made/up.dll", "MZ made up")
+        self.write("package/bin/glancelot", "\x7fELF made up")
+        self.write("package/README.md", "not a program")
+
+    def notices(self, complete=False):
+        self.write("package/qt-sbom/made-up.spdx.json", json.dumps(self.document))
+        missing = notices.write(self.root, complete)
+        return missing, (self.root / "licenses/COMPONENTS.md").read_text(encoding="utf-8")
+
+    def test_every_file_and_the_parts_inside_it(self):
+        missing, text = self.notices(complete=True)
+        self.assertEqual(missing, [])
+        for line in ("| `qt/lib/libQt6Core.so.6` | Qt | 6.8.3 | LGPL-3.0-only OR GPL-3.0-only |", "| `plugins/made/up.dll` | Qt | 6.8.3 | LGPL-3.0-only OR GPL-3.0-only |",
+                     "| `bin/glancelot` | Glancelot |  | GPL-3.0-or-later |", "### Made 1.2", "    Copyright Made Inc.", "    and others", "### up", "    Copyright Up"):
+            self.assertIn(line, text.splitlines())
+        self.assertEqual(text.count("In: `libQt6Core.so.6`\n"), 2)
+        self.assertNotIn("README", text)
+        self.assertNotIn("System", text)
+        self.assertEqual({path.name for path in (self.root / "licenses").iterdir()}, {"COMPONENTS.md", "BSD-3-Clause.txt", "LGPL-3.0-only.txt", "LicenseRef-Up.txt"})
+        self.assertEqual((self.root / "licenses/LicenseRef-Up.txt").read_text(), "the text of a made-up licence\n")
+
+    def test_a_program_file_without_an_entry_stops_the_package(self):
+        self.write("package/bin/unheard-of.dll", "MZ made up")
+        with self.assertRaisesRegex(ValueError, "no notice entry for: bin/unheard-of.dll$"):
+            self.notices()
+        self.assertFalse((self.root / "licenses").exists())
+
+    def test_a_missing_text_stops_only_a_release(self):
+        self.document["packages"][2]["licenseConcluded"] = "BSD-3-Clause AND Made-Up-1.0"
+        with self.assertRaisesRegex(ValueError, "Made-Up-1.0"):
+            self.notices(complete=True)
+        missing, text = self.notices()
+        self.assertEqual(missing, ["Made-Up-1.0"])
+        self.assertIn("**This isn't a release: these texts are still missing:** Made-Up-1.0", text)
+
+    def test_a_licence_that_nobody_confirmed_stops_a_release(self):
+        self.write("package/bin/msvcp140.dll", "MZ made up")
+        with self.assertRaisesRegex(ValueError, "NOASSERTION"):
+            self.notices(complete=True)
+
+    def test_licence_expressions(self):
+        for expression, used, missing in (("A", "A", ""), ("X", "", "X"), ("X OR A", "A", ""), ("X OR Y", "", "X"), ("A AND X", "A", "X"),
+                                          ("LicenseRef-Qt-Commercial OR B OR A", "B", ""), ("(X OR A) AND B", "AB", ""), ("A WITH X", "A", "X"), ("X AND A OR B", "B", "")):
+            self.assertEqual(notices.licences(expression, {"A", "B"}), (set(used), set(missing)), expression)
+        with self.assertRaises(ValueError):
+            notices.licences("LicenseRef-Qt-Commercial", {"LicenseRef-Qt-Commercial"})
 
 
 if __name__ == "__main__":

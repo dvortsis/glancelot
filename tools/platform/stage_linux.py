@@ -8,7 +8,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 from artifacts import MARKER, archive, encoded, require, seal, verify_tree
-from collect_build import check_image_plugins, collect, tiff_sources
+from collect_build import cache_values, check_image_plugins, collect, tiff_sources
+import notices
 import qt_sbom
 
 
@@ -128,6 +129,7 @@ exec "$here/bin/glancelot" "$@"
         "runtime_baseline": "ubuntu-24.04-x86_64-x11", "qt_deployment": "materialized_transitive_sonames",
         "native_wayland": "not_in_this_toolkit"}))
     shutil.copy2(repo / "tools/platform/LINUX-PACKAGE.md", root / "LINUX-PACKAGE.md")
+    notices.write(root, complete=cache_values(build / "CMakeCache.txt").get("GLANCELOT_BUILD_KIND") == "release")
     (root / MARKER).write_bytes(b"1\n")
     (output / "build-info.json").write_bytes(encoded(info))
     seal(root, None, info, "linux-x86_64", epoch, ["bin/glancelot", "bin/glancelot-decoder", "Glancelot.sh"],

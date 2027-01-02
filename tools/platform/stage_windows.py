@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 from artifacts import MARKER, MAX_MANIFEST, archive, digest_file, encoded, read_limited, require, seal, verify_tree
 from collect_build import cache_values, collect, tiff_sources
+import notices
 import qt_sbom
 
 
@@ -45,6 +46,7 @@ def stage(repo, build, qt, deployed, output, epoch, source_identity=None):
     shutil.copy2(repo / "assets/fonts/geist/OFL.txt", root / "Geist-OFL.txt")
     qt_sbom.write(qt / "sbom", root / "plugins/imageformats/qtiff.dll", tiff_sources(build), root / "qt-sbom")
     require(any((root / "qt-sbom").glob("*.spdx.json")), "Qt SBOM absent")
+    notices.write(root, complete=cache_values(build / "CMakeCache.txt").get("GLANCELOT_BUILD_KIND") == "release")
     (root / MARKER).write_bytes(b"1\n")
     (output / "build-info.json").write_bytes(encoded(info))
     manifest = seal(root, None if identity else repo, info, "windows-x86_64", epoch,

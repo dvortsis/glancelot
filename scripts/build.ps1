@@ -64,6 +64,8 @@ if ($Package) {
     Copy-Item -LiteralPath 'assets\fonts\geist\OFL.txt' -Destination 'dist\Glancelot\Geist-OFL.txt'
     & python tools\platform\qt_sbom.py --qt-sbom (Join-Path $QtRoot 'sbom') --plugin 'dist\Glancelot\plugins\imageformats\qtiff.dll' --sources (Join-Path $BuildDir 'tiff-sources.json') --output 'dist\Glancelot\qt-sbom'
     if ($LASTEXITCODE -ne 0) { throw 'Writing the Qt SBOM failed.' }
+    & python tools\platform\notices.py 'dist\Glancelot'
+    if ($LASTEXITCODE -ne 0) { throw 'Writing the notices failed.' }
     if (Test-Path 'dist\Glancelot.zip') { Remove-Item -LiteralPath (Join-Path $repoRoot 'dist\Glancelot.zip') }
     Compress-Archive -Path 'dist\Glancelot\*' -DestinationPath 'dist\Glancelot.zip'
 }
