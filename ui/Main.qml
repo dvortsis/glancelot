@@ -112,6 +112,11 @@ ApplicationWindow {
     // The message belongs to that photo. In the Both view the preview may show another item, or none. A re-read of the photo
     // ("loading") keeps the message, so it does not blink.
     readonly property bool changedShown: changedUnread && paneAvailable("preview") && (previewState === "" || (previewState === "loading" && pathKey(previewSubject) === pathKey(changedPath)))
+    // INCOMPLETE-PHOTO: what is missing of the photo on screen. It goes and comes with that photo, and with the bars while a
+    // slideshow runs or only the photo is shown. The two messages that ask for something have the place first.
+    readonly property bool incompleteShown: viewer.recovery.incomplete && !changedUnread && !viewer.recovery.folderLost && !gridMode && !comparing
+        && paneAvailable("preview") && (hudVisible || !(slideshowOn || focusMode))
+        && (previewState === "" || (previewState === "loading" && pathKey(previewSubject) === pathKey(viewer.filePath)))
     readonly property string previewSubject: combinedMode && previewFollowsCursor && paneAvailable("grid") && fileGrid.cursorRow >= 0 && !cursorWaits() ? fileGrid.pathAt(fileGrid.cursorRow) : viewer.filePath
     function pathKey(path) { const p = String(path).replace(/\\/g, "/"); return Qt.platform.os === "windows" ? p.toLowerCase() : p }
     function leafName(path) { const p = String(path).replace(/\\/g, "/").replace(/\/+$/, ""); return p.slice(p.lastIndexOf("/") + 1) }
@@ -1446,8 +1451,9 @@ ApplicationWindow {
             z: 2
             availableWidth: area.width - 2 * Theme.gapMd
             availableHeight: area.height - 2 * y0
-            text: app.plainStatus(app.changedStatus)
-            visible: app.changedShown && !app.comparing
+            calm: !app.changedUnread
+            text: calm ? qsTr("This photo is incomplete: part of its picture data is missing. Look for another copy of the file.") : app.plainStatus(app.changedStatus)
+            visible: (app.changedShown && !app.comparing) || app.incompleteShown
             ownTabOrder: app.combinedMode
             onKeyboardLeft: forward => { if (forward) app.focusAfterPreview(); else canvas.forceActiveFocus(Qt.BacktabFocusReason) }
         }

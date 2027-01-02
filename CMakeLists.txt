@@ -419,6 +419,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/B9Tests.cmake) # B9 (F057)
   include(cmake/PersistedFormatTests.cmake) # F6
   include(cmake/AdobeRgbTests.cmake) # ADOBE-RGB-EXIF
+  include(cmake/IncompletePhotoTests.cmake) # INCOMPLETE-PHOTO
   include(cmake/UnreadablePresetsTests.cmake) # PRESETS-UNREADABLE
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

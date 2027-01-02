@@ -290,10 +290,12 @@ Granted by the lead for D1B. It adds to the protocol and to the limits; the rule
 - **A photo that can't be decoded in full** keeps its Fit, with the status "Scaled preview: the photo is too large to be shown in full detail." No Full decode of it is started while it is on screen.
 - **Damaged or unknown.** Content that starts like a supported format but can't be read is reported as damaged. Only other content gets the list of supported formats.
 
-### Protocol versions 4 and 5
+### Protocol versions 4, 5 and 7
 
 - **Version 4 (SHOWN-FILE-IDENTITY).** `decoded` adds `"seen"`, the identity of the file that was read. It is an empty object if the file changed while it was read.
 - **Version 5 (D2).** The new argument `--capabilities`, alone: the worker opens no file, answers once with `{"phase": "capabilities", "formats", "missing", "qt"}` and ends. In `decoded`, `"color"` has a text of its own for a CMYK photo without a usable profile (`kPlainInk`).
+
+- **Version 7 (INCOMPLETE-PHOTO).** `decoded` adds `"incomplete"`: a part of the picture's data isn't in the file, and what there is of it is shown. It comes from what the codecs say (`picture_end.hpp`) or from the file's own numbers, never from the pixels: JPEG, GIF (its first picture) and uncompressed BMP. PNG, WebP and TIFF can't be read then, and the error ends with `kEndsEarly`. One without a readable size ends with `kNoValidSize`. TGA, WBMP, icons and run-length BMP files can't tell. Of a RAW file only the preview is read, so nothing is said about it. Thumbnails don't ask.
 
 ### Decoder ahead (DECODER-AHEAD, protocol version 6)
 

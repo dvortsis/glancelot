@@ -1945,6 +1945,10 @@
         <source>Reading the marks…</source>
         <translation>[Réàdîñg thé màrks…]</translation>
     </message>
+    <message>
+        <source>This photo is incomplete: part of its picture data is missing. Look for another copy of the file.</source>
+        <translation>[Thîs phõtõ îs îñçõmplété: pàrt õf îts pîçtûré dàtà îs mîssîñg. Lõõk fõr àñõthér çõpý õf thé fîlé.]</translation>
+    </message>
 </context>
 <context>
     <name>MetadataHud</name>
@@ -4155,6 +4159,14 @@
     <message>
         <source>Your saved layout presets couldn&apos;t be read, so the list starts again without them. They are kept in “%1”.</source>
         <translation>[Ýõûr sàvéd làýõût préséts çõûldñ&apos;t bé réàd, sõ thé lîst stàrts àgàîñ wîthõût thém. Théý àré képt îñ “%1”.]</translation>
+    </message>
+    <message>
+        <source>This photo can&apos;t be shown, because its file ends too early. Copy or download it again, or try another copy.</source>
+        <translation>[Thîs phõtõ çàñ&apos;t bé shõwñ, béçàûsé îts fîlé éñds tõõ éàrlý. Çõpý õr dõwñlõàd ît àgàîñ, õr trý àñõthér çõpý.]</translation>
+    </message>
+    <message>
+        <source>This photo can&apos;t be shown, because its size can&apos;t be read. The file is damaged. Try another copy of it.</source>
+        <translation>[Thîs phõtõ çàñ&apos;t bé shõwñ, béçàûsé îts sîzé çàñ&apos;t bé réàd. Thé fîlé îs dàmàgéd. Trý àñõthér çõpý õf ît.]</translation>
     </message>
 </context>
 <context>
@@ -6947,6 +6959,14 @@
         <source>Glancelot is still waiting for a drive that isn&apos;t answering. Check that the drive is connected, then try again.</source>
         <translation>[Glàñçélõt îs stîll wàîtîñg fõr à drîvé thàt îsñ&apos;t àñswérîñg. Çhéçk thàt thé drîvé îs çõññéçtéd, théñ trý àgàîñ.]</translation>
     </message>
+    <message>
+        <source>This photo can&apos;t be shown, because its file ends too early. Try another copy of it.</source>
+        <translation>[Thîs phõtõ çàñ&apos;t bé shõwñ, béçàûsé îts fîlé éñds tõõ éàrlý. Trý àñõthér çõpý õf ît.]</translation>
+    </message>
+    <message>
+        <source>This photo can&apos;t be shown, because its size can&apos;t be read. The file is damaged.</source>
+        <translation>[Thîs phõtõ çàñ&apos;t bé shõwñ, béçàûsé îts sîzé çàñ&apos;t bé réàd. Thé fîlé îs dàmàgéd.]</translation>
+    </message>
 </context>
 <context>
     <name>CompareFlow</name>
@@ -7139,6 +7159,18 @@
     <message>
         <source>Shows the preview inside the file. The RAW data can have more detail.</source>
         <translation>[Shõws thé prévîéw îñsîdé thé fîlé. Thé RÀW dàtà çàñ hàvé mõré détàîl.]</translation>
+    </message>
+    <message>
+        <source>Incomplete: part of its picture data is missing</source>
+        <translation>[Îñçõmplété: pàrt õf îts pîçtûré dàtà îs mîssîñg]</translation>
+    </message>
+    <message>
+        <source>Incomplete</source>
+        <translation>[Îñçõmplété]</translation>
+    </message>
+    <message>
+        <source>Part of the picture data is missing. Look for another copy of the file.</source>
+        <translation>[Pàrt õf thé pîçtûré dàtà îs mîssîñg. Lõõk fõr àñõthér çõpý õf thé fîlé.]</translation>
     </message>
 </context>
 <context>

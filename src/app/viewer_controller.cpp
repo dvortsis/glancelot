@@ -272,6 +272,7 @@ struct ViewerController::Private {
         viewer.contents=[](const QString& file,const glancelot::detail::DecodeClient::Result& result){return contentsOf(file,result);};
         viewer.cachedContents=[](const QString& file,const QString& sourceToken){return contentsOf(file,sourceToken);};
         viewer.seen=[this]{return shownSeen;};
+        viewer.incomplete=[this]{return shownFacts.incomplete;};
         viewer.neighbour=[this](const QString& from,int direction,const std::function<bool(const QString&)>& wanted){return neighbour(from,direction,wanted);};
         viewer.cacheChanged=[this]{notifyCacheChanged();notifyIoStatsChanged();};
         viewer.slot=[this]{return slot;};
@@ -1417,6 +1418,10 @@ struct ViewerController::Private {
             return QCoreApplication::translate("Status","This RAW file has no preview that Glancelot can show, or it is damaged. Try another copy of the file.");
         if(has("alpha supports"))
             return QCoreApplication::translate("Status","This file isn't a photo Glancelot can read. It may be damaged, or its name may have the wrong extension.");
+        if(has(glancelot::detail::kEndsEarly))
+            return QCoreApplication::translate("Status","This photo can't be shown, because its file ends too early. Copy or download it again, or try another copy.");
+        if(has(glancelot::detail::kNoValidSize))
+            return QCoreApplication::translate("Status","This photo can't be shown, because its size can't be read. The file is damaged. Try another copy of it.");
         if(has("decode failed"))
             return QCoreApplication::translate("Status","This photo is damaged or incomplete. Try another copy of the file.");
         return unexpectedReason();
@@ -1486,6 +1491,7 @@ struct ViewerController::Private {
         facts.folderDenied=tab==Tab::Unavailable&&unavailableDenied;
         facts.onlyHidden=nav.snapshot().files.empty()&&nav.order()&&nav.order()->leftOut;
         facts.blank=path.isEmpty()&&(tab!=Tab::Unavailable||!recoveryUx.newest().own()); // an unavailable tab stays on screen while it is tried again
+        facts.incomplete=shownFacts.incomplete&&showsCurrentPath();
         recoveryUx.set(facts);
     }
     // After the watcher's look. The drive may turn out to be away only when the error is on screen already, and a photo that failed for
