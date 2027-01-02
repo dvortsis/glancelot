@@ -1862,6 +1862,10 @@
         <translation>[Théré àré ñõ tàbs tõ réstõré.]</translation>
     </message>
     <message>
+        <source>There are no marks that wait to be saved.</source>
+        <translation>[Théré àré ñõ màrks thàt wàît tõ bé sàvéd.]</translation>
+    </message>
+    <message>
         <source>Comparing photos</source>
         <translation>[Çõmpàrîñg phõtõs]</translation>
     </message>
@@ -5991,6 +5995,10 @@
         <translation>[Ýõûr màrks fõr %1 àñd %2 õthér phõtõs àré sàvéd. Glàñçélõt çõûldñ&apos;t çhéçk thé éàrlîér sîdéçàr fîlés fõr çhàñgés õf àñõthér prõgràm, sõ théý àré képt bésîdé thé ñéw õñés: %3.]</translation>
     </message>
     <message>
+        <source>Checking the photos…</source>
+        <translation>[Çhéçkîñg thé phõtõs…]</translation>
+    </message>
+    <message>
         <source>Too many changes are waiting to be saved. Try again in a moment.</source>
         <translation>[Tõõ màñý çhàñgés àré wàîtîñg tõ bé sàvéd. Trý àgàîñ îñ à mõméñt.]</translation>
     </message>
@@ -6001,6 +6009,102 @@
     <message>
         <source>Some ratings couldn&apos;t be saved</source>
         <translation>[Sõmé ràtîñgs çõûldñ&apos;t bé sàvéd]</translation>
+    </message>
+    <message>
+        <source>The mark for %1 in “%2” wasn&apos;t saved when Glancelot closed.</source>
+        <translation>[Thé màrk fõr %1 îñ “%2” wàsñ&apos;t sàvéd whéñ Glàñçélõt çlõséd.]</translation>
+    </message>
+    <message>
+        <source>The marks for %1 in “%2” weren&apos;t saved when Glancelot closed.</source>
+        <translation>[Thé màrks fõr %1 îñ “%2” wéréñ&apos;t sàvéd whéñ Glàñçélõt çlõséd.]</translation>
+    </message>
+    <message>
+        <source>The marks for %1 photos in “%2” weren&apos;t saved when Glancelot closed.</source>
+        <translation>[Thé màrks fõr %1 phõtõs îñ “%2” wéréñ&apos;t sàvéd whéñ Glàñçélõt çlõséd.]</translation>
+    </message>
+    <message>
+        <source>The marks for %1 photos in “%2” and other folders weren&apos;t saved when Glancelot closed.</source>
+        <translation>[Thé màrks fõr %1 phõtõs îñ “%2” àñd õthér fõldérs wéréñ&apos;t sàvéd whéñ Glàñçélõt çlõséd.]</translation>
+    </message>
+    <message>
+        <source>It is from %1.</source>
+        <translation>[Ît îs frõm %1.]</translation>
+    </message>
+    <message>
+        <source>They are from %1.</source>
+        <translation>[Théý àré frõm %1.]</translation>
+    </message>
+    <message>
+        <source>There was no room for 1 older mark.</source>
+        <translation>[Théré wàs ñõ rõõm fõr 1 õldér màrk.]</translation>
+    </message>
+    <message>
+        <source>There was no room for %L1 older marks.</source>
+        <translation>[Théré wàs ñõ rõõm fõr %L1 õldér màrks.]</translation>
+    </message>
+    <message>
+        <source>The sidecar file of %1 has been changed since, so the photo keeps the marks that it has now.</source>
+        <translation>[Thé sîdéçàr fîlé õf %1 hàs bééñ çhàñgéd sîñçé, sõ thé phõtõ kééps thé màrks thàt ît hàs ñõw.]</translation>
+    </message>
+    <message>
+        <source>The sidecar files of these photos have been changed since, so they keep the marks that they have now: %1.</source>
+        <translation>[Thé sîdéçàr fîlés õf thésé phõtõs hàvé bééñ çhàñgéd sîñçé, sõ théý kéép thé màrks thàt théý hàvé ñõw: %1.]</translation>
+    </message>
+    <message>
+        <source>Glancelot can&apos;t tell whether %1 has been marked again since. Mark the photo again to decide.</source>
+        <translation>[Glàñçélõt çàñ&apos;t téll whéthér %1 hàs bééñ màrkéd àgàîñ sîñçé. Màrk thé phõtõ àgàîñ tõ déçîdé.]</translation>
+    </message>
+    <message>
+        <source>Glancelot can&apos;t tell whether these photos have been marked again since: %1. Mark them again to decide.</source>
+        <translation>[Glàñçélõt çàñ&apos;t téll whéthér thésé phõtõs hàvé bééñ màrkéd àgàîñ sîñçé: %1. Màrk thém àgàîñ tõ déçîdé.]</translation>
+    </message>
+    <message>
+        <source>%1 isn&apos;t in its folder any more.</source>
+        <translation>[%1 îsñ&apos;t îñ îts fõldér àñý mõré.]</translation>
+    </message>
+    <message>
+        <source>These photos aren&apos;t in their folders any more: %1.</source>
+        <translation>[Thésé phõtõs àréñ&apos;t îñ théîr fõldérs àñý mõré: %1.]</translation>
+    </message>
+    <message>
+        <source>%1 has changed since and may be another photo.</source>
+        <translation>[%1 hàs çhàñgéd sîñçé àñd màý bé àñõthér phõtõ.]</translation>
+    </message>
+    <message>
+        <source>These photos have changed since and may be other ones: %1.</source>
+        <translation>[Thésé phõtõs hàvé çhàñgéd sîñçé àñd màý bé õthér õñés: %1.]</translation>
+    </message>
+    <message>
+        <source>%1 can&apos;t be read now.</source>
+        <translation>[%1 çàñ&apos;t bé réàd ñõw.]</translation>
+    </message>
+    <message>
+        <source>These photos can&apos;t be read now: %1.</source>
+        <translation>[Thésé phõtõs çàñ&apos;t bé réàd ñõw: %1.]</translation>
+    </message>
+    <message>
+        <source>Glancelot keeps the mark that it couldn&apos;t save and asks again at the next start.</source>
+        <translation>[Glàñçélõt kééps thé màrk thàt ît çõûldñ&apos;t sàvé àñd àsks àgàîñ àt thé ñéxt stàrt.]</translation>
+    </message>
+    <message>
+        <source>Glancelot keeps the marks that it couldn&apos;t save and asks again at the next start.</source>
+        <translation>[Glàñçélõt kééps thé màrks thàt ît çõûldñ&apos;t sàvé àñd àsks àgàîñ àt thé ñéxt stàrt.]</translation>
+    </message>
+    <message>
+        <source>These marks are saved already.</source>
+        <translation>[Thésé màrks àré sàvéd àlréàdý.]</translation>
+    </message>
+    <message>
+        <source>The mark for %1 is being saved.</source>
+        <translation>[Thé màrk fõr %1 îs béîñg sàvéd.]</translation>
+    </message>
+    <message>
+        <source>The marks for %1 photos are being saved.</source>
+        <translation>[Thé màrks fõr %1 phõtõs àré béîñg sàvéd.]</translation>
+    </message>
+    <message>
+        <source>This mark is saved already.</source>
+        <translation>[Thîs màrk îs sàvéd àlréàdý.]</translation>
     </message>
     <message>
         <source>The session didn&apos;t end, because some ratings couldn&apos;t be saved. Close the notice about them, then end it again.</source>
@@ -6070,12 +6174,20 @@
         <translation>[Thé màrks õf %1 phõtõs àréñ&apos;t sàvéd ýét.]</translation>
     </message>
     <message>
+        <source>The drive is very slow or isn&apos;t answering. If you close Glancelot now, it offers to save them at the next start.</source>
+        <translation>[Thé drîvé îs vérý slõw õr îsñ&apos;t àñswérîñg. Îf ýõû çlõsé Glàñçélõt ñõw, ît õfférs tõ sàvé thém àt thé ñéxt stàrt.]</translation>
+    </message>
+    <message>
         <source>Glancelot closes by itself as soon as they are. If you close it now, they may be lost.</source>
         <translation>[Glàñçélõt çlõsés bý îtsélf às sõõñ às théý àré. Îf ýõû çlõsé ît ñõw, théý màý bé lõst.]</translation>
     </message>
     <message>
         <source>The drive is very slow or isn&apos;t answering. If you close Glancelot now, they may be lost.</source>
         <translation>[Thé drîvé îs vérý slõw õr îsñ&apos;t àñswérîñg. Îf ýõû çlõsé Glàñçélõt ñõw, théý màý bé lõst.]</translation>
+    </message>
+    <message>
+        <source>Glancelot closes by itself as soon as they are. If you close it now, it offers to save them at the next start.</source>
+        <translation>[Glàñçélõt çlõsés bý îtsélf às sõõñ às théý àré. Îf ýõû çlõsé ît ñõw, ît õfférs tõ sàvé thém àt thé ñéxt stàrt.]</translation>
     </message>
 </context>
 <context>
@@ -7138,6 +7250,57 @@
     <message>
         <source>, selected to compare</source>
         <translation>[, séléçtéd tõ çõmpàré]</translation>
+    </message>
+</context>
+<context>
+    <name>KeptMarks</name>
+    <message>
+        <source>A file with marks that weren&apos;t saved is damaged, so Glancelot can&apos;t use it. It is still in the settings folder, as “%1”.</source>
+        <translation>[À fîlé wîth màrks thàt wéréñ&apos;t sàvéd îs dàmàgéd, sõ Glàñçélõt çàñ&apos;t ûsé ît. Ît îs stîll îñ thé séttîñgs fõldér, às “%1”.]</translation>
+    </message>
+    <message>
+        <source>Save it now</source>
+        <translation>[Sàvé ît ñõw]</translation>
+    </message>
+    <message>
+        <source>Save them now</source>
+        <translation>[Sàvé thém ñõw]</translation>
+    </message>
+    <message>
+        <source>Save the mark now</source>
+        <translation>[Sàvé thé màrk ñõw]</translation>
+    </message>
+    <message>
+        <source>Save the marks now</source>
+        <translation>[Sàvé thé màrks ñõw]</translation>
+    </message>
+    <message>
+        <source>Glancelot keeps this mark and asks again at the next start.</source>
+        <translation>[Glàñçélõt kééps thîs màrk àñd àsks àgàîñ àt thé ñéxt stàrt.]</translation>
+    </message>
+    <message>
+        <source>Glancelot keeps these marks and asks again at the next start.</source>
+        <translation>[Glàñçélõt kééps thésé màrks àñd àsks àgàîñ àt thé ñéxt stàrt.]</translation>
+    </message>
+    <message>
+        <source>Marks that weren&apos;t saved</source>
+        <translation>[Màrks thàt wéréñ&apos;t sàvéd]</translation>
+    </message>
+    <message>
+        <source>If you discard it, you can&apos;t get it back.</source>
+        <translation>[Îf ýõû dîsçàrd ît, ýõû çàñ&apos;t gét ît bàçk.]</translation>
+    </message>
+    <message>
+        <source>If you discard them, you can&apos;t get them back.</source>
+        <translation>[Îf ýõû dîsçàrd thém, ýõû çàñ&apos;t gét thém bàçk.]</translation>
+    </message>
+    <message>
+        <source>Discard it</source>
+        <translation>[Dîsçàrd ît]</translation>
+    </message>
+    <message>
+        <source>Discard them</source>
+        <translation>[Dîsçàrd thém]</translation>
     </message>
 </context>
 <context>

@@ -257,6 +257,7 @@ int main(int argc,char** argv) {
     if(!intent.safeMode)viewer.keepDecoderReady(QDir(settingsNamespace).filePath("decoder-ahead.lock")); // DECODER-AHEAD
     if(!settingsMoved.isEmpty())qobject_cast<glancelot::RestoreOffer*>(viewer.workspaceRestore())->settingsReset(settingsMoved); // B9
     if(windowSlot)viewer.setWindowClaim(windowSlot->claimIdentity());
+    if(auto* culling=qobject_cast<glancelot::CullingController*>(viewer.culling()))culling->keepIn(glancelot::startup::resolveOriginalConfig(originalConfig)); // safe mode's own folder goes when it ends
     QObject::connect(&app,&QGuiApplication::aboutToQuit,&app,[&]{viewer.flushWindowPosition();});
     // If coordination was busy at startup, keep trying for a while instead of silently running without memory.
     QTimer slotRetry;slotRetry.setInterval(4000);int slotAttempts=0;
