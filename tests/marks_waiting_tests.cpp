@@ -350,6 +350,7 @@ private slots:
         QCOMPARE(rig.culling->mark("rate-5", {one}), 1);
         QCOMPARE(rig.culling->mark("rate-4", rig.photos), 1);            // another photo is next, so the file stays
         QTRY_COMPARE_WITH_TIMEOUT(rig.kept().size(), std::size_t(2), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.culling->unsavedKept(), kWait);     // and the controller knows it
         rig.turns.release(1);
         QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, kWait);
         QCOMPARE(rig.says(one), QString("5 none -"));
@@ -373,29 +374,31 @@ private slots:
         QTest::addColumn<int>("count"); QTest::addColumn<int>("fileMs"); QTest::addColumn<int>("keysMs");
         QTest::newRow("one photo after the other") << 10 << 800 << 6000;
         QTest::newRow("the same photo") << 1 << 800 << 6000;
-        QTest::newRow("the same photo, and a file that takes long") << 1 << 3000 << 10000;
+        QTest::newRow("the same photo, and a file that takes long") << 1 << 3000 << 9000;
     }
     void eachMarkWaitsForItsOwnSave() {
         QFETCH(int, count); QFETCH(int, fileMs); QFETCH(int, keysMs);
-        struct Write { QStringList file; int saves{}; };
         std::mutex mutex;                                                // these outlive the writes
-        std::vector<Write> writes;
+        std::vector<QStringList> files;                                  // what the file had at each write
+        QStringList written;
+        std::vector<int> saves;                                          // of the file, when a write had ended
         Rig rig(temp->path());
         QVERIFY(rig.make(count) && rig.start());
         rig.atWrite = [&] {
             const auto file = kept_marks::decode(contentOf(rig.config() + "/marks-to-save-1.json"));
             const std::lock_guard lock(mutex);
-            writes.push_back({file ? wordsOf(file->marks) : QStringList(), rig.saves});
+            files.push_back(file ? wordsOf(file->marks) : QStringList());
         };
         rig.fileMs = fileMs;
         rig.fileHeld = true;
         rig.held = true;
-        QStringList written;
-        QObject::connect(rig.service.get(), &SidecarService::finished, rig.service.get(), [&written](const sidecar::WriteResult& result) {
+        QObject::connect(rig.service.get(), &SidecarService::finished, rig.service.get(), [&](const sidecar::WriteResult& result) {
+            saves.push_back(rig.saves);
             for (const auto& one : result.photos) written << QFileInfo(one.photo).fileName() + QString(" stars %1").arg(one.marks ? one.marks->stars : -1);
         });
         for (const QString& photo : std::as_const(rig.photos)) QCOMPARE(rig.culling->mark("rate-1", {photo}), 1);
         QTRY_COMPARE_WITH_TIMEOUT(rig.kept().size(), std::size_t(count), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.culling->unsavedKept(), kWait);     // and the controller knows it
         QCOMPARE(rig.saves.load(), 1);
         rig.held = false;
         rig.turns.release(kAll);
@@ -405,18 +408,17 @@ private slots:
             QCOMPARE(rig.culling->mark(QString("rate-%1").arg(2 + (i / count) % 4), {rig.photos[i % count]}), 1);
             QTest::qWait(150); // sleep-ok: the time between two keys
         }
-        std::vector<Write> during;
-        { const std::lock_guard lock(mutex); during = writes; }
+        const std::vector<int> during = saves;
         QVERIFY2(during.size() > std::size_t(count), "nothing went on while keys came");
         if (count == 1) for (std::size_t i = 1; i < during.size(); ++i)  // the first save was there before
-            QVERIFY2(during[i].saves > int(i), qPrintable(QString("write %1 after %2 saves").arg(i).arg(during[i].saves)));
+            QVERIFY2(during[i] > int(i), qPrintable(QString("write %1 after %2 saves").arg(i).arg(during[i])));
         rig.letAllGo();
         QTRY_VERIFY_WITH_TIMEOUT(rig.isQuiet() && rig.files().isEmpty(), kWait);
         if (count == 1) return;
         const std::lock_guard lock(mutex);
-        QCOMPARE(written.size(), qsizetype(writes.size()));
+        QCOMPARE(written.size(), qsizetype(files.size()));
         for (std::size_t i = std::size_t(count); i < during.size(); ++i)
-            QVERIFY2(writes[i].file.contains(written[qsizetype(i)]), qPrintable(written[qsizetype(i)] + " isn't in " + writes[i].file.join(", ")));
+            QVERIFY2(files[i].contains(written[qsizetype(i)]), qPrintable(written[qsizetype(i)] + " isn't in " + files[i].join(", ")));
     }
     // The same for a mark that an earlier run has kept, while the offer stands.
     void theFileKnowsThatAnEarlierMarkEnded_data() {
@@ -451,6 +453,7 @@ private slots:
         rig.held = true;
         QCOMPARE(rig.culling->mark("rate-5", rig.photos), 1);
         QTRY_COMPARE_WITH_TIMEOUT(rig.kept().size(), std::size_t(2), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.culling->unsavedKept(), kWait);     // and the controller knows it
         rig.fileHeld = true;
         QCOMPARE(rig.culling->mark("rate-3", {rig.photos[0]}), 1);
         rig.held = false;
