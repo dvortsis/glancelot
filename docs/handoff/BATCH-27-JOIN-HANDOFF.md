@@ -130,11 +130,11 @@ All tests that came or changed with batches 25 to 27 were searched for paths tha
 | `b27`, `stop`, of `b7fac684` | 8 of 9 green: what shows the same box, bar or notices. Red was `cloud_files_ui`, at two new lines of its test: one looked for the text in the wrong window, one expected the bar with the pointer on the button and not on the photo. `4796cb76` corrects both |
 | `b27`, `stop`, of `e5f8bfdb` | 7 of 8 green: `cloud_files`, `culling_ui`, `lasting_notice_ui`, `batch26_join`, `batch27_join`, `input_layout_ui`, `keys_ui`. Red was `cloud_files_ui` in one row, "own window, main window in the photo view", and it was the test: it allowed no message in the main window. That window has no photo then and says by itself what it waits for, while the box is in the other window. `a3c18340` corrects it |
 | `b27`, `toast`, of `a3c18340` | 15 passed, 1 failed in `cloud_files_ui`. The same row got to its last check: the controls of the main window didn't hide again after the download |
-| `b27`, `diaghud`, of `a3c18340` | Printed why: the top bar of the main window counted as under the pointer, and nothing else kept the controls. The test had moved the pointer in the photo's own window only. Qt goes by the last place that each window was told of, and the test's platform doesn't say that the pointer has left a window, as a desktop does. So it was the test. It now moves the pointer in the main window too |
-| `b27`, `controls`, of the commit after that | Queued: `cloud_files_ui`. All green |
-| `b27`, `faults`, of `a3c18340` | Queued, seventeen faults: the eight of the join, and nine for the tables above. Red: all nine cases of `batch27_join`; `theyStayWhenTheSettingsCantBeWritten` and the three rows of `aStartPutsThemAside` in `unreadable_presets`; `path_writes`; `theJournalTellsACopyFromAMove`; `aSidecarThatGoesTakesItsRejectionAlong`; `aComparisonNamesIt`; `everyPlaceShowsItTheSameWay`; `theViewerLooksAheadOnlyAtPhotosThatAreHere`; in `nothingLiesOverTheDownload` the look "right to left"; and three rows of `aButtonStopsTheDownload`: "both" (the button left its place), "photo view" (the download didn't bring the controls), and "own window, main window in the photo view" (the controls went, with the condition of `b7fac684`) |
-| `b27`, `room`, of `a3c18340` | Queued: the box without room for larger numbers. Red: all four rows of `aButtonStopsTheDownload`, at the width of the text |
-| `b27`, `hud`, of `a3c18340` | Queued: the controls hide during a download. Red: both rows of `aButtonStopsTheDownload` with the photo view, at "the controls went during the download" |
+| `b27`, `diaghud`, of `a3c18340` | Printed why: the top bar of the main window counted as under the pointer, and nothing else kept the controls. The pointer of the offscreen platform starts at 10,10, which is on that bar, and only a move in the same window ends it. So it was the test. It also meant that the check "the controls went during the download" couldn't fail in the row "photo view". Both rows now move the pointer off the bars before the download, and check that it is off them (`ce1c9524`) |
+| `b27`, `toast`, of `ce1c9524` | Queued: `cloud_files`, `cloud_files_ui`, `render_reuse`. All green |
+| `b27`, `faults`, of `ce1c9524` | Queued, seventeen faults: the eight of the join, and nine for the tables above. Red: all nine cases of `batch27_join`; `theyStayWhenTheSettingsCantBeWritten` and the three rows of `aStartPutsThemAside` in `unreadable_presets`; `path_writes`; `theJournalTellsACopyFromAMove`; `aSidecarThatGoesTakesItsRejectionAlong`; `aComparisonNamesIt`; `everyPlaceShowsItTheSameWay`; `theViewerLooksAheadOnlyAtPhotosThatAreHere`; in `nothingLiesOverTheDownload` the look "right to left"; and three rows of `aButtonStopsTheDownload`: "both" (the button left its place), "photo view" (the download didn't bring the controls), and "own window, main window in the photo view" (the controls went, with the condition of `b7fac684`) |
+| `b27`, `room`, of `ce1c9524` | Queued: the box without room for larger numbers. Red: all four rows of `aButtonStopsTheDownload`, at the width of the text |
+| `b27`, `hud`, of `ce1c9524` | Queued: the controls hide during a download. Red: both rows of `aButtonStopsTheDownload` with the photo view, at "the controls went during the download" |
 
 In the earlier run with faults, the rows of `batch27_join` after the third failed only because a question had been left open. That was corrected, so this run is the first to show them by themselves.
 
@@ -194,6 +194,14 @@ In the earlier run with faults, the rows of `batch27_join` after the third faile
     fix: "The test waits until the button rests."
     fixed_in: "4cfcb2cd"
 
+  - id: pointer-that-starts-on-the-top-bar
+    match: "CloudFilesUiTests::aButtonStopsTheDownload: \\(own window, main window in the photo view\\) '\\(QMetaObject::invokeMethod\\(hide"
+    example: "test CloudFilesUiTests::aButtonStopsTheDownload: (own window, main window in the photo view) '(QMetaObject::invokeMethod(hide, \"triggered\"), !flag(h, \"hudVisible\"))' returned FALSE. ()"
+    cause: "The pointer of Qt's offscreen platform starts at 10,10. There is the top bar of the main window, and under the pointer it keeps the controls. The test moved the pointer only in the other window."
+    lesson: "The pointer of the offscreen platform starts at 10,10, so whatever lies there is hovered until a test moves it in that window. Move it away first, and check that, before a test of what hides or stays. Otherwise a check that something stays can't fail."
+    fix: "The test moves the pointer off the bars of the main window before the download."
+    fixed_in: "ce1c9524"
+
   - id: a-pane-names-its-photo-as-the-list-does
     match: "Batch27JoinTests::aHeldKeyPassesPhotosThatAreOnlyOnline: \\(compared photos\\) .*\\([A-Z]:|KeysUiTests::itGoesOnInAComparison: 'stands"
     example: "test Batch27JoinTests::aHeldKeyPassesPhotosThatAreOnlyOnline: (compared photos) '(down(key, true), place() == files.path(5))' returned FALSE. (C:\\Temp\\p6.png | C:/Temp/p2.png: | downloads: | notice: )"
@@ -223,7 +231,7 @@ In the earlier run with faults, the rows of `batch27_join` after the third faile
     example: "test CloudFilesTests::openingASyncedPhotoDownloadsIt: 'viewer->imageReady() && !viewer->loading()' returned FALSE. (open.png: This photo is only online, and the download wasn't allowed.)"
     cause: "Over SSH Windows lets a test register a sync folder and then refuses every download from it. Each test waited for its whole time."
     lesson: "A test that needs something of the system tries it once, in a small way, and skips with a word to look for when the system refuses. Any other error stays red."
-    fix: "The test program reads one small file first. SYNC-ROOT-REFUSED in the log means: run it on the desktop."
+    fix: "The test program reads one small file first. Without a desktop a refusal is a skip that begins with SYNC-ROOT-REFUSED. On a desktop it is red."
     fixed_in: "036c9822"
 ```
 
@@ -244,10 +252,10 @@ On the test machine's desktop the callback didn't come within 30 seconds. That i
 | Test | Now |
 |---|---|
 | `aSyncedDownloadCanBeStopped` | The reading process waits before Stop and is gone after it, asked through a handle of the test's own. Nothing is opened. Another photo, a local one, opens while the sync program still holds the first. The line `CANCEL-FETCH:` in the log says whether the callback came; it decides nothing |
-| All functions with `NEED_SYNC_ROOT` | The test reads one small file from its sync folder first. If Windows refuses it with one of the four codes that the worker calls "refused", they are skipped with **`SYNC-ROOT-REFUSED`**. If the folder can't be registered, the word is **`SYNC-ROOT-MISSING`**. Any other error, other content, or a file that can't be cleared away is red |
+| All functions with `NEED_SYNC_ROOT` | The test reads one small file from its sync folder first. If Windows refuses it with one of the four codes that the worker calls "refused", the word is **`SYNC-ROOT-REFUSED`**. If the folder can't be made or registered, or the test's sync program says nothing, it is **`SYNC-ROOT-MISSING`**. Without a desktop both skip the function. Any other error, other content, or a file that can't be cleared away is red |
 | `theViewerLooksAheadOnlyAtPhotosThatAreHere` | Waits 300 ms before it says that nothing was read ahead, and accepts a look that started over. A second photo beside the first shows that the viewer doesn't read that one ahead |
 
-**In a gate's log on the desktop, `SYNC-ROOT-` must not appear.** If it does, the downloads weren't tested, although the program is green.
+**On a desktop both are red, since `359465bc`.** They were skipped there too, so a gate could have passed without having downloaded anything. Whether there is a desktop is asked by `hasDesktop()` in `tests/desktop_session.hpp`, which `render_reuse` uses too. In a gate's log on the desktop, `SYNC-ROOT-` must not appear.
 
 **Decisions taken**
 
@@ -259,9 +267,9 @@ On the test machine's desktop the callback didn't come within 30 seconds. That i
 
 | Run | Has to show |
 |---|---|
-| Linux, `cloud-tests`, `online`, of `036c9822` | Queued. Green: `cloud_files` |
-| Linux, `cloud-tests`, `online-faults`, of `036c9822` | Queued. Green: `cf_fault_none`. Red: `cf_fault_same` (the viewer looks at the next photo of the same folder, whatever "at the end" says) and `cf_fault_read` (it doesn't ask whether the photo is here), both at the first comparison of the list, with `p2.png` and `n1.png` |
-| Windows, `cloud-tests`, `plain`, of `036c9822`, over SSH | In the lead's line. Green within a minute or two, with `SYNC-ROOT-REFUSED` at every function that needs the sync folder |
+| Linux, `cloud-tests`, `online`, of `036c9822` | Green: `cloud_files`, in 13 seconds |
+| Linux, `cloud-tests`, `online-faults`, of `036c9822` | As intended. Green: `cf_fault_none`. Red: `cf_fault_same` (the viewer looks at the next photo of the same folder, whatever "at the end" says) and `cf_fault_read` (it doesn't ask whether the photo is here), both at the first comparison of the list. The log gives only the sizes of the lists, not the names |
+| Windows, `cloud-tests`, `plain`, of `ce1c9524`, over SSH | In the lead's line, with `render_reuse` for the shared header. Green within a minute or two, with a skip that begins with `SYNC-ROOT-REFUSED` at every function that needs the sync folder |
 | The same build on the desktop | Green, without `SYNC-ROOT-`, and with the lines `CANCEL-FETCH:` and `ALLOCATED` |
 
 **Unverified.** The new lines for Stop and for the first read are for Windows only, so the Linux run doesn't even compile them. No fault was run against them: that Stop without the end of the process turns the test red is from reading.
