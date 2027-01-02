@@ -51,8 +51,15 @@ Item {
         "alert": "M8 2.25 L14.25 13.25 H1.75 Z M8 6.5 V9.25 M8 11.25 L8.01 11.25",
         "spinner": "M8 2 A6 6 0 1 1 2 8",
         "star": "M8 1.5 L9.9 5.8 L14.5 6.3 L11.1 9.4 L12 14 L8 11.7 L4 14 L4.9 9.4 L1.5 6.3 L6.1 5.8 Z",
-        "plus": "M8 3 V13 M3 8 H13"
+        "plus": "M8 3 V13 M3 8 H13",
+        "swap": "M2.5 5.5 H13 M10.25 2.75 L13 5.5 L10.25 8.25 M13.5 10.5 H3 M5.75 7.75 L3 10.5 L5.75 13.25",
+        "map-pin": "M8 14.25 Q3.5 9.75 3.5 6.5 A4.5 4.5 0 0 1 12.5 6.5 Q12.5 9.75 8 14.25 Z M8 4.9 A1.6 1.6 0 1 0 8 8.1 A1.6 1.6 0 1 0 8 4.9 Z",
+        "play": "M5 3 L12.5 8 L5 13 Z",
+        "pause": "M5.5 3.5 V12.5 M10.5 3.5 V12.5"
     })
+    // A name that isn't in the list draws nothing, which is easy to overlook.
+    readonly property bool unknown: name.length > 0 && paths[name] === undefined
+    onUnknownChanged: if (unknown) console.warn("UiIcon: there is no icon named", name)
 
     Shape {
         width: 16; height: 16

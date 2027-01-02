@@ -60,6 +60,7 @@ inline void holdWrites(QSemaphore& gate) {
 struct CullingWindow {
     QTemporaryDir profile;
     std::shared_ptr<OperationJournal> journal;
+    std::unique_ptr<TrashBackend> trash;       // for a test that deletes: set it before openWindow()
     std::unique_ptr<Harness> h;
     CullingController* culling{};
     std::map<QString, QString> lastWrite;          // by photo: what the service said about it
@@ -179,7 +180,7 @@ struct CullingWindow {
         failOnMainThreadWarning(QRegularExpression("CullingBar.qml|MarkGlyph.qml|MarkChips.qml|LabelMark.qml|SavingMarks.qml|PhotoGrid.qml"));
         journal = OperationJournal::open(journalDir(), nullptr); QVERIFY(journal);
         installJournal();
-        h = std::make_unique<Harness>(); QVERIFY(h->window);
+        h = std::make_unique<Harness>(std::move(trash)); QVERIFY(h->window);
         culling = qobject_cast<CullingController*>(h->viewer.culling()); QVERIFY(culling);
         QObject::connect(h->viewer.sidecarService(), &SidecarService::finished, [this](const sidecar::WriteResult& result) {
             for (const auto& one : result.photos) lastWrite[one.photo] = QString("%1, code %2 %3 %4").arg(sidecar::landed(one.code) ? "done" : "failed").arg(int(one.code)).arg(one.detail, result.why);

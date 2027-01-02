@@ -15,6 +15,7 @@ ColumnLayout {
     property string fileLabel: qsTr("Only the selected files")
     property string assetLabel: qsTr("The selected files and the files that belong with them")
     property string excludedLabel: qsTr("Not included")
+    property bool offersScope: true         // false where both choices would mean the same
     // path -> new name, for a preview that shows where each member would end up (asset rename).
     property var previews: ({})
     property int visibleRows: 5
@@ -32,6 +33,8 @@ ColumnLayout {
         case "missing": return qsTr("It no longer exists.")
         case "limitReached": return qsTr("It's past the limit for one operation.")
         case "notApplicable": return root.scope === "asset" ? qsTr("An edited copy or export stays out of the set.") : ""
+        case "needed": return qsTr("It stays, because “%1” may need it.").arg(row.neededBy)
+        case "folderUnread": return qsTr("It stays, because its folder couldn't be read.")
         default: return ""
         }
     }
@@ -51,7 +54,7 @@ ColumnLayout {
     spacing: Theme.gapSm
 
     ColumnLayout {
-        visible: root.hasCompanions
+        visible: root.hasCompanions && root.offersScope
         spacing: 0
         Layout.fillWidth: true
         ButtonGroup { id: scopeGroup }

@@ -387,6 +387,18 @@ def extract(path, destination):
     return value
 
 
+def checksums(output, files):
+    """The list that `sha256sum -c` reads, beside the files that it names."""
+    output, files = Path(output).absolute(), sorted((Path(path).absolute() for path in files), key=lambda path: path.name)
+    names = [safe_path(path.name) for path in files]
+    require(files and len({name.casefold() for name in (*names, output.name)}) == len(files) + 1, "checksum list needs distinct files")
+    require(all(path.parent == output.parent and path.is_file() and not path.is_symlink() for path in files), "checksum list and files must share a folder")
+    text = "".join(f"{digest_file(path)}  {path.name}\n" for path in files)
+    with output.open("xb") as target:
+        target.write(text.encode("utf-8"))
+    return text
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -405,6 +417,7 @@ def main():
     verify_parser = commands.add_parser("verify-archive"); verify_parser.add_argument("archive", type=Path)
     extract_parser = commands.add_parser("extract"); extract_parser.add_argument("archive", type=Path); extract_parser.add_argument("destination", type=Path)
     compare_parser = commands.add_parser("compare"); compare_parser.add_argument("first", type=Path); compare_parser.add_argument("second", type=Path)
+    sums_parser = commands.add_parser("checksums"); sums_parser.add_argument("output", type=Path); sums_parser.add_argument("files", type=Path, nargs="+")
     args = parser.parse_args()
     if args.command == "seal":
         seal(args.root, args.repo, json.loads(read_limited(args.build_info, 65536)), args.target, args.epoch, args.executable,
@@ -415,6 +428,8 @@ def main():
         archive(args.root, args.output, args.format)
     elif args.command == "verify-archive":
         verify_archive(args.archive)
+    elif args.command == "checksums":
+        checksums(args.output, args.files)
     elif args.command == "extract":
         extract(args.archive, args.destination)
     else:

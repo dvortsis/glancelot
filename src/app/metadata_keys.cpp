@@ -55,6 +55,7 @@ struct Found {
     int orientation{1};
     std::optional<std::int8_t> exifRating, xmpRating;
     bool recognised{}, damaged{}, stopped{};
+    bool unsearched{};                       // nobody looks for a rating in this format
     bool searched{}, hidden{};               // for a rating: everything was gone through to the end; but something there couldn't be read
 };
 
@@ -202,9 +203,11 @@ void readJpeg(const Bytes& file, qint64 fileSize, Found& found) {
     }
     if (file.size == fileSize) { found.damaged = true; return; } // the file ends inside its header
     // The frame is past the read limit, behind large metadata. The camera's own numbers describe the same stored picture.
+    found.hidden = true;
     found.width = found.exifWidth; found.height = found.exifHeight;
 }
 void readPng(const Bytes& file, qint64 fileSize, Found& found) {
+    bool pixels = false;
     for (qint64 at = 8; file.has(at, 8);) {
         const qint64 length = file.number(at, 4, false);
         const Bytes type = file.part(at + 4, 4);
@@ -212,6 +215,8 @@ void readPng(const Bytes& file, qint64 fileSize, Found& found) {
         const bool whole = file.has(at, length), metadata = type.startsWith("IHDR", 4) || type.startsWith("eXIf", 4);
         if (metadata && length > fileSize - at) { found.damaged = true; return; }
         const Bytes payload = file.part(at, whole ? length : file.size - at);
+        pixels = pixels || type.startsWith("IDAT", 4);
+        found.hidden = found.hidden || (!whole && type.part(1, 3).startsWith("TXt", 3)); // it may be the XMP packet
         if (type.startsWith("IHDR", 4)) { found.width = payload.number(0, 4, false); found.height = payload.number(4, 4, false); }
         else if (type.startsWith("eXIf", 4)) readTiff(payload, whole, false, found);
         else if (type.startsWith("iTXt", 4) && payload.startsWith("XML:com.adobe.xmp\0\0", 19)) readXmp(payload, found); // uncompressed
@@ -219,9 +224,11 @@ void readPng(const Bytes& file, qint64 fileSize, Found& found) {
         else if (type.startsWith("IEND", 4)) { found.searched = true; return; }
         at += length + 4;
     }
+    found.hidden = found.hidden || !pixels; // the metadata goes on. What may come behind the pixels, nothing points to
 }
 void readWebp(const Bytes& file, qint64 fileSize, Found& found) {
     bool all = file.size == fileSize;
+    int announced = 0; // EXIF 8, XMP 4: the header says that they come, and they haven't yet
     for (qint64 at = 12; file.has(at, 8);) {
         const Bytes type = file.part(at, 4);
         const qint64 length = file.number(at + 4, 4, true);
@@ -230,19 +237,29 @@ void readWebp(const Bytes& file, qint64 fileSize, Found& found) {
         all = all && whole;
         if (type.startsWith("EXIF", 4) && length > fileSize - at) { found.damaged = true; return; }
         const Bytes payload = file.part(at, whole ? length : file.size - at);
-        if (type.startsWith("VP8X", 4) && payload.has(0, 10)) { found.width = payload.number(4, 3, true) + 1; found.height = payload.number(7, 3, true) + 1; }
+        if (type.startsWith("VP8X", 4) && payload.has(0, 10)) {
+            found.width = payload.number(4, 3, true) + 1; found.height = payload.number(7, 3, true) + 1;
+            announced = payload.data[0] & 12;
+        }
         else if (type.startsWith("VP8 ", 4) && payload.has(0, 10) && !found.width) { found.width = payload.number(6, 2, true) & 0x3FFF; found.height = payload.number(8, 2, true) & 0x3FFF; }
         else if (type.startsWith("VP8L", 4) && payload.has(0, 5) && !found.width) {
             const quint32 bits = payload.number(1, 4, true);
             found.width = (bits & 0x3FFF) + 1; found.height = ((bits >> 14) & 0x3FFF) + 1;
-        } else if (type.startsWith("EXIF", 4)) readTiff(payload.startsWith("Exif\0\0", 6) ? payload.part(6, payload.size - 6) : payload, whole, false, found);
-        else if (type.startsWith("XMP ", 4)) readXmp(payload, found);
+        } else if (type.startsWith("EXIF", 4)) {
+            readTiff(payload.startsWith("Exif\0\0", 6) ? payload.part(6, payload.size - 6) : payload, whole, false, found);
+            announced &= ~8;
+        } else if (type.startsWith("XMP ", 4)) {
+            readXmp(payload, found);
+            if (whole) announced &= ~4;
+        }
         at += length + length % 2;
     }
     found.searched = all;
+    found.hidden = found.hidden || (!all && announced);
 }
 // Only the date: the JPEG beside a RAW photo has a size of its own, which isn't the photo's.
 void readRawDate(const detail::RawDate& date, Found& found) {
+    found.unsearched = true;
     const auto bytes = [](const QByteArray& text) { return Bytes{reinterpret_cast<const uchar*>(text.constData()), text.size()}; };
     found.damaged = date.damaged;
     const auto captured = wallClock(bytes(date.text));
@@ -272,11 +289,11 @@ MetaKeys parseHeader(const QByteArray& header, qint64 fileSize, bool raw, std::s
         const auto height = old ? std::int32_t(file.number(20, 2, true)) : std::int32_t(file.number(22, 4, true)); // negative: rows from the top
         found.height = height < 0 ? 0U - std::uint32_t(height) : std::uint32_t(height);
     } else if (const auto date = detail::rawDate(header, fileSize)) readRawDate(*date, found); // CR3, RAF, ORF, RW2
-    else found.recognised = false;
+    else { found.recognised = false; found.unsearched = true; }
 
     MetaKeys keys;
     if (found.stopped) return keys;
-    if (found.damaged) { keys.state = MetaState::Failed; return keys; }
+    if (found.damaged) { keys.state = MetaState::Failed; keys.ownStars = OwnStars::Unreadable; return keys; }
     keys = found.keys;
     // Larger values are no picture's size, and the roles are ints.
     if (found.width >= 1 && found.height >= 1 && found.width <= 1000000 && found.height <= 1000000) {
@@ -284,8 +301,12 @@ MetaKeys parseHeader(const QByteArray& header, qint64 fileSize, bool raw, std::s
         keys.pixelWidth = turned ? found.height : found.width;
         keys.pixelHeight = turned ? found.width : found.height;
     }
-    keys.rating = found.xmpRating ? found.xmpRating : found.exifRating;
+    keys.rating = keys.ownRating = found.xmpRating ? found.xmpRating : found.exifRating;
     keys.ratingKnown = found.xmpRating || (found.searched && !found.hidden);
+    // XMP that rejects the photo says nothing about its stars. EXIF may still have them, or a rating that can't be read.
+    const bool stars = keys.rating.value_or(0) > 0 || (found.xmpRating.value_or(0) < 0 && found.exifRating.value_or(0) > 0);
+    keys.ownStars = stars ? OwnStars::Some : found.hidden && found.xmpRating.value_or(-1) < 0 ? OwnStars::Unreadable
+        : found.unsearched ? OwnStars::NotSearched : OwnStars::None;
     if (!keys.captureTime) keys.captureOffsetMinutes.reset();
     keys.state = keys.captureTime || keys.pixelWidth || keys.rating ? MetaState::Ready : MetaState::Unavailable;
     return keys;
@@ -822,6 +843,7 @@ bool loadMetaKeys(const std::vector<MetaFile>& files, MetaPass pass, std::stop_t
 MetaKeys readMetaKeys(const QString& path, std::stop_token cancel) {
     MetaKeys failed;
     failed.state = MetaState::Failed;
+    failed.ownStars = OwnStars::Unreadable;
     if (cancel.stop_requested()) return {};
     if (const auto test = seam(); test->beforeRead) test->beforeRead(path);
     QFile file; // closed at once: a held file can't be replaced on Windows

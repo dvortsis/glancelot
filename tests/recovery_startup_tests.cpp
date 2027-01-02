@@ -103,6 +103,9 @@ private slots:
         row("qt-inline-operand",{"--platform=offscreen"});
         row("qml-debug-maintenance",{"--settings-diff","one","-qmljsdebugger=port:1234"});
         row("qml-debug-separate-operand",{"-qmljsdebugger","port:1234"});
+        row("association-step",{"--file-associations","everything"});row("association-none",{"--file-associations"});
+        row("association-image",{"--file-associations","add","one.png"});row("association-safe",{"--file-associations","add","--safe-mode"});
+        row("association-help",{"--help","--file-associations","add"});row("association-maintenance",{"--settings-diff","one","--file-associations","add"});
         row("qt-alias-repeat",{"-qwindowtitle","one","-title","two"});
         for(const auto* name:{"safe-mode","no-resume","reset-settings","show-grid","show-settings","show-themes","frameless"})
             row(name,{"--settings-diff","one","--"+QString::fromLatin1(name)});
@@ -138,6 +141,14 @@ private slots:
         QCOMPARE(other.files,QStringList{here+"one.png"});QVERIFY(!other.onlyFiles); // an option is for a window of its own
         QCommandLineParser none;configure(none);
         QVERIFY(!parse({"glancelot"},none).onlyFiles);
+    }
+    void earlyParserTakesTheInstallersSteps() { // F6
+        using namespace glancelot::startup;
+        for(const QString& step:{QStringLiteral("add"),QStringLiteral("update"),QStringLiteral("remove")}) {
+            QCommandLineParser parser;configure(parser);
+            const auto intent=parse({"glancelot","--file-associations",step},parser);
+            QCOMPARE(intent.mode,Mode::Associations);QCOMPARE(intent.associationStep,step);
+        }
     }
     void earlyParserKeepsQtGuiOptionsBeforeConstruction() {
         QCommandLineParser parser;glancelot::startup::configure(parser);

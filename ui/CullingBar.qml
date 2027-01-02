@@ -18,7 +18,7 @@ Item {
     readonly property int stars: marks.rating > 0 ? marks.rating : 0
     readonly property bool held: hover.hovered || host.focusWithin(bar)
     readonly property real room: Math.max(0, area.width - 2 * Theme.gapMd - 2 * Theme.gapSm)
-    readonly property int mostRows: room >= 7 * target + Theme.gapMd ? 3 : 4 // stars and flags beside each other, or not
+    readonly property int mostRows: room >= 8 * target + Theme.gapMd ? 3 : 4 // stars and flags beside each other, or not
     readonly property bool fits: room >= 5 * target && area.height >= mostRows * (target + Theme.gapMd) + 2 * edge
     // Beside the grid the window's controls never hide, so there the bar comes with the pointer or a key.
     readonly property bool shown: allowed && hasPhoto && fits
@@ -50,6 +50,12 @@ Item {
     Connections {
         target: viewer
         function onViewCommand(id) {
+            if (id === "clear-tags") { // C2B, wherever the keys are
+                const tagged = bar.culling.tagged
+                bar.culling.clearTags()
+                bar.noticeRequested(tagged === 0 ? qsTr("No photo is tagged.") : tagged === 1 ? qsTr("The tag of 1 photo is removed.")
+                                    : qsTr("The tags of %1 photos are removed.").arg(tagged.toLocaleString(Qt.locale(), "f", 0)), "info", false, undefined)
+            }
             if (bar.host.gridScope) return
             if (id === "next-unreviewed") bar.goToUnreviewed()
             else if (bar.culling.isMark(id)) bar.mark(id)
@@ -70,6 +76,11 @@ Item {
         function onTold(id, text, about) {
             bar.noticeRequested(text, about === "lost" ? "alert" : "warning", true,
                                 { id: "marks " + about, name: id, say: ids => bar.culling.toldSince(ids[0]), closed: ids => bar.culling.noticeClosed(ids[ids.length - 1]) })
+        }
+        // C2B: in the grid the header shows it. Here nothing does, and next and previous pass photos by.
+        function onFilterChanged() {
+            const filter = bar.culling.filter
+            if (filter.length && !bar.host.paneAvailable("grid")) bar.noticeRequested(qsTr("Next and Previous show only: %1").arg(bar.culling.filterName(filter)), "info", false, undefined)
         }
         function onLostChanged() { bar.noticeRestated("marks lost", ids => bar.culling.toldSince(ids[0])) }
     }
@@ -160,6 +171,17 @@ Item {
                     glyph: "reject"
                     text: selected ? qsTr("Remove the rejection") : qsTr("Mark as rejected")
                     command: selected ? "flag-none" : "flag-reject"
+                    Accessible.checkable: true
+                    Accessible.checked: selected
+                    onClicked: bar.mark(command)
+                }
+                MarkButton { // C2B
+                    objectName: "cullingTag"
+                    selected: bar.marks.tagged === true
+                    solid: selected
+                    glyph: "tag"
+                    text: selected ? qsTr("Remove the tag") : qsTr("Tag for this session. Nothing is written to a file")
+                    command: "toggle-tag"
                     Accessible.checkable: true
                     Accessible.checked: selected
                     onClicked: bar.mark(command)

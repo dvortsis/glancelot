@@ -17,6 +17,7 @@
 #include "decode_cache.hpp"
 #include "decode_client.hpp"
 #include "decode_ladder.hpp"
+#include "decoder_ahead.hpp"
 #include "glancelot/raw_preview.hpp"
 #include "glancelot/command_registry.hpp"
 #include "binding_validation.hpp"
@@ -25,6 +26,7 @@
 #include "recovery_tabs.hpp"
 #include "drive_look.hpp" // E4
 #include "recovery_ux.hpp"
+#include "restore_offer.hpp" // B9 (F057)
 #include "window_claim_guard.hpp"
 #include "glancelot/io_scheduler.hpp"
 #include "glancelot/filter_state.hpp"
@@ -150,8 +152,20 @@ struct ViewerController::Private {
     glancelot::FilterSpec filter;
     QJsonObject bindings;
     QJsonObject confirmedBindings;
+    // commands() is made once for each state of the shortcuts and each language. A loop in QML over a list property reads the whole
+    // property again for each element, and making the list for each read was the largest single cost of opening a window.
+    struct Language final:QObject {
+        bool changed{};
+        bool eventFilter(QObject* watched,QEvent* event) override {
+            if(event->type()==QEvent::LanguageChange&&watched==QCoreApplication::instance())changed=true;
+            return false;
+        }
+    } language;
+    QVariantList commandRows;
+    QJsonObject commandRowsFor;
     // INPUT-02: explicit modifier -> action entries. "none" lives in `wheel`; an unset "alt" follows it.
     QJsonObject wheelModifiers{{"ctrl","zoom"},{"shift","pan-horizontal"}};
+    glancelot::detail::DecoderAhead decoderAhead; // DECODER-AHEAD: before the client that takes from it
     // EN-12: the foreground decoder session; fenced against `generation`.
     glancelot::detail::DecodeClient decodeClient{q,[this]{return generation;},[this]{notifyIoStatsChanged();}};
     glancelot::detail::DecodeClient fullClient{q,[this]{return generation;},[this]{notifyIoStatsChanged();}}; // startEarlyFull()
@@ -232,6 +246,7 @@ struct ViewerController::Private {
     bool observedGone{};
     QTimer decodeStart;
     bool decodeAwaitingBaseline{},decodeStartedWithoutBaseline{};
+    QString lateLook; // the file as the watcher's late first look saw it, while the decode that began before that still runs
     bool quietDecode{}; // EN-11: a late-baseline refresh of a shown image keeps the newer status line.
     std::unique_ptr<fs_watch::Monitor> monitor;
     std::optional<fs_watch::Observation> pendingObservation;
@@ -281,14 +296,23 @@ struct ViewerController::Private {
 #endif
         return viewer;
     }
+    // C2B: what next, previous and the comparison pass by: the name filter and the one by marks. By value, for a worker.
+    struct ShownOnly {
+        glancelot::FilterSpec name;glancelot::MarkPassPtr marks;
+        bool active() const { return name.isActive()||marks; }
+        bool passesName(const std::filesystem::path& file) const { return !name.isActive()||name.matches(displayPath(file.filename())); }
+        bool passes(const std::filesystem::path& file) const { return passesName(file)&&(!marks||marks->shows(displayPath(file))); }
+    };
+    ShownOnly shownOnly() const { return {filter,culling.pass()}; }
     QString neighbour(const QString& from,int direction,const std::function<bool(const QString&)>& wanted) const {
         const auto& files=nav.snapshot().files;
         auto at=std::find(files.begin(),files.end(),nativePath(from));
         if(at==files.end())at=std::find_if(files.begin(),files.end(),[name=fs_watch::key(from)](const std::filesystem::path& file){return fs_watch::key(displayPath(file))==name;});
         if(at==files.end())return {};
+        const auto shown=shownOnly();
         for(auto row=std::ptrdiff_t(at-files.begin())+direction;row>=0&&row<std::ptrdiff_t(files.size());row+=direction) {
             const auto& file=files[std::size_t(row)];
-            if(filter.isActive()&&!filter.matches(displayPath(file.filename())))continue;
+            if(!shown.passes(file))continue;
             if(const auto name=displayPath(file);wanted(name))return name;
         }
         return {};
@@ -360,8 +384,8 @@ struct ViewerController::Private {
     struct Failure { QString path,formatItem; bool helps{},drive{},lost{}; } failure;
     // What skipStep() has found, and for which place.
     struct SkipPlace {
-        SharedFiles files; int row{-1}; bool loop{}; QString pattern; bool exact{};
-        bool operator==(const SkipPlace& other) const { return &files.list()==&other.files.list()&&row==other.row&&loop==other.loop&&pattern==other.pattern&&exact==other.exact; }
+        SharedFiles files; int row{-1}; bool loop{}; QString pattern; bool exact{}; quint64 marks{};
+        bool operator==(const SkipPlace& other) const { return &files.list()==&other.files.list()&&row==other.row&&loop==other.loop&&pattern==other.pattern&&exact==other.exact&&marks==other.marks; }
     } skipPlace;
     static constexpr int kSkipAtOnce=500;
     int skipWay{};quint64 skipAsked{};
@@ -631,7 +655,8 @@ struct ViewerController::Private {
         [this]{goOnFromHere();return recoveryUx.newest().number;},
         [this]{return recoveryUx.newest().number;},
         [this](bool canvas){return searchWaits(canvas);},
-        [this]{return compare.paths();}}};
+        [this]{return compare.paths();},
+        [this]{return filter.isPersistent();}}};
     QPointer<QObject> restartReport;
     glancelot::DisplayManager displayManager;
 
@@ -713,6 +738,7 @@ struct ViewerController::Private {
             if(state.begun&&(!recoveryResumeReady||beginFailureReported)) {
                 beginFailureReported=false;
                 recoveryResumeReady=true;recoveryResume=state.beginning.previous;
+                restoreOffer.recovered(recoveryResume); // B9
                 if(status=="Browsing recovery is unavailable. You can keep viewing images.") {
                     status="Browsing recovery is available.";emit q->stateChanged();
                     if(!alive||epoch!=recoveryEpoch)return;
@@ -790,36 +816,13 @@ struct ViewerController::Private {
                 if(decodeAwaitingBaseline) {
                     decodeStart.stop();decodeAwaitingBaseline=false;decode(path,generation);
                 } else if(decodeStartedWithoutBaseline) {
-                    // EN-11: a late baseline is a background refresh. It keeps the
-                    // generation and never touches navigation, so the open's own
-                    // listing and any newer user request already in flight still
-                    // land. Pixels whose verified source revision is the registered
-                    // revision are current; otherwise one fresh decode validates them,
-                    // quietly when an image is already shown.
+                    // EN-11: a late baseline is a background refresh. Pixels whose verified source revision is the registered
+                    // revision are current; otherwise readAgain() validates them, quietly when an image is already shown.
                     decodeStartedWithoutBaseline=false;
                     const auto registered=fs_watch::sourceToken(value.imageAfter);
-                    const bool shown=!loading&&imageReady;
-                    const bool proven=!registered.isEmpty()&&registered==shownToken; // also for pixels too large to cache
-                    if(!(shown&&proven)) {
-                        const bool background=shown;
-                        const auto copying=copyRequest; // the same photo: a copy that waits for it still does
-                        const auto refresh=[this,token=generation,background] {
-                            if(token!=generation||decoding())return;
-                            quietDecode=background;decode(path,token);
-                        };
-                        cacheReuseAllowed=false;
-                        // The decoders before it end first, also one that has delivered its picture and is only on its way
-                        // out: a refresh never runs beside what it replaces.
-                        const auto left=std::make_shared<int>(0);
-                        const bool refining=refinementPending;
-                        for(auto* client:{&decodeClient,&fullClient}) {
-                            if(!client->active())continue;
-                            ++*left;
-                            retire(*client,[this,refresh,left]{if(--*left==0)refresh();});
-                        }
-                        cancel();refinementPending=refining;copyRequest=copying;
-                        if(*left==0)refresh();
-                    }
+                    // A decode that still runs says at its end which revision it read, and only then is it known to be outdated.
+                    if(loading&&decodeClient.active()&&!registered.isEmpty())lateLook=registered;
+                    else if(loading||!imageReady||registered.isEmpty()||registered!=shownToken)readAgain(); // the token also for pixels too large to cache
                 }
             }
             if(pendingObservation&&pendingObservation->scope==value.scope) {
@@ -1149,7 +1152,7 @@ struct ViewerController::Private {
     void cancel(std::uint8_t traceFlags = glancelot::perf::Cancelled) {
         ++metadataGeneration;pendingMetadata.reset();metadataStop.request_stop();metadataModel.clear();
         animationController.clear();
-        cancelLookahead();
+        cancelLookahead();lateLook.clear();
         finishDecodeTrace(std::uint8_t(traceFlags | (perfGeneration != generation ? glancelot::perf::Stale : 0)));
         decodeStart.stop();
         stopWaiting();
@@ -1167,6 +1170,35 @@ struct ViewerController::Private {
             if(retiredGeneration==generation&&!loading&&imageReady&&navigationReady)scheduleLookahead();
         });
         notifyIoStatsChanged();
+    }
+
+    // EN-11: one fresh decode of the photo that is open. It keeps the generation and never touches navigation, so the open's
+    // own listing and any newer user request already in flight still land.
+    void readAgain() {
+        const auto copying=copyRequest; // the same photo: a copy that waits for it still does
+        const auto refresh=[this,token=generation,background=!loading&&imageReady] {
+            if(token!=generation||decoding())return;
+            quietDecode=background;decode(path,token);
+        };
+        cacheReuseAllowed=false;
+        // The decoders before it end first, also one that has delivered its picture and is only on its way out: a refresh
+        // never runs beside what it replaces.
+        const auto left=std::make_shared<int>(0);
+        const bool refining=refinementPending;
+        for(auto* client:{&decodeClient,&fullClient}) {
+            if(!client->active())continue;
+            ++*left;
+            retire(*client,[this,refresh,left]{if(--*left==0)refresh();});
+        }
+        cancel();refinementPending=refining;copyRequest=copying;
+        if(*left==0)refresh();
+    }
+    // True if the late first look saw another revision than this one, which a decode has read. The photo is then read again.
+    bool outdated(const QString& sourceToken) {
+        const auto seen=std::exchange(lateLook,{});
+        if(seen.isEmpty()||seen==sourceToken)return false;
+        readAgain();
+        return true;
     }
 
     bool aheadFits(const glancelot::detail::DecodeClient::Need& need,quint64 allowance) const {
@@ -1292,6 +1324,8 @@ struct ViewerController::Private {
     // `unreadable`: the worker read the file and refused it, rather than running out of memory, time or luck.
     // `canPass`: the same file may open later without changing. `memory`: there was no room for it.
     void fail(const QString& given,bool unreadable=false,bool canPass=false,bool memory=false) {
+        // The file may have been replaced before the late first look, so read it once more. Not after a timeout or for want of memory.
+        if(!std::exchange(lateLook,{}).isEmpty()&&(unreadable||!canPass)){readAgain();return;}
         // E4: never blame the file when its drive is away.
         const bool drive=(unreadable||canPass)&&!memory,lost=drive&&reachNow()==Reach::Lost;
         const QString message=lost?lostReason():given;
@@ -1435,18 +1469,19 @@ struct ViewerController::Private {
         const bool loop=boundary=="loop",on=boundary=="continue"&&now.root.native()!=now.directory.native();
         // Without a filter the next one is right there. With one, every name may have to be looked at, so that happens once for each
         // place, and for more than a few names not on this thread; there is no button until it is known.
-        const SkipPlace place{now.files,row,loop,filter.isActive()?filter.pattern:QString{},filter.caseSensitive};
+        const auto shown=shownOnly();
+        const SkipPlace place{now.files,row,loop,filter.isActive()?filter.pattern:QString{},filter.caseSensitive,shown.marks?shown.marks->number:0};
         if(!(place==skipPlace)) {
             skipPlace=place;skipWay=0;const auto asked=++skipAsked;
-            const auto find=[files=now.files,row,loop,filter=filter] { // 1: on, -1: back, 2: nowhere
+            const auto find=[files=now.files,row,loop,shown] { // 1: on, -1: back, 2: nowhere
                 const auto& list=files.list();const int all=int(list.size());
                 const auto anyIn=[&](int from,int to){
-                    for(int at=from;at<to;++at)if(!filter.isActive()||filter.matches(displayPath(list[std::size_t(at)].filename())))return true;
+                    for(int at=from;at<to;++at)if(shown.passes(list[std::size_t(at)]))return true;
                     return false;
                 };
                 return anyIn(row+1,all)||(loop&&anyIn(0,row))?1:anyIn(0,row)?-1:2;
             };
-            if(!filter.isActive()||count<=kSkipAtOnce)skipWay=find();
+            if(!shown.active()||count<=kSkipAtOnce)skipWay=find();
             else glancelot::drive_look::ask(q,find,[this,asked](int way){if(asked==skipAsked){skipWay=way;tellRecovery();}});
         }
         return skipWay==1?QStringLiteral("next"):skipWay==-1?QStringLiteral("previous"):skipWay==2&&on?QStringLiteral("next"):QString();
@@ -1957,6 +1992,7 @@ struct ViewerController::Private {
     // Puts a decoded tier on screen, if the apply rule lets it, and says what follows from that.
     void apply(glancelot::detail::DecodeClient::Result result,quint64 token,const QString& source,bool refine,bool refresh) {
         if (result.pixels.isNull()) { if(refine)endRefinement(noMemoryForFull(),true); else fail(memoryReason(),false,true,true); return; }
+        if (!refine&&outdated(result.sourceToken)) return;
         rereading=false;
         if (!mayApply(result.tier,result.edge,refresh)) { // the same once more
             finishDecodeTrace(glancelot::perf::Stale);
@@ -2084,6 +2120,7 @@ struct ViewerController::Private {
         glancelot::detail::DecodeClient::Request request{file,token,JobPriority::Foreground,revisionOnly,true};
         request.tier=key.tier;request.edge=key.sizeBucket;
         const bool scaled=key.sizeBucket>0&&!revisionOnly;
+        if(scaled&&step==Step::First)request.ahead=&decoderAhead;
         glancelot::detail::DecodeClient::Handlers handlers;
         if(scaled)handlers.raiseToFull=[this,token](const glancelot::detail::DecodeClient::Probe& photo) {
             using glancelot::detail::DecodeLadder;
@@ -2190,6 +2227,7 @@ struct ViewerController::Private {
             return true;
         };
         handlers.revision=[this,token,key,file](const QString& sourceToken) {
+            if(outdated(sourceToken))return;
             glancelot::detail::DecodeCacheKey hit;glancelot::detail::DecodeFacts about;
             const QImage reused=cache.reuse(key,sourceToken,&hit,&about);
             finishDecodeTrace(glancelot::perf::None);
@@ -2563,11 +2601,22 @@ struct ViewerController::Private {
         Navigator copy=nav;
         const auto cancellation=navigationStop.get_token();
         copy.setCancellation(cancellation);
-        submitNavigation({generation,++navigationGeneration,false,[copy=std::move(copy),direction,folderOnly,filter=filter]() mutable {
+        submitNavigation({generation,++navigationGeneration,false,[copy=std::move(copy),direction,folderOnly,shown=shownOnly()]() mutable {
             // An active filter limits steps inside the folder (grid and traversal agreement).
             Navigator::Accept accept;
-            if(filter.isActive())accept=[&filter](const std::filesystem::path& file){return filter.matches(displayPath(file.filename()));};
-            const auto destination=folderOnly ? copy.folder(direction) : copy.stepKnown(direction,accept);
+            const auto marks=folderOnly?glancelot::MarkPassPtr{}:shown.marks;
+            if(shown.active())accept=[&shown](const std::filesystem::path& file){return shown.passes(file);};
+            // C2B: with a filter by marks the step starts from the photo that is open, also when its own mark has just taken it out. And it
+            // stops at a photo whose marks aren't known yet: what lies behind that one is perhaps not the next match, so the folder isn't left.
+            // Of another folder no marks are known, so its first photo opens.
+            const auto here=copy.snapshot().current;
+            if(marks)accept=[&shown,&marks,&here,folder=here.parent_path()](const std::filesystem::path& file){
+                return shown.passesName(file)&&(file==here||file.parent_path()!=folder||marks->shows(displayPath(file))||marks->isOpen(displayPath(file)));};
+            const Navigator before=marks?copy:Navigator{};
+            auto destination=folderOnly ? copy.folder(direction) : copy.stepKnown(direction,accept);
+            if(marks&&destination&&destination->parent_path()==here.parent_path()&&!marks->shows(displayPath(*destination)))
+                return NavigationResult{before,std::nullopt,*destination==here?QCoreApplication::translate("Status","No other photo here matches the filter.")
+                    :QCoreApplication::translate("Status","The marks of this folder are still being read. Try again in a moment.")};
             NavigationResult result{std::move(copy),destination};
             if(!destination) { // E4: the end of the folder, or is the folder itself away?
                 const auto& folder=result.navigator.snapshot().directory; // not by its time: the top folder of a FAT volume has none
@@ -2577,6 +2626,36 @@ struct ViewerController::Private {
         },{},displayPath(nav.snapshot().directory)});
         recoveryUx.steps(navigationGeneration);stepJob=navigationGeneration;
     }
+    // B9 (F057): adds the tabs of before a crash beside the open ones and goes to `active`, like a switch to any other tab. Returns what
+    // doesn't fit in. What was opened since keeps its tab, and with nothing open the tabs take the window, as restoreWindow() does.
+    QList<TabRecord> addTabs(const QList<TabRecord>& saved,int active) {
+        const auto here=activeLocation(),target=saved.at(active);
+        const bool nothing=tabList.isEmpty()&&here==TabRecord{};
+        auto all=tabList.isEmpty()?QList<TabRecord>{here}:tabList;
+        all[activeTabIndex]=here;
+        if(nothing)all.clear();
+        const auto room=recovery::MaxTabs-all.size();
+        QList<TabRecord> fresh,left;
+        for(const auto& record:saved)if(!all.contains(record))fresh.append(record);
+        while(fresh.size()>room) { // the one that was active is the last to stay out
+            const auto last=fresh.size()>1&&fresh.last()==target?fresh.size()-2:fresh.size()-1;
+            left.prepend(fresh.takeAt(last));
+        }
+        all+=fresh;
+        const auto index=int(all.indexOf(target));
+        if(index<0)return left; // no room for any
+        if(all.size()>1)tabList=all;
+        if(!nothing){if(!q->activateTab(index)){positionDirty=slot>0;if(positionDirty)positionTimer.start();emit q->tabsChanged();}return left;}
+        activeTabIndex=all.size()>1?index:0;
+        compare.end();settleOn(target);
+        positionDirty=slot>0;if(positionDirty)positionTimer.start();
+        emit q->tabsChanged();
+        goToTarget();
+        return left;
+    }
+    // Declared last, so that it goes first.
+    glancelot::RestoreOffer restoreOffer{q,{[this]{return glancelot::RestoreOffer::Now{safeMode,explicitPositionIntent,restoreRequested,!loading&&!q->navigating(),activeLocation()};},
+                                            [this](const QList<TabRecord>& saved,int active){return addTabs(saved,active);}}};
 };
 
 ViewerController::ViewerController(QObject* parent):QObject(parent),d((glancelot::resource::configureProcessLedger(),std::make_unique<Private>(this))){ // E1: ledger budget construction first
@@ -2586,6 +2665,10 @@ ViewerController::ViewerController(QObject* parent):QObject(parent),d((glancelot
     connect(&d->compare,&glancelot::CompareController::changed,culling,&glancelot::CullingController::follow); // C3
     connect(this,&ViewerController::filesInvalidated,culling,&glancelot::CullingController::folderChanged);
     connect(this,&ViewerController::configurationReloaded,culling,&glancelot::CullingController::loadSettings);
+    // C2B: a filter by marks is a filter of the folder like the one by name, and a tag goes with its photo.
+    connect(culling,&glancelot::CullingController::filterChanged,this,[this]{d->cancelLookahead();emit filterChanged();});
+    connect(culling,&glancelot::CullingController::passChanged,this,[this]{if(d->failedNow())d->tellRecovery();});
+    connect(&d->copyMoveService,&glancelot::CopyMoveService::pathsMutated,culling,[culling](const QStringList& from,const QStringList& to,bool moved){if(moved)culling->filesMoved(from,to);});
     culling->installOverlay();
 }
 ViewerController::~ViewerController()=default; // ~Private flushes the pending window position
@@ -2631,8 +2714,10 @@ void ViewerController::setWindowClaim(const glancelot::WindowClaim& identity){
     }
     emit stateChanged();
 }
+void ViewerController::keepDecoderReady(const QString& lockFile){d->decoderAhead.enable(lockFile);}
 void ViewerController::setSafeMode(bool enabled){if(d->safeMode==enabled)return;d->safeMode=enabled;emit stateChanged();}
 void ViewerController::flushWindowPosition(){d->writePosition();}
+QObject* ViewerController::workspaceRestore() const{return &d->restoreOffer;} // B9 (F057)
 void ViewerController::restoreWindow(){
     if(d->safeMode||d->explicitPositionIntent||d->slot<=0||!d->path.isEmpty()||d->restoreRequested)return;
     QString folder,image;
@@ -2996,6 +3081,12 @@ bool ViewerController::closeTab(int index) {
     if(closingActive)d->goToTarget();
     return true;
 }QVariantList ViewerController::commands() const{
+    if(!d->language.changed&&!d->commandRows.isEmpty()&&d->commandRowsFor==d->bindings){
+        d->commandRowsFor=d->bindings; // the same object again, which the next read compares at once
+        return d->commandRows;
+    }
+    if(auto* app=QCoreApplication::instance())app->installEventFilter(&d->language);
+    d->language.changed=false;
     QVariantList rows;
     for(const auto& cmd:registry){
         const QString id=QString::fromStdString(cmd.id),binding=d->bindings.value(id).toString();
@@ -3006,6 +3097,8 @@ bool ViewerController::closeTab(int index) {
         rows.append(QVariantMap{{"id",id},{"label",QCoreApplication::translate("Commands",cmd.label.c_str())},{"binding",binding},
             {"scope",QString::fromStdString(cmd.scope)},{"hold",cmd.hold},{"repeat",cmd.repeat},{"steps",steps}});
     }
+    d->commandRowsFor=d->bindings;
+    d->commandRows=rows;
     return rows;
 }
 QString ViewerController::boundaryMode() const{return d->boundary;}
@@ -3277,6 +3370,7 @@ void ViewerController::raiseRoot(){
 void ViewerController::reconcileRemovedPaths(const QStringList& paths) {
     if(paths.isEmpty())return;
     d->removedPaths=paths;
+    if(!d->goneByItself)d->culling.filesMoved(paths,{}); // C2B: what was deleted here. A photo that only went away may come back, with its tag
     d->compare.removed([this](const QString& file){return d->removedCovers(file);},!d->goneByItself);
     // Thumbnails and cached pixels of removed paths are stale; the grid and filmstrip relist (newest generation wins).
     d->cache.clear();d->notifyCacheChanged();
@@ -3448,7 +3542,7 @@ void ViewerController::setFilterPersistent(bool persistent) {
     d->filter.persistence = mode;
     emit filterChanged();
 }
-bool ViewerController::hasFilter() const { return d->filter.isActive(); }
+bool ViewerController::hasFilter() const { return d->filter.isActive() || !d->culling.filter().isEmpty(); }
 void ViewerController::setFilter(const QString& pattern, bool persistent) {
     const auto mode = persistent ? glancelot::FilterPersistence::Persistent : glancelot::FilterPersistence::Temporary;
     if (d->filter.pattern == pattern && d->filter.persistence == mode) return;
@@ -3458,6 +3552,7 @@ void ViewerController::setFilter(const QString& pattern, bool persistent) {
     emit filterChanged();
 }
 void ViewerController::clearFilter() {
+    d->culling.setFilter({}); // C2B
     if (!d->filter.isActive()) return;
     d->cancelLookahead();
     d->filter.clear();
@@ -3541,6 +3636,7 @@ glancelot::MutationService* ViewerController::mutationService() const {
 
 void ViewerController::reconcileRenamedPath(const QString& oldPath, const QString& newPath) {
     if(oldPath.isEmpty()||newPath.isEmpty())return;
+    d->culling.filesMoved({oldPath},{newPath}); // C2B
     const Private::AutomaticMove automatic(d.get()); // F015: following a rename never moves a tab
     const auto old=QDir::cleanPath(QDir::fromNativeSeparators(oldPath));
     const auto replacement=QDir::cleanPath(QDir::fromNativeSeparators(newPath));

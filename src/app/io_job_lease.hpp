@@ -1,5 +1,6 @@
 #pragma once
 #include "glancelot/io_scheduler.hpp"
+#include "glancelot/resource_ledger.hpp"
 #include <QProcess>
 #include <QPointer>
 #include <QTimer>
@@ -11,6 +12,7 @@
 namespace glancelot::detail {
 struct IoJobLease {
     quint64 id{};
+    resource::Reservation beside; // what the job turned out to take beyond its booking. Counted in the ledger, and it keeps no other job waiting
     ~IoJobLease(){if(id)IoScheduler::instance().release(id);}
 };
 // Stays free for small jobs beside a large photo, so that a thumbnail or a read of tags doesn't keep that photo waiting. Two

@@ -285,4 +285,11 @@ bool remove(const Place& place) {
     return ok;
 }
 #endif
+
+bool apply(const QString& step, const Place& place, const QString& program) {
+    if (step == QLatin1String("add")) return add(place, program);
+    if (step == QLatin1String("update")) return state(place, program) != State::Outdated || add(place, program);
+    if (step == QLatin1String("remove")) return state(place, program) == State::OtherCopy || remove(place);
+    return false;
+}
 }

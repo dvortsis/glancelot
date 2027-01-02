@@ -270,7 +270,7 @@ private slots:
         Sheet sheet; QVERIFY(sheet.open());
         const auto labels = registryLabels(sheet.viewer);
         const auto rows = sheet.rows();
-        QCOMPARE(rows.size(), 65);
+        QCOMPARE(rows.size(), 69);
         QVERIFY(std::any_of(rows.begin(), rows.end(), [](const auto& row) { return row.id == "kept-files"; })); // how to find that window again
         QStringList problems; int bin = 0;
         for (const auto& row : rows) {
@@ -282,7 +282,7 @@ private slots:
             if (shown.contains("Delete")) problems << QString("%1 says \"%2\"").arg(row.id, shown);
         }
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
-        QCOMPARE(bin, 3);
+        QCOMPARE(bin, 4);
     }
 
     // A long name is read to its end, in two columns and in one, and at 200 % text.
@@ -319,7 +319,7 @@ private slots:
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
     }
 
-    // People look for "delete" and for "recycle"; both find the three commands that do it, and "delete" names them first.
+    // People look for "delete" and for "recycle"; both find the four commands that do it. (C2B: the rejected photos are one of them.)
     void theSearchFindsTheNameTheIdAndTheKey() {
         QTemporaryDir tempDir; QVERIFY(tempDir.isValid());
         qputenv("GLANCELOT_CONFIG_DIR", tempDir.path().toUtf8());
@@ -330,16 +330,15 @@ private slots:
             QStringList ids; for (const auto& row : sheet.rows()) ids << row.id;
             return ids;
         };
-        const QStringList three{"delete-selection", "delete-current-file", "delete-current-folder"};
-        const QStringList all = found("delete");
-        QCOMPARE(all.mid(0, 3), three);
-        QVERIFY(all.contains("compare-remove-pane"));
-        const auto labels = registryLabels(sheet.viewer);
-        for (const QString& id : all.mid(3)) { // found by its key alone, which does something else there
-            QVERIFY2(sheet.caps(id).contains("Delete"), qPrintable(id));
-            QVERIFY2(labels.value(id).contains("the file stays"), qPrintable(labels.value(id)));
-        }
-        QCOMPARE(found(bin), three);
+        const auto sorted = [](QStringList ids) { ids.sort(); return ids; };
+        const QStringList four{"delete-current-file", "delete-current-folder", "delete-rejected", "delete-selection"};
+        QStringList others;
+        for (const QString& id : found("delete")) if (!four.contains(id)) others << id;
+        QCOMPARE(others, QStringList{"compare-remove-pane"}); // found by its key alone, which does something else there
+        QCOMPARE(sheet.caps("compare-remove-pane"), QStringList{"Delete"});
+        QVERIFY(registryLabels(sheet.viewer).value("compare-remove-pane").contains("the file stays"));
+        QCOMPARE(sorted(found("delete")), sorted(four + others));
+        QCOMPARE(sorted(found(bin)), four);
         QCOMPARE(found("ctrl+shift+delete"), QStringList{"delete-current-folder"});
         QCOMPARE(found("f11"), (QStringList{"fullscreen", "frameless"}));
     }

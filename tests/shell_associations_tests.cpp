@@ -102,6 +102,26 @@ private slots:
         QVERIFY(remove(place));
         QCOMPARE(scratch.contents(), before);
     }
+    void theInstallersSteps() { // F6
+        const AssociationScratch scratch;
+        if (!scratch.valid()) QSKIP(qPrintable("UNVERIFIED: " + scratch.problem()));
+        const auto place = scratch.place();
+        const auto before = scratch.contents();
+        const QString portable = program("portable.exe"), installed = program("installed.exe");
+        QVERIFY(apply("update", place, installed));
+        QCOMPARE(scratch.contents(), before); // an upgrade doesn't bring back what the person has switched off
+        QVERIFY(apply("add", place, portable));
+        QCOMPARE(state(place, portable), State::On);
+        QVERIFY(apply("remove", place, installed));
+        QVERIFY(apply("update", place, installed));
+        QCOMPARE(state(place, portable), State::On); // another copy keeps its entry
+        QVERIFY(QFile::remove(portable));
+        QVERIFY(apply("update", place, installed));
+        QCOMPARE(state(place, installed), State::On); // the other one has gone
+        QVERIFY(!apply("everything", place, installed));
+        QVERIFY(apply("remove", place, installed));
+        QCOMPARE(scratch.contents(), before);
+    }
     void theSystemIsToldOnce() { // and not while there is nothing: the person may have chosen this app
         const AssociationScratch scratch;
         if (!scratch.valid()) QSKIP(qPrintable("UNVERIFIED: " + scratch.problem()));

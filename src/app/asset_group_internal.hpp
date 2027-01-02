@@ -5,6 +5,7 @@
 #include <QString>
 #include <QStringList>
 #include <QVariantMap>
+#include <array>
 #include <chrono>
 #include <functional>
 #include <map>
@@ -68,6 +69,12 @@ inline bool goesByName(const Planned& planned) { return planned.companion && pla
 // its name, not a link or a folder. Worker only: it may look at the file.
 bool requestedByName(const SeenFile& seen, const MutationTarget& now);
 bool namedAsSidecar(const std::filesystem::path& path); // by the name alone; no look at the file
+bool namedAsPhoto(const std::filesystem::path& path);   // the same, for the photos that a set can have. The app shows some others too
+bool namedAsVideo(const std::filesystem::path& path);   // and for the video of a Live Photo
+// What can name a photo's sidecars, in any case: the folder with the photo's whole name, and with its stem. And which of these a sidecar
+// has: IMG.CR2.xmp the first of IMG.CR2, and IMG.xmp the second of every IMG.
+std::array<std::string, 2> sidecarKeysOf(const std::filesystem::path& photo);
+std::string sidecarKeyOf(const std::filesystem::path& sidecar);
 
 // The summary keys every scoped plan shares: companions [{path, name, role, requestedBy, included, exclusion}] (included
 // ones first, at most kMaxExcludedListed), companionsNotListed, companionsIncomplete. `exclusion` is empty on an included
@@ -80,8 +87,10 @@ void addCompanionSummary(QVariantMap& summary, const Expansion& expansion, Scope
 // refuses holds a sidecar back, so one that is asked for alone goes, and so does one whose photo is gone.
 class LeftInPlace {
 public:
-    void photo(const std::filesystem::path& path);   // it stays; anything but a photo or a motion video is ignored
+    // It stays. Without `anyFormat`, anything but a photo or a motion video is ignored. `ownNameOnly`: of IMG.mov, only IMG.mov.xmp.
+    void photo(const std::filesystem::path& path, bool anyFormat = false, bool ownNameOnly = false);
     bool sidecar(const std::filesystem::path& path); // whether it stays; if so, it is named with the photo from then on
+    QString neededBy(const std::filesystem::path& sidecar) const; // the path of the file that it stays for, or empty
     // Each row of `rejected` gets `sidecars`, the names of those that stay with it in one text. No companion that stays is `included`.
     void describe(QVariantMap& summary) const;
 private:

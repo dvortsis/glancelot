@@ -165,8 +165,25 @@ static const std::vector<Command> registry {
     {"label-red","Add or remove the red label","6",false,"workspace"}, {"label-yellow","Add or remove the yellow label","7",false,"workspace"},
     {"label-green","Add or remove the green label","8",false,"workspace"}, {"label-blue","Add or remove the blue label","9",false,"workspace"},
     {"next-unreviewed","Go to the next unreviewed photo","N",false,"workspace"},
+    // C2B: a tag for as long as the app runs. Insert is free in every pane, types nothing into a name search, and is what file managers use
+    // for it. Space plays an animation.
+    {"toggle-tag","Tag the photo for this session, or remove the tag","Insert",false,"workspace"},
+    {"filter-marks","Show only tagged, picked, rejected, unreviewed or rated photos","Ctrl+Shift+M",false,"workspace"},
+    {"clear-tags","Remove all tags of this session","",false,"workspace"},
+#ifdef Q_OS_WIN
+    {"delete-rejected","Move the rejected photos to the Recycle Bin","Ctrl+Backspace",false,"workspace"},
+    {"delete-shown","Move all photos that the filter shows to the Recycle Bin","",false,"workspace"},
+#else
+    {"delete-rejected","Move the rejected photos to the Trash","Ctrl+Backspace",false,"workspace"},
+    {"delete-shown","Move all photos that the filter shows to the Trash","",false,"workspace"},
+#endif
+    {"copy-shown","Copy all photos that the filter shows","",false,"workspace"},
+    {"cut-shown","Cut all photos that the filter shows","",false,"workspace"},
+    {"copy-shown-paths","Copy the paths of all photos that the filter shows","",false,"workspace"},
     // ABOUT-PAGE
     {"about","About Glancelot","",false,"global"},
+    // B9 (F057)
+    {"workspace-restore","Restore tabs after an interruption","",false,"global"},
     {"quit","Quit","Ctrl+Q"}
 };
     return {registry.data(),registry.size()};

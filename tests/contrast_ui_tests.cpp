@@ -1,5 +1,6 @@
 // CONTRAST-AFTER-E6: marks that colour alone has to carry, measured in the shipped Main.qml. The focus ring of a filled button, the
-// changed-setting dot, and the ring or bar that tells a selected item from the one under the pointer.
+// changed-setting dot, and the ring or bar that tells a selected item from the one under the pointer. ACCENT-TEXT-CONTRAST: the texts
+// and the icon that had the accent colour or the primary one.
 // One window for the whole program. The trash is a fake, and every file and setting belongs to the test.
 // GLANCELOT_CONTRAST_EVIDENCE=<folder> also saves pictures of the delete confirmation.
 #include "ui_test_support.hpp"
@@ -195,7 +196,7 @@ private slots:
     }
     void cleanup() {
         if (!h || !h->window || !samples) return;
-        for (const char* name : {"deleteConfirmation", "settingsDialog"}) {
+        for (const char* name : {"deleteConfirmation", "settingsDialog", "monitorSettings"}) {
             QObject* dialog = h->object(name);
             QMetaObject::invokeMethod(dialog, "close");
             QTRY_VERIFY_WITH_TIMEOUT(!dialog->property("visible").toBool(), kWait);
@@ -250,7 +251,43 @@ private slots:
             for (const QRectF& part : content) QVERIFY2(filled.contains(part), qPrintable(where + ", icon or text " + text(part)));
         }
     }
-    // The rings of all buttons and the dots, in one pass over the 80 built-in palettes, because a change of palette is what takes the
+    // The same for the chosen page in "Displays and workspaces", whose tab has the primary fill. What is drawn counts: the line against
+    // the pixels on both sides of it.
+    void theRingOfAChosenTabIsSeenOnBothSides_data() {
+        QTest::addColumn<QString>("family"); QTest::addColumn<bool>("dark");
+        for (const char* family : kFamilies) for (const bool dark : {false, true}) QTest::addRow("%s %s", family, dark ? "dark" : "light") << family << dark;
+    }
+    void theRingOfAChosenTabIsSeenOnBothSides() {
+        QFETCH(QString, family); QFETCH(bool, dark);
+        setTheme(family, dark);
+        QObject* dialog = h->object("monitorSettings");
+        QVERIFY(dialog);
+        QMetaObject::invokeMethod(dialog, "open");
+        QTRY_VERIFY_WITH_TIMEOUT(dialog->property("opened").toBool(), kWait);
+        QQuickItem* tab = nullptr;
+        for (auto* part : within(dialog->property("contentItem").value<QQuickItem*>()))
+            if (part->inherits("QQuickTabButton") && part->property("checked").toBool()) tab = part;
+        QVERIFY(tab);
+        (void)h->window->grabWindow();
+        const auto covers = [&] { const auto* fill = fillOf(tab, token("primary")); return fill && fill->width() * fill->height() >= tab->width() * tab->height(); };
+        item("monitorDisplayChoice")->forceActiveFocus(Qt::TabFocusReason);
+        QVERIFY(covers()); // without the focus the fill is the whole tab
+        tab->forceActiveFocus(Qt::TabFocusReason);
+        QVERIFY(tab->property("visualFocus").toBool());
+        const QImage image = h->window->grabWindow();
+        const auto rings = ringsOf(tab);
+        QCOMPARE(rings.size(), 1);
+        QVERIFY(fillOf(tab, token("primary")));
+        const QRectF ring = sceneRect(rings.first().item);
+        const int x = int(ring.center().x()), top = int(std::floor(ring.top())), below = int(std::ceil(ring.top() + rings.first().width));
+        QVERIFY2(top >= 2 && image.rect().contains(x, below), qPrintable(text(ring)));
+        const QColor line = image.pixelColor(x, top + 1), outside = image.pixelColor(x, top - 2), inside = image.pixelColor(x, below);
+        const QString seen = QString("line %1, outside %2, inside %3").arg(line.name(), outside.name(), inside.name());
+        QCOMPARE(line, token("focusRing"));
+        QVERIFY2(contrastRatio(line, outside) >= kMinimum && contrastRatio(line, inside) >= kMinimum, qPrintable(seen));
+        QVERIFY2(inside != token("primary"), qPrintable(seen));
+    }
+    // The rings of all buttons, the dots, and the texts and the icon that had the accent or the primary colour, in one pass over the 80 built-in palettes, because a change of palette is what takes the
     // time. Of a ring it looks at what is drawn: the line against the first pixels on both sides of it. What can't be seen is
     // collected, so that one miss doesn't hide the others.
     void theRingsAndTheDotAreSeenInEveryPalette() {
@@ -266,6 +303,22 @@ private slots:
         QVERIFY(dots[1]);
         const QPointer<QQuickItem> page = settings->property("background").value<QQuickItem*>();
         QVERIFY(page);
+        // Likewise the answer to an import, an export or a reset, and three places in the details of a photo.
+        struct Written { const char* row; QPointer<QQuickItem> part, page; double minimum, weakest = 100; };
+        QQuickItem* details = item("metadataHud");
+        QVERIFY(details);
+        QVERIFY(settings->setProperty("settingsFeedback", "An answer"));
+        const auto saying = [](QQuickItem* root, const char* property, const QString& value) -> QQuickItem* {
+            for (auto* part : within(root)) if (part->property(property).toString() == value) return part;
+            return nullptr;
+        };
+        Written written[] = {
+            {"the answer in the settings", saying(settings->property("contentItem").value<QQuickItem*>(), "text", "An answer"), page, glancelot::theme::textMinimum},
+            {"the exposure in the details", item("exposureSummary"), details, glancelot::theme::textMinimum},
+            {"\"filtered\" in the details", saying(details, "text", "filtered"), details, glancelot::theme::textMinimum},
+            {"the pin of a place in the details", saying(details, "name", "map-pin"), details, kMinimum},
+        };
+        for (const Written& one : written) QVERIFY2(one.part, one.row);
         QMetaObject::invokeMethod(settings, "close");
         QTRY_VERIFY_WITH_TIMEOUT(!settings->property("visible").toBool(), kWait);
 
@@ -296,6 +349,12 @@ private slots:
                 weakestDot[i][dark] = std::min(weakestDot[i][dark], ratio);
                 if (ratio < kMinimum) misses[dotRows[i]] << QString("%1 %2:1").arg(palette).arg(ratio, 0, 'f', 2);
             }
+            for (Written& one : written) {
+                QVERIFY2(one.part && one.page, one.row);
+                const double ratio = contrastRatio(one.part->property("color").value<QColor>(), one.page->property("color").value<QColor>());
+                one.weakest = std::min(one.weakest, ratio);
+                if (ratio < one.minimum) misses[one.row] << QString("%1 %2:1").arg(palette).arg(ratio, 0, 'f', 2);
+            }
             for (size_t i = 0; i < std::size(kButtons); ++i) {
                 const Measured& one = kButtons[i];
                 found[i]->forceActiveFocus(Qt::TabFocusReason);
@@ -321,6 +380,7 @@ private slots:
             else qInfo("%s: the ring has at least %.2f:1", kButtons[i].row, weakest[i]);
         }
         for (const int i : {0, 1}) qInfo("%s has at least %.2f:1 in the light palettes and %.2f:1 in the dark ones", dotRows[i], weakestDot[i][0], weakestDot[i][1]);
+        for (const Written& one : written) qInfo("%s has at least %.2f:1", one.row, one.weakest);
         QCOMPARE(palettes, 80);
         QString report;
         for (auto at = misses.cbegin(); at != misses.cend(); ++at) report += QString("\n%1, %2 misses: %3").arg(at.key()).arg(at->size()).arg(at->join("; "));

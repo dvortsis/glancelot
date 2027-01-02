@@ -64,6 +64,7 @@ struct PhotoMarks {
     // The photo's sidecars disagree about this mark, or one contradicts itself; `marks` has what the first one says. Two rejections
     // agree, whatever stars they hide. What is inside the photo is never compared: a sidecar that says something else wins.
     bool starsInDoubt{}, flagInDoubt{}, labelInDoubt{};
+    bool starsElsewhere{};       // a rejected photo has stars in another of its sidecars than the one that `marks` has the stars of
     // For a RatingOverlay: -1 for a rejected photo, 0 to 5, or empty.
     std::optional<std::int8_t> rating() const {
         if (hasFlag && marks.flag == xmp::Flag::Reject) return std::int8_t(-1);

@@ -27,7 +27,9 @@ Item {
     property bool keepBoth: true
     property var clipboardPaths: []
     property var clipboardSeen          // the files that were shown under them when they were cut or copied (SeenFiles)
-    property var request: null // {paths, destination, move}
+    property string clipboardFilter: "" // C2B: the filter by marks that showed them, if it was a command for all of those
+    property var request: null // {paths, destination, move, seen, filter}
+    property int settleId: 0            // C2B: the marks of these files are still being saved or read
     // The outcome of the batch this flow started, kept until the user closes its summary (F-008).
     property var failures: []          // [{name, path, destination, error}]: not copied or moved
     property var warnings: []          // [{name, path, destination, error}]: done, but not cleanly (a move that kept its source)
@@ -88,8 +90,8 @@ Item {
 
     function markCut(paths) { markCutSeen(paths, undefined) }
     function markCopy(paths) { markCopySeen(paths, undefined) }
-    function markCutSeen(paths, seen) { clipboardPaths = paths; clipboardSeen = seen; service.markCut(paths) }
-    function markCopySeen(paths, seen) { clipboardPaths = paths; clipboardSeen = seen; service.markCopy(paths) }
+    function markCutSeen(paths, seen, filter) { clipboardPaths = paths; clipboardSeen = seen; clipboardFilter = filter || ""; service.markCut(paths) }
+    function markCopySeen(paths, seen, filter) { clipboardPaths = paths; clipboardSeen = seen; clipboardFilter = filter || ""; service.markCopy(paths) }
     function paste(destination) {
         if (!service.hasClipboardTargets || clipboardPaths.length === 0) return
         if (service.active) { noticeRequested(qsTr("Wait for the current copy or move to finish.")); return }
@@ -99,7 +101,7 @@ Item {
         scope = "file" // never remembered: every operation starts file-only
         keepBoth = true
         replanning = false
-        request = { paths: clipboardPaths, destination: destination, move: service.clipboardMode === "cut", seen: clipboardSeen }
+        request = { paths: clipboardPaths, destination: destination, move: service.clipboardMode === "cut", seen: clipboardSeen, filter: clipboardFilter }
         phase = "planning"
         plan()
         progressDelayTimer.interval = progressDelay
@@ -121,7 +123,32 @@ Item {
     function alreadyHere(plan) {
         return plan.targets.length === 0 && plan.rejected.length > 0 && !plan.error && plan.rejected.every(r => r.reason === "sameFolder")
     }
-    function plan() { planId = service.planTransfer(request.paths, request.destination, request.move ? 1 : 0, scope, request.seen) }
+    // C2B: after the marks of these files have been written, or a sidecar that is on its way would stay behind without a word. Photos that
+    // a filter showed when they were cut or copied have to match it still.
+    function plan() {
+        planId = 0
+        settleId = viewer.culling.settle(request.paths, request.filter, true)
+        if (settleId === 0) planFor(request.paths)
+    }
+    function planFor(paths) {
+        if (request.move) viewer.culling.reserve("transfer", paths)
+        planId = service.planTransfer(paths, request.destination, request.move ? 1 : 0, scope, request.seen)
+    }
+    Connections {
+        target: viewer.culling
+        function onMarksSettled(id, now) {
+            if (id !== flow.settleId) return
+            flow.settleId = 0
+            const gone = flow.request.paths.length - now.paths.length
+            if (gone > 0 && flow.scope === "file")
+                flow.noticeRequested(gone === 1 ? qsTr("1 photo was left out, because its marks don't match the filter any more, can't be read or weren't saved.")
+                                                : qsTr("%1 photos were left out, because their marks don't match the filter any more, can't be read or weren't saved.").arg(gone.toLocaleString(Qt.locale(), "f", 0)))
+            if (now.paths.length > 0) { flow.planFor(now.paths); return }
+            progressDelayTimer.stop()
+            flow.discardPlan()
+            confirmDialog.close()
+        }
+    }
     function setScope(next) {
         if (phase !== "confirm" || next === scope) return
         scope = next
@@ -144,6 +171,7 @@ Item {
         }
         planId = 0
         confirmedId = id
+        if (wasMove) viewer.culling.reserve("transfer", targets.map(target => target.path)) // C2B: also when it was offered again
         confirmWaits = false
         if (wasMove && reason.length > 0) agreedMoveReason = reason
         else if (reason.length > 0) toldCopyReason = reason
@@ -163,7 +191,7 @@ Item {
         awaitingBatch = true // the next batch to finish is this one: confirmTransfer refuses while another runs
         // A cut is spent once pasted, but only that cut: a newer Ctrl+X while this plan was checked keeps its own mark.
         cutSpent = wasMove && sameList(clipboardPaths, pasted)
-        if (cutSpent) { service.clearClipboard(); clipboardPaths = []; clipboardSeen = undefined }
+        if (cutSpent) { service.clearClipboard(); clipboardPaths = []; clipboardSeen = undefined; clipboardFilter = "" }
         phase = ""
         confirmDialog.close()
         if (unseen.length > 0) trashFlow.showNotice(unseen, "warning")
@@ -172,7 +200,7 @@ Item {
     function offerAgain(id, plan) {
         confirmedId = 0
         awaitingBatch = false
-        if (cutSpent && !service.hasClipboardTargets) markCutSeen(request.paths, request.seen) // still there to paste
+        if (cutSpent && !service.hasClipboardTargets) markCutSeen(request.paths, request.seen, request.filter) // still there to paste
         cutSpent = false
         held = true
         summary = plan
@@ -202,9 +230,11 @@ Item {
     function discardPlan() {
         if (planId !== 0) service.planTransfer([], "", 0, "file") // withdraws the plan, and stops its lookups
         planId = 0
+        settleId = 0
         phase = ""
         replanning = false
         confirmWaits = false
+        if (!awaitingBatch) viewer.culling.reserve("transfer", []) // else it is moving them
     }
     function rejectionText(reason, path) {
         const notShown = reason === "anotherFile" || reason === "anotherFolder" || reason === "changedSinceSeen"
@@ -500,11 +530,12 @@ Item {
             }
         }
         function onBatchFinished(id, succeeded, failed) {
+            viewer.culling.reserve("transfer", []) // there is one batch at a time
             if (!flow.awaitingBatch) return
             flow.awaitingBatch = false
             flow.confirmedId = 0
             // Cancelled before it began: what was cut stays cut.
-            if (flow.cutSpent && flow.batchTotal > 0 && flow.transferredCount + flow.results.length === 0 && !flow.service.hasClipboardTargets) flow.markCutSeen(flow.request.paths, flow.request.seen)
+            if (flow.cutSpent && flow.batchTotal > 0 && flow.transferredCount + flow.results.length === 0 && !flow.service.hasClipboardTargets) flow.markCutSeen(flow.request.paths, flow.request.seen, flow.request.filter)
             flow.cutSpent = false
             if (flow.results.length > 0) flow.openResults() // a clean batch needs no word beyond the progress it showed
             else if (flow.unconfirmed) flow.noticeRequested(flow.unconfirmedText) // the dialog has a line for it, which stays

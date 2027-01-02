@@ -70,7 +70,8 @@ struct DirectoryEntryModel::Private {
     Listing rawListing;
     glancelot::FilterSpec filter;
     int kindWanted{-1}; // -1: every kind; otherwise a glancelot::EntryKind value (F042 type chip)
-    bool filtering() const { return filter.isActive() || kindWanted >= 0; }
+    std::shared_ptr<const QSet<QString>> photoPass; // C2B
+    bool filtering() const { return filter.isActive() || kindWanted >= 0 || photoPass; }
     QSet<QString> selected;
     QSet<QString> previousSelection;
     QString previousAnchor,previousCursor;
@@ -199,7 +200,8 @@ struct DirectoryEntryModel::Private {
         return value & kFolderSegment ? value & ~kFolderSegment : provisionalFolders + value;
     }
     bool passesFilter(const Row& row) const {
-        return (!filter.isActive() || filter.matches(row.name)) && (kindWanted < 0 || int(row.kind) == kindWanted);
+        return (!filter.isActive() || filter.matches(row.name)) && (kindWanted < 0 || int(row.kind) == kindWanted)
+            && (!photoPass || (row.kind == glancelot::EntryKind::Image && photoPass->contains(row.key)));
     }
     void setLoading(bool value) { if (loading != value) { loading = value; emit q->loadingChanged(); } }
     void holdSortKeys() {
@@ -251,6 +253,23 @@ struct DirectoryEntryModel::Private {
         emit q->selectionChanged();
         if (!definitive) requestWindow(); // other photos may be on screen now, though the view hasn't moved
     }
+    // C2B: the rows that the filters leave now, in place where that is cheap, as a refresh does it.
+    void project(bool filterNews) {
+        Listing next;
+        next.sortPartial = sortPartial;
+        for (const auto& row : rawListing.rows) {
+            if (!passesFilter(row)) continue;
+            next.index.insert(row.key, int(next.rows.size()));
+            next.rows.push_back(row);
+        }
+        const bool same = std::equal(rows.cbegin(), rows.cend(), next.rows.cbegin(), next.rows.cend(), [](const Row& a, const Row& b) { return a.key == b.key; });
+        if (same && !filterNews) return;
+        if (!same) merge(std::move(next));
+        if (!same) emit q->countChanged();
+        if (filterNews) emit q->filterChanged();
+        emit q->selectionChanged();
+        if (!same) requestWindow();
+    }
     static bool hasMetadata(const Row& row) { return row.kind == glancelot::EntryKind::Image && row.size >= 0; }
     static std::optional<glancelot::MetaKeys> metadataOf(const Row& row) {
         return hasMetadata(row) ? glancelot::knownMetaKeys(row.key, std::uintmax_t(row.size), row.stamp, row.remote) : std::nullopt;
@@ -270,7 +289,7 @@ struct DirectoryEntryModel::Private {
             std::size_t to = from + 1;
             while (to < changed.size() && to - from < std::size_t(kMetaRowsPerSignal) && changed[to] == changed[to - 1] + 1) ++to;
             emit q->dataChanged(q->index(changed[from]), q->index(changed[to - 1]),
-                {CaptureTimeRole, PixelWidthRole, PixelHeightRole, RatingRole, MetaStateRole});
+                {CaptureTimeRole, PixelWidthRole, PixelHeightRole, RatingRole, MetaStateRole, OwnRatingRole});
             from = to;
         }
     }
@@ -873,9 +892,10 @@ QVariant DirectoryEntryModel::data(const QModelIndex& index, int role) const {
     case CursorRole: return row.key == d->cursorKey;
     case CurrentRole: return !d->currentKey.isEmpty() && row.key == d->currentKey;
     case MetaStateRole: return d->metaState(row);
-    case CaptureTimeRole: case PixelWidthRole: case PixelHeightRole: case RatingRole: {
+    case CaptureTimeRole: case PixelWidthRole: case PixelHeightRole: case RatingRole: case OwnRatingRole: {
         const auto keys = Private::metadataOf(row);
         if (!keys) return {};
+        if (role == OwnRatingRole) return keys->ownRating ? QVariant(int(*keys->ownRating)) : QVariant{};
         if (role == RatingRole) return keys->rating && glancelot::hasRating(*keys) ? QVariant(int(*keys->rating)) : QVariant{};
         if (role != CaptureTimeRole) { const auto size = role == PixelWidthRole ? keys->pixelWidth : keys->pixelHeight; return size ? QVariant(int(size)) : QVariant{}; }
         if (!keys->captureTime) return {};
@@ -889,7 +909,7 @@ QHash<int, QByteArray> DirectoryEntryModel::roleNames() const {
     return {{NameRole, "name"}, {PathRole, "path"}, {KindRole, "kind"}, {LinkRole, "isLink"}, {HiddenRole, "isHidden"},
             {SizeRole, "size"}, {ModifiedRole, "modified"}, {SelectedRole, "isSelected"}, {CursorRole, "isCursor"},
             {CurrentRole, "isCurrent"}, {CaptureTimeRole, "captureTime"}, {PixelWidthRole, "pixelWidth"},
-            {PixelHeightRole, "pixelHeight"}, {RatingRole, "rating"}, {MetaStateRole, "metaState"}};
+            {PixelHeightRole, "pixelHeight"}, {RatingRole, "rating"}, {MetaStateRole, "metaState"}, {OwnRatingRole, "ownRating"}};
 }
 QString DirectoryEntryModel::directory() const { return d->directory; }
 int DirectoryEntryModel::count() const { return int(d->rows.size()); }
@@ -1181,8 +1201,20 @@ void DirectoryEntryModel::setFilter(const QString& pattern, bool persistent) {
     d->filter.persistence = mode;
     d->applyFilter();
 }
+void DirectoryEntryModel::setPhotoPass(std::shared_ptr<const QSet<QString>> keys) {
+    if (keys == d->photoPass) return;
+    const bool news = !keys != !d->photoPass;
+    d->photoPass = std::move(keys);
+    if (!d->provisional) d->project(news);
+    else if (news) d->applyFilter(); // else the rows that arrive follow it, and the definitive order has them all
+}
+QStringList DirectoryEntryModel::photoPaths() const {
+    QStringList paths;
+    for (const auto& row : d->rows) if (row.kind == glancelot::EntryKind::Image) paths << row.path;
+    return paths;
+}
 void DirectoryEntryModel::clearFilter() {
-    if (!d->filtering()) return;
+    if (!d->filter.isActive() && d->kindWanted < 0) return;
     d->filter.clear();
     d->kindWanted = -1;
     d->applyFilter();

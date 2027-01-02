@@ -33,7 +33,8 @@ inline bool scopesOverlap(const QString& left,const QString& right) {
     return (left=="workspace" && content(right)) || (right=="workspace" && content(left));
 }
 inline bool bindingsCollide(const QString& leftId,const QKeySequence& left,const QString& rightId,const QKeySequence& right) {
-    return scopesOverlap(scopeOf(leftId),scopeOf(rightId)) && shortcutOverlap(left,right);
+    // The keys first: nearly all pairs differ there, and a scope is a search through the whole registry. usableBindings() asks for every pair.
+    return shortcutOverlap(left,right) && scopesOverlap(scopeOf(leftId),scopeOf(rightId));
 }
 // C2A: 1 was actual size and is now one star. "Restore defaults" used to save every default, that one too, and it must not keep the
 // star's key from the user. A map that knows the star is newer, and what it says is the user's choice.

@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "id": "glancelot-perf-photos-v1",
+  "pattern": "photo",
+  "images": [
+    {
+      "id": "24mp",
+      "width": 6000,
+      "height": 4000
+    },
+    {
+      "id": "45mp",
+      "width": 9000,
+      "height": 5000
+    },
+    {
+      "id": "67mp",
+      "width": 10000,
+      "height": 6700
+    }
+  ],
+  "formats": [
+    "jpeg"
+  ],
+  "mixed_counts": [],
+  "tree": {
+    "depth": 0,
+    "branching": 1
+  }
+}

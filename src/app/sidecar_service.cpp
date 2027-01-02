@@ -479,6 +479,7 @@ bool labelsDiffer(const PhotoMarks& a, const PhotoMarks& b) {
 }
 // Adds the photo's next sidecar. Its own IMG.CR2.xmp comes before the shared IMG.xmp.
 void add(PhotoMarks& photo, const PhotoMarks& from) {
+    photo.starsElsewhere = photo.starsElsewhere || from.starsElsewhere || (rejects(photo) && starsOf(from) > 0);
     photo.starsInDoubt = photo.starsInDoubt || from.starsInDoubt || starsDiffer(photo, from);
     photo.flagInDoubt = photo.flagInDoubt || from.flagInDoubt || flagsDiffer(photo, from);
     photo.labelInDoubt = photo.labelInDoubt || from.labelInDoubt || labelsDiffer(photo, from);
