@@ -1,6 +1,6 @@
 # Batch 26: the join
 
-Branch `lead/integrate-26`, PR 198 (draft), on `lead/integrate-25` at `0c2497aa`. Merged in this order, each with `--no-ff`:
+Branch `lead/integrate-26`, PR 198 (draft), on `lead/integrate-25` at `0c2497aa`, later merged in up to `e8fba10f`. Merged in this order, each with `--no-ff`:
 
 | Packet | Tip | Merge |
 |---|---|---|
@@ -10,7 +10,7 @@ Branch `lead/integrate-26`, PR 198 (draft), on `lead/integrate-25` at `0c2497aa`
 
 The packets have their own reviews. This lists what was written for the join, for the reviewer. Where only include lines, lists or tables of both sides stand one after the other, nothing is listed.
 
-**Nothing has been built or run yet.** All of it was read against the joined code. The runs are queued (see "Runs").
+**The first runs were red.** Their causes and fixes are in "Red runs and their causes"; the runs of the fixed head are queued.
 
 ## D3 with what batch 25 brought
 
@@ -104,8 +104,51 @@ For `docs/verification/BATCH-26-JOIN-REVIEW.md` on `claude/review-batch-26`. `le
 6. Found with these fixes: while files are being copied or moved and nothing can be drawn, the first press stops, the second warns, and a third counts at once, so a held key can leave an unfinished copy. The same second belongs there.
 7. Found with these fixes: a damaged photo that was on the drive when it was compared had no download. If its space is freed during the comparison, it is downloaded once without a press.
 
+## Red runs and their causes
+
+The first runs of the joined head (`536ea72e` on Linux, `ae5d83d2` on Windows) were red. `lead/integrate-25` is merged in at `e8fba10f`, as `606b830c`, without a conflict. The fixes are the commits after that merge.
+
+| Red | Cause | Now |
+|---|---|---|
+| `cloud_files`, `cloud_files_ui`, `batch26_join` (`tryingAgainDownloads`, `aNewNameIsNoWish`): an offered photo was never found | **The app and the tests.** `isCurrentImage()` is false until a photo shows. They asked it of a photo that is open and doesn't show | `isOpenPhoto()` says which photo is open. `isCurrentImage()` means what it did |
+| `cloud_files_ui`, everything that waited in the photo view | **The test.** `settled()` waited for the grid to place its cursor. The grid does that only while it is on screen, so that it scrolls to the right place when it comes | It asks only while the grid shows. Where the grid has just been opened, `gridSettled()` also asks that it shows |
+| `batch26_join`, `nobodyMarksAPhotoThatIsHeldBack`: the key said nothing | **The app.** A command that is held back switched its shortcut off, so its key was silent. Its button said why | The key gives the button's answer, in the same place, once for each press |
+| `cloud_files`, `cloud_files_ui` ran into their time limit | Each of these failures waited 30 seconds | 15 seconds, and 30 only where the sync program of the test takes part |
+| `render_reuse`, `render_reuse_app`, on Windows only | **The run.** It was started over SSH, where Windows shows no window, so nothing is drawn in one | Tests that need a shown window skip there and say why. They ask for the session, not whether something was drawn, so an empty window on the desktop stays a failure |
+| `culling_question_ui`, `theQuestionInALargeFolder`, on Linux only | **Open.** When the wait of 120 seconds ended, 3520 of 19900 rows were there. That is exactly nine portions of the .xmp files, so their reading was slow. What made it slow isn't known | The limit is as it was. The failure now says what was still being read, how the rows came, and how long the interface thread was held |
+
+**What a person would have noticed.** In the Both view, with a photo that is only online:
+
+- A click on the photo that is open already opened it again: its message blinked, and the download began only after the short rest that is meant for steps.
+- When the grid put its cursor on the open photo, as in a folder that opens, the photo was opened a second time, and the reason why a download had failed was gone.
+- Enter on a photo that was being downloaded began the download anew.
+
+After the graphics card had stopped: a key for a mark, a copy, a rename or a delete did nothing and didn't say why.
+
+`preview()` in `viewer_controller.cpp` and `activate()` in `ui/PhotoGrid.qml` were the two wrong places. The other callers, `openAlone()` in `ui/CompareFlow.qml` and `perf_replay.hpp`, ask for a photo that shows, and are right.
+
+**Decisions**
+
+- **A shared header has one more function**, `isOpenPhoto()` in `viewer_controller.hpp`. The alternative, a wider `isCurrentImage()`, would have changed its older callers.
+- **Enter on a photo that failed reads it again**, as it did. Enter on one that is still being read opens it as before.
+- **All commands that are held back answer, not only the marks.** In menus they stay grey. If another command that can run has the same key, it gets the key.
+- **Skips instead of a list of tests to leave out.** In the evidence of a gate neither `render_reuse` nor `render_reuse_app` may have a skip with "No window can be shown in this session".
+
+**Runs.** Nothing of these fixes has been compiled yet. Queued for this head:
+
+| Run | What it has to show |
+|---|---|
+| `b26-reds`, plain | The red programs, what the fixes touch, and `diagnostics`: all green |
+| `b26-reds`, faults | The wrong question back in both places, a shortcut that repeats, and the four faults of `fix-faults` below. Red: in `cloud_files` `anOfferedPhotoIsNotOpenedAgain`; in `cloud_files_ui` `aClickOnTheOfferedPhotoDownloadsIt` and `enterTakesTheOpenPhoto`; in `batch26_join` `nobodyMarksAPhotoThatIsHeldBack`, and what "Runs" names for `fix-faults` |
+| `b26-reds`, join faults | The thirteen faults of the join, as in "Runs" |
+| `b26-reds`, question | `culling_question_ui` alone, for its time without other programs beside it |
+
+That the key was silent, and that the old `settled()` never ended, is shown by the red run of `536ea72e`.
+
+**Never executed so far**, because a failure came before them: in `cloud_files` most rows of `aFailureSaysWhatHelps`, `aLateChangeKeepsTheReason`, `whatWasOpenedCountsAsHere` and the cases with a real sync program on Windows; in `cloud_files_ui` all that comes after the Both view is set up, `nothingLiesOverTheDownload` and the slideshow; in `batch26_join` the button's half of `nobodyMarksAPhotoThatIsHeldBack` and the ends of `tryingAgainDownloads` and `aNewNameIsNoWish`. A red there can be a new cause.
+
 ## Runs
 
-Queued for the head of this branch: the full Linux suite, and a run with thirteen faults in the joined code. In that one each function of the new test has to fail, and so do `nothingLiesOverTheDownload` and `thePreferencesAreRead`. Two things have no fail-before run: `retryHelps` in `aFailureSaysWhatHelps`, and Esc in the grid while both a folder and a download are waited for, which has no test. Not known until then: everything here. Only Windows can show the files of a real sync program, the creation times in `file_operations.cpp`, and whether a freed file is another version (`aFreedFileIsAnotherVersion`, and its line "ALLOCATED"). What a real loss of the graphics card does stays with the physical runbook.
+This was the plan for the first runs; the section above says what is queued now. The full Linux suite, and a run with thirteen faults in the joined code. In that one each function of the new test has to fail, and so do `nothingLiesOverTheDownload` and `thePreferencesAreRead`. Two things have no fail-before run: `retryHelps` in `aFailureSaysWhatHelps`, and Esc in the grid while both a folder and a download are waited for, which has no test. Not known until then: everything here. Only Windows can show the files of a real sync program, the creation times in `file_operations.cpp`, and whether a freed file is another version (`aFreedFileIsAnotherVersion`, and its line "ALLOCATED"). What a real loss of the graphics card does stays with the physical runbook.
 
 For the fixes two more are queued, `fix-plain` and `fix-faults`. Nothing of them has been compiled yet. In the plain run everything has to be green. With the faults only `batch26_join` runs, and red are `aDownloadThatEndedIsNoWishAnyMore`, all five of `closingUnseenCanBeReadFirst`, and of `closingUnseenWaitsForTheMarks` the rows "they fail" and the two with "no answer". All other functions stay green. The faults of a row show that the early press is refused. That a later press closes the window is checked in the plain run only.
