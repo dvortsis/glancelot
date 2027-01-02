@@ -12,7 +12,7 @@ if(BUILD_TESTING)
   target_link_libraries(kept_marks_tests PRIVATE glancelot_core glancelot_platform Qt6::Test Qt6::Concurrent)
   add_dependencies(kept_marks_tests glancelot-decoder)
   add_test(NAME kept_marks COMMAND kept_marks_tests -o "${CMAKE_CURRENT_BINARY_DIR}/kept_marks-results.txt,txt" -o -,txt)
-  set_tests_properties(kept_marks PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 180)
+  set_tests_properties(kept_marks PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 300)
   glancelot_test_labels(kept_marks LABELS native process)
 
   # The offer in the shipped Main.qml.

@@ -1,7 +1,7 @@
 # MARKS-AT-FORCED-EXIT handoff: marks that couldn't be saved are offered at the next start
 
 - **Branch:** `claude/marks-exit`, PR [#192](https://github.com/dvortsis/glancelot/pull/192), a draft. The tip is the head of the PR.
-- **Base:** `c94445fc0d834784bb03ef70f6d6f66ca73e47a4`, a commit of `lead/integrate-25`.
+- **Base:** `2bdb234c704e4905715cd68b8cc782abfac5a185`, a commit of `lead/integrate-25`. Round 1 began at `c94445fc`.
 - **Second round.** The review (`docs/verification/MARKS-AT-FORCED-EXIT-REVIEW.md` on `claude/review-marks-exit`) saw `bf86f28c`. The fixes are the commits from `bb59f480` on; `git diff 90e1208a..HEAD` shows only them. Before them, `lead/integrate-25` was merged twice, at `070c72c8` and at `2bdb234c`. **Neither merge had a conflict.** Git joined changes of both sides in `src/app/culling_controller.cpp`, `cmake/CullingTests.cmake` and `translations/glancelot_en_XA.ts` by itself.
 - **Runs:** nothing of this packet had been compiled when this was written. The runs of round 1 were taken out of the line before they started. A plain run and one with faults are queued on the Linux machine for the head of the PR, and the plan for Windows is in the line for that machine. Which rows must be green and red is below.
 - **Two parts.** (a) `fde72eb8`, `fix(culling)`: the whole wait is used. (b) the commits after it: the marks are kept and offered. (a) works without (b).
@@ -65,6 +65,8 @@ The last mark that a person gave a photo wins, wherever it came from. In doubt n
 Known gaps of the rule:
 
 - If another program, or another window, sets exactly the value that the photo had before the kept mark, no trace of it is there, and the kept mark is written (row 4, but from outside).
+- A pick was kept, the photo is rejected, and then it gets stars, which end the rejection. The kept pick doesn't come back; the notice says that the sidecar was changed since.
+- A kept mark that ended at a key leaves the file when the saving ends, or when the app closes. If the app is killed in between, the next start still offers it. Mostly the sidecar shows that it is older; in row 4 it doesn't.
 - A move to another drive makes a new file, so the kept mark stays as "may be another photo". For 1.1.
 
 ## Limits
@@ -95,7 +97,7 @@ Known gaps of the rule:
 
 ## Files
 
-`git diff --name-only c94445fc..HEAD`: `CMakeLists.txt` (one line, granted), `app/main.cpp` (one line), `cmake/CullingTests.cmake` (the two new sources), `cmake/KeptMarksTests.cmake`, `src/app/kept_marks.*`, `src/app/culling_controller.*`, `src/app/sidecar_service.*` (the signal, and the shared wait), `src/app/file_grid_wiring.hpp` (which files the person sees), `src/app/command_registry.cpp` (own block), `ui/KeptMarks.qml`, `ui/SavingMarks.qml` (two sentences), `ui/Main.qml` (three lines), `ui/CompareFlow.qml` (one word), `tests/kept_marks_tests.cpp`, `tests/kept_marks_ui_tests.cpp`, `tests/culling_controller_tests.cpp` (one test), `tests/path_writes_tests.cpp` (two lines), `translations/glancelot_en_XA.ts` (40 messages, added by a script because `lupdate` isn't here), `docs/SUPPORTED-CAPABILITIES.md` (one row), `docs/RELEASING.md` (the list of files that later versions read).
+`git diff --name-only 2bdb234c..HEAD`: `CMakeLists.txt` (one line, granted), `app/main.cpp` (one line), `cmake/CullingTests.cmake` (the two new sources), `cmake/KeptMarksTests.cmake`, `src/app/kept_marks.*`, `src/app/culling_controller.*`, `src/app/sidecar_service.*` (the signal, and the shared wait), `src/app/file_grid_wiring.hpp` (which files the person sees), `src/app/command_registry.cpp` (own block), `ui/KeptMarks.qml`, `ui/SavingMarks.qml` (two sentences), `ui/Main.qml` (three lines), `ui/CompareFlow.qml` (one word), `tests/kept_marks_tests.cpp`, `tests/kept_marks_ui_tests.cpp`, `tests/culling_controller_tests.cpp` (one test), `tests/path_writes_tests.cpp` (two lines), `translations/glancelot_en_XA.ts` (40 messages, added by a script because `lupdate` isn't here), `docs/SUPPORTED-CAPABILITIES.md` (one row), `docs/RELEASING.md` (the list of files that later versions read).
 
 `ui/Main.qml`, `app/main.cpp` and `docs/RELEASING.md` weren't named in the brief. The notice, the window and the settings folder can't be reached without the first two. The third has the rule for such files.
 

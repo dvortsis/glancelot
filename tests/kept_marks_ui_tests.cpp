@@ -116,20 +116,21 @@ private slots:
     void theWaitingWindowSaysThatTheyAreKept_data() { QTest::addColumn<bool>("works"); QTest::newRow("the file is there") << true; QTest::newRow("the file can't be written") << false; }
     void theWaitingWindowSaysThatTheyAreKept() {
         QFETCH(bool, works);
+        const int stars = works ? 5 : 3;                 // new to the photo in each row, or nothing would be written
         if (!works) { folder += "-file"; QVERIFY(writeAll(folder, "no folder")); }
         begin(); if (QTest::currentTestFailed()) return;
         QSemaphore gate{0};
         const auto calm = qScopeGuard([] { journal::detail::setHookForTesting({}); });
         const auto release = qScopeGuard([&] { gate.release(1000); }); // before the hook goes
         holdWrites(gate);
-        press(Qt::Key_5); QTRY_COMPARE_WITH_TIMEOUT(shownStars(), 5, kWait);
+        press(Qt::Key_0 + stars); QTRY_COMPARE_WITH_TIMEOUT(shownStars(), stars, kWait);
         h->window->close(); QVERIFY(h->window->isVisible());
         QTRY_VERIFY_WITH_TIMEOUT(h->object("savingMarks")->property("opened").toBool(), kWait);
         QTRY_VERIFY_WITH_TIMEOUT(part("savingMarksText")->property("text").toString().endsWith(works ? "If you close it now, it offers to save them at the next start." : "If you close it now, they may be lost."), kWait);
         QCOMPARE(files().size(), works ? 1 : 0);
         gate.release(1000);
         QTRY_VERIFY_WITH_TIMEOUT(!h->window->isVisible() && files().isEmpty(), kWait);
-        QCOMPARE(inFile(media->path(0)), 5);
+        QCOMPARE(inFile(media->path(0)), stars);
     }
 };
 
