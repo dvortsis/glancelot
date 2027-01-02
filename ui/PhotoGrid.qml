@@ -499,14 +499,16 @@ Rectangle {
         searchQuery = ""
         preSearchPath = ""
         searchTimer.stop()
-        if (visible) { fileGrid.setActive(true); Qt.callLater(enter) }
+        if (visible) { wake(); Qt.callLater(enter) }
         else { noticeText = ""; Qt.callLater(rest) }
     }
     // Hidden: no listing, no rows, no thumbnail requests. A moment later, because between two views that both have the grid it can
     // be hidden and shown again in one go, and then it keeps its rows.
-    function rest() { if (!visible) fileGrid.setActive(false) }
+    property bool awake: false // the tiles go and come with the rows, not with `visible`
+    function wake() { fileGrid.setActive(true); awake = true }
+    function rest() { if (!visible) { awake = false; fileGrid.setActive(false) } }
     // A grid restored as visible at start-up (a saved grid or combined mode) never sees a visibility change.
-    Component.onCompleted: if (visible) { fileGrid.setActive(true); Qt.callLater(enter) }
+    Component.onCompleted: if (visible) { wake(); Qt.callLater(enter) }
     onSelectedPathChanged: if (visible) viewer.culling.wentOn(selectedPath) // C2B
     onDirectoryErrorChanged: if (visible && directoryError.length) showNotice(directoryError)
     onInputEnabledChanged: forgetPresses() // a press on a dialog is not the first of two on the grid
@@ -993,7 +995,7 @@ Rectangle {
         anchors.leftMargin: Theme.gapMd; anchors.rightMargin: Theme.gapMd; anchors.bottomMargin: Theme.gapMd
         anchors.topMargin: truncatedBanner.visible ? Theme.gapSm : 0
         clip: true
-        model: panel.visible ? fileGrid : null
+        model: panel.awake ? fileGrid : null
         cellWidth: width / panel.columns
         // Bound rows as well as columns, including cache/partially visible rows. A very tall
         // viewport grows the cells instead of submitting hundreds of simultaneous previews.

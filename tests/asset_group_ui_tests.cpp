@@ -239,13 +239,14 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT(flow->property("summary").toMap()["scope"].toString() == expected, kWait);
         }
         QVERIFY(!flow->property("replanning").toBool());
-        QTRY_COMPARE_WITH_TIMEOUT(rowsOf(item(h, "assetCompanionList")).count("Included"), 2, kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(rowsOf(item(h, "assetCompanionList")).count("Included"), 1, kWait);
         QVERIFY(textIn(item(h, "assetCompanions")).contains("edited copy"));
-        QCOMPARE(item(h, "deleteScope")->property("text").toString(), QString("3 files"));
+        QVERIFY2(textIn(item(h, "assetCompanions")).contains(QStringLiteral("It stays, because “IMG.tif” may need it.")), qPrintable(textIn(item(h, "assetCompanions"))));
+        QCOMPARE(item(h, "deleteScope")->property("text").toString(), QString("2 files"));
         capture(h, "delete-asset");
         click(h, item(h, "deleteConfirm"));
-        QTRY_COMPARE_WITH_TIMEOUT(asked->names().size(), 3, kWait);
-        QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(cr2) && !QFile::exists(jpg) && !QFile::exists(xmp) && QFile::exists(tif), kWait); // the fake notes a file before it moves it
+        QTRY_COMPARE_WITH_TIMEOUT(asked->names().size(), 2, kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(cr2) && !QFile::exists(jpg) && QFile::exists(xmp) && QFile::exists(tif), kWait); // the fake notes a file before it moves it
         // The next delete starts file-only again.
         const QString other = scene.touch("next.jpg");
         scene.touch("next.xmp");
@@ -254,6 +255,25 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(flow->property("summary").toMap()["scope"].toString(), QString("file"), kWait);
         QVERIFY(item(h, "assetScopeFile")->property("checked").toBool());
         QVERIFY(!item(h, "assetScopeAsset")->property("checked").toBool());
+    }
+    // Another file came while the question was open. That isn't a failure, so the notice says it, and no list opens.
+    void aSidecarThatStaysIsSaidInTheNotice() {
+        Scene scene;
+        const QString jpg = scene.touch("IMG.jpg"), xmp = scene.touch("IMG.xmp");
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+        QVERIFY(requestDelete(h, {jpg}, scene.media.path()));
+        waitForPhase(h, "deleteFlow");
+        QObject* flow = h.object("deleteFlow");
+        click(h, item(h, "assetScopeAsset"));
+        QTRY_VERIFY_WITH_TIMEOUT(flow->property("summary").toMap()["scope"].toString() == "asset" && !flow->property("replanning").toBool(), kWait);
+        QCOMPARE(flow->property("summary").toMap()["targets"].toList().size(), 2);
+        scene.touch("IMG.txt");
+        click(h, item(h, "deleteConfirm"));
+        QTRY_VERIFY2_WITH_TIMEOUT(flow->property("shownNotice").toString().contains(QStringLiteral("“IMG.xmp” stays, because another file may need it.")), qPrintable(flow->property("shownNotice").toString()), kWait);
+        QVERIFY(flow->property("shownNotice").toString().startsWith("Moved 1 item to the "));
+        QVERIFY(!dialogOpen(h, "deleteResults"));
+        QVERIFY(!QFile::exists(jpg) && QFile::exists(xmp));
     }
     void confirmWaitsForTheNewPlan() {
         Scene scene;

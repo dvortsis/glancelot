@@ -70,6 +70,7 @@ struct CullingWindow {
     QString shownPath() const { return culling->shown().value("path").toString(); }
     int shownStars() const { return culling->shown().value("rating", -100).toInt(); }
     QVariant marks(const QString& path, const char* what) const { return culling->marksOf(path).value(what); }
+    // The service has nothing more to write for it. Marks that the controller still holds back aren't seen here; allWritten() waits for those too.
     bool isWritten(const QString& path) const { return !h->viewer.sidecarService()->pendingEdit(path).has_value(); }
     // What the file says, past everything the window knows.
     using Answer = std::vector<sidecar::PhotoMarks>;
@@ -128,9 +129,13 @@ struct CullingWindow {
         flow->setProperty("noticeText", "");
         for (int i = 0; i < 20 && !flow->property("keptNotice").toString().isEmpty(); ++i) QMetaObject::invokeMethod(flow, "closeNotice");
     }
+    QString gridState() const {
+        return QString("grid in front %1, grid mode %2, loading %3, %4 photos, cursor at %5, notice \"%6\"")
+            .arg(flag(*h, "gridScope")).arg(flag(*h, "gridMode")).arg(h->fileGrid.loading()).arg(h->fileGrid.count()).arg(h->fileGrid.cursorRow()).arg(gridNotice());
+    }
     QString gridNotice() const { return h->object("photoGrid")->property("noticeText").toString(); }
     // Before a test's folder goes: a write that fails afterwards would be the next test's notice.
-    bool allWritten(const Media& media) const { return QTest::qWaitFor([&] { for (int i = 0; i < media.count; ++i) if (!isWritten(media.path(i))) return false; return true; }, kWait); }
+    bool allWritten(const Media& media) const { return QTest::qWaitFor([&] { for (int i = 0; i < media.count; ++i) if (!isWritten(media.path(i))) return false; return culling->unsaved() == 0; }, kWait); }
     void click(const char* name) const { QTest::mouseClick(h->window, Qt::LeftButton, Qt::NoModifier, sceneCenter(part(name))); }
     void press(int key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) const { QTest::keyClick(h->window, Qt::Key(key), modifiers); }
     // A key as the keyboard sends it, with its scan code and without the repeat mark. True: it ran a shortcut.

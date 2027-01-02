@@ -279,6 +279,14 @@
         <source>Companions couldn&apos;t all be checked.</source>
         <translation>[Çõmpàñîõñs çõûldñ&apos;t àll bé çhéçkéd.]</translation>
     </message>
+    <message>
+        <source>It stays, because “%1” may need it.</source>
+        <translation>[Ît stàýs, béçàûsé “%1” màý ñééd ît.]</translation>
+    </message>
+    <message>
+        <source>It stays, because its folder couldn&apos;t be read.</source>
+        <translation>[Ît stàýs, béçàûsé îts fõldér çõûldñ&apos;t bé réàd.]</translation>
+    </message>
 </context>
 <context>
     <name>Delete</name>
@@ -319,8 +327,16 @@
         <translation>[ýõû dõñ&apos;t hàvé pérmîssîõñ tõ çhàñgé îts fõldér]</translation>
     </message>
     <message>
-        <source>It stays in place, because its photo does.</source>
-        <translation>[Ît stàýs îñ plàçé, béçàûsé îts phõtõ dõés.]</translation>
+        <source>It stays in place, because “%1” is still there and may need it.</source>
+        <translation>[Ît stàýs îñ plàçé, béçàûsé “%1” îs stîll théré àñd màý ñééd ît.]</translation>
+    </message>
+    <message>
+        <source>It stays in place, because its folder couldn&apos;t be read again.</source>
+        <translation>[Ît stàýs îñ plàçé, béçàûsé îts fõldér çõûldñ&apos;t bé réàd àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>It stays in place, because “%1” was gone before it could be moved.</source>
+        <translation>[Ît stàýs îñ plàçé, béçàûsé “%1” wàs gõñé béfõré ît çõûld bé mõvéd.]</translation>
     </message>
 </context>
 <context>
@@ -550,20 +566,36 @@
         <translation>[Thé séléçtéd fîlés àñd thé fîlés thàt bélõñg wîth thém]</translation>
     </message>
     <message>
-        <source>It stays with a photo that stays.</source>
-        <translation>[Ît stàýs wîth à phõtõ thàt stàýs.]</translation>
-    </message>
-    <message>
         <source>Some .xmp files may stay, because not everything could be checked.</source>
         <translation>[Sõmé .xmp fîlés màý stàý, béçàûsé ñõt évérýthîñg çõûld bé çhéçkéd.]</translation>
     </message>
     <message>
-        <source>Each .xmp file goes with its photo, unless another photo needs it too.</source>
-        <translation>[Éàçh .xmp fîlé gõés wîth îts phõtõ, ûñléss àñõthér phõtõ ñééds ît tõõ.]</translation>
-    </message>
-    <message>
         <source>Only these photos are moved.</source>
         <translation>[Õñlý thésé phõtõs àré mõvéd.]</translation>
+    </message>
+    <message>
+        <source>It stays in place, because “%1” may need it.</source>
+        <translation>[Ît stàýs îñ plàçé, béçàûsé “%1” màý ñééd ît.]</translation>
+    </message>
+    <message>
+        <source>It stays in place, because its folder couldn&apos;t be read.</source>
+        <translation>[Ît stàýs îñ plàçé, béçàûsé îts fõldér çõûldñ&apos;t bé réàd.]</translation>
+    </message>
+    <message>
+        <source>“%1” stays, because another file may need it.</source>
+        <translation>[“%1” stàýs, béçàûsé àñõthér fîlé màý ñééd ît.]</translation>
+    </message>
+    <message>
+        <source>%1 .xmp files stay, because other files may need them.</source>
+        <translation>[%1 .xmp fîlés stàý, béçàûsé õthér fîlés màý ñééd thém.]</translation>
+    </message>
+    <message>
+        <source>Its edits stay in the folder: %1.</source>
+        <translation>[Îts édîts stàý îñ thé fõldér: %1.]</translation>
+    </message>
+    <message>
+        <source>Each .xmp file goes with its photo, unless another file needs it too.</source>
+        <translation>[Éàçh .xmp fîlé gõés wîth îts phõtõ, ûñléss àñõthér fîlé ñééds ît tõõ.]</translation>
     </message>
 </context>
 <context>

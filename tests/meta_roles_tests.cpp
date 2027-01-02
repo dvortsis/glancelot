@@ -274,6 +274,7 @@ private slots:
         row("JPEG, EXIF 0 and an XMP rating that is no whole number", jpeg(size, exifSegment(none) + xmpSegment("<x xmp:Rating=\"3.5\"/>")), false, 0, unreadable);
         row("JPEG, a rejection", jpeg(size, exifSegment(rejected)), true, -1);
         row("JPEG, a rejection in XMP, and stars in EXIF", jpeg(size, exifSegment(rated) + xmpSegment("<x xmp:Rating=\"-1\"/>")), true, -1, OwnStars::Some);
+        row("JPEG, a rejection in XMP, and 99 in EXIF", jpeg(size, exifSegment(odd) + xmpSegment("<x xmp:Rating=\"-1\"/>")), true, -1, unreadable);
         row("JPEG, a rejection in XMP and in EXIF", jpeg(size, exifSegment(rejected) + xmpSegment("<x xmp:Rating=\"-1\"/>")), true, -1);
         const QByteArray wideProfile(70 * 1024, 'x');
         row("PNG, the pixels past the limit", png(chunk("iCCP", wideProfile) + chunk("IDAT", "x")), false, -100, unreadable);

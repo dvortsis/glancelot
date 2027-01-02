@@ -110,7 +110,7 @@ private slots:
             QCOMPARE(pressed.at(photo), stars); QCOMPARE(pressed.size(), std::size_t(i + 1));
         }
         QVERIFY(!pressed.empty()); QVERIFY(!wrong);
-        for (const auto& [photo, stars] : pressed) QTRY_VERIFY2_WITH_TIMEOUT(isWritten(photo), qPrintable(photo), kWait);
+        QVERIFY(allWritten(media)); // the service takes a few at a time, so the last ones may not have reached it yet
         for (int i = 0; i < 20; ++i) {
             const auto mine = pressed.find(media.path(i));
             const int wanted = mine == pressed.end() ? -100 : mine->second;
@@ -225,7 +225,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(canvasNotice().contains("before it: 1"), kWait);
         QCOMPARE(h->viewer.filePath(), media.path(2));
         h->viewer.trigger("grid");                     // from the grid, the cursor goes there
-        QTRY_VERIFY_WITH_TIMEOUT(flag(*h, "gridScope") && !h->fileGrid.loading() && h->fileGrid.count() == 4 && h->fileGrid.cursorRow() >= 0, kWait);
+        QTRY_VERIFY2_WITH_TIMEOUT(flag(*h, "gridScope") && !h->fileGrid.loading() && h->fileGrid.rowOf(media.path(3)) >= 0 && h->fileGrid.cursorRow() >= 0, qPrintable(gridState()), kWait);
         QVERIFY(culling->mark("rate-0", {media.path(3)}));
         press(Qt::Key_N);
         QTRY_COMPARE_WITH_TIMEOUT(h->fileGrid.pathAt(h->fileGrid.cursorRow()), media.path(3), kWait);
@@ -299,8 +299,10 @@ private slots:
         QVERIFY(paneStars(0) == 0 && paneStars(3) == 0 && !showsInPane(0, "compareMarks"));
         press(Qt::Key_Right); QTRY_COMPARE_WITH_TIMEOUT(shownPath(), other.path(1), kWait);
         WAIT_FIRST_KEY(*h, "1"); press(Qt::Key_1);
-        QTRY_COMPARE_WITH_TIMEOUT(paneStars(1), 1, kWait); QCOMPARE(paneStars(2), 3);
-        QTRY_VERIFY_WITH_TIMEOUT(isWritten(other.path(1)), kWait); QCOMPARE(inFile(other.path(1)), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(paneStars(1), 1, kWait);
+        QCOMPARE(paneStars(2), 3);
+        QTRY_VERIFY_WITH_TIMEOUT(isWritten(other.path(1)), kWait);
+        QCOMPARE(inFile(other.path(1)), 1);
         QVERIFY(media.untouched() && other.untouched());
     }
     // In any size the marks leave the name its room and stay inside the pane's caption.
