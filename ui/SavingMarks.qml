@@ -19,8 +19,8 @@ Item {
     signal closed()
 
     function mayClose() {
-        if (closeAnyway || !viewer.culling.saving) return true
-        if (dialog.visible && viewer.culling.stalled) { stopWaiting(); dialog.close(); return true }
+        if (!viewer.culling.saving) return true
+        if (dialog.visible && (closeAnyway || viewer.culling.stalled)) { stopWaiting(); dialog.close(); return true }
         if (!waiting) { wentWrong = false; lostId = 0; waiting = true; patience.restart() }
         return false
     }

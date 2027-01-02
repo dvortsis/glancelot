@@ -402,7 +402,7 @@ private slots:
         App h; QVERIFY(h.window); h.window->resize(1180, 780); QVERIFY(activate(h));
         Folder first, second, slow;
         const auto failedOnTheWay = [&] { // and its folder isn't listed yet, or there would be a photo to skip to
-            return QTest::qWaitFor([&] { return h.viewer.isCurrentImage(first.path("p2.png")) && !h.viewer.loading() && !h.viewer.imageReady() && textOf(h, "recoveryRetry") == "Try again" && shown(h, "recoveryRetry"); }, kWait)
+            return QTest::qWaitFor([&] { return h.viewer.filePath() == first.path("p2.png") && !h.viewer.loading() && !h.viewer.imageReady() && textOf(h, "recoveryRetry") == "Try again" && shown(h, "recoveryRetry"); }, kWait)
                 && h.viewer.directoryPending() && !shown(h, "recoverySkip");
         };
         for (const bool button : {true, false}) {
@@ -424,7 +424,7 @@ private slots:
     void tryAgainOnTheWayMeansTheTab() {
         App& h = *app; Folder folder; QVERIFY(h.viewer.newTab()); QVERIFY(start(folder)); h.viewer.open(folder.path("p2.png")); QVERIFY(failed(h, folder.path("p2.png")));
         Hold hold(rest->filePath("Nothing yet")); QVERIFY(h.viewer.activateTab(0)); QTRY_VERIFY_WITH_TIMEOUT(hold.state->asked > 0, kWait);
-        QVERIFY(h.viewer.isCurrentImage(folder.path("p2.png"))); h.viewer.trigger("refresh");
+        QCOMPARE(h.viewer.filePath(), folder.path("p2.png")); h.viewer.trigger("refresh");
         QVERIFY(h.viewer.directoryPending()); QVERIFY(!h.viewer.loading()); hold.release();
         QTRY_VERIFY_WITH_TIMEOUT(h.viewer.filePath().isEmpty() && !h.viewer.directoryPending() && !h.viewer.navigating(), kWait); QCOMPARE(h.viewer.directory(), rest->filePath("Nothing yet"));
         QCOMPARE(h.viewer.tabs().last().toMap()["image"].toString(), folder.path("p2.png"));
@@ -1057,7 +1057,7 @@ private slots:
         App& h = *app; Folder folder("share/photos"); QVERIFY(start(folder, "p3.png")); QTRY_COMPARE_WITH_TIMEOUT(h.viewer.fileCount(), 3, kWait);
         if (!QDir(folder.dir.path()).rename("share", "share-away")) QSKIP("This system keeps a folder that is watched in its place");
         QMetaObject::invokeMethod(h.window, "wakeHud"); h.viewer.next(); QTRY_COMPARE_WITH_TIMEOUT(h.viewer.status(), RecoveryUx::lostFolderText(), kWait);
-        QTRY_VERIFY_WITH_TIMEOUT(shown(h, "lostFolderNotice"), 10000); QVERIFY(h.viewer.imageReady());
+        QTRY_VERIFY_WITH_TIMEOUT(shown(h, "lostFolderNotice"), 10000); QVERIFY(h.viewer.imageReady()); QVERIFY(!shown(h, "emptyState"));
         // While the bars show, or the toast would be away for another reason.
         QMetaObject::invokeMethod(h.window, "wakeHud"); QVERIFY(flag(h, "hudVisible")); QCOMPARE(h.viewer.status(), RecoveryUx::lostFolderText());
         QVERIFY(!shown(h, "statusToast"));

@@ -634,7 +634,7 @@ private slots:
             // these three, which are all that was added, there is none but the rating.
             if (value == Flag::None || document.contains(kMedia)) QVERIFY(detail::differOnlyIn(rejection, document, result.bytes));
             else {
-                const QRegularExpression added("\\s+" + QRegularExpression::escape(QString::fromLatin1(kMedia)) + "\\s+xmpDM:pick=\"1\"\\s+xmpDM:good=\"true\"");
+                const QRegularExpression added("(?<!\\s)\\s+" + QRegularExpression::escape(QString::fromLatin1(kMedia)) + "\\s+xmpDM:pick=\"1\"\\s+xmpDM:good=\"true\"");
                 QString rest = QString::fromUtf8(result.bytes);
                 QCOMPARE(rest.count(added), 1);
                 QVERIFY(detail::differOnlyIn({"Rating"}, document, rest.remove(added).toUtf8()));
