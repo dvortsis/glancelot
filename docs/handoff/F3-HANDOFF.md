@@ -43,12 +43,12 @@ The pictures showed one fault of the app. The red tests had their causes in the 
 
 ## After the third review
 
-The run `two` of `d35269e5` was red in five places. Each cause was in the tests. For B2 two runs confirm it, see below the table.
+The run `two` of `d35269e5` was red in five places. The causes of B1 were in the tests. For B2 that is shown for one of the three tests, see below the table.
 
 | Point | Cause | What was done |
 | --- | --- | --- |
 | B1: `nothingIsCutOff(1180x780-100)`, `thePanelsOwnWindowInAComparison` | `init()` runs "Photo only". That command gives the photo the focus by `Qt.callLater`, also when the photo is shown already. In this row no event ran before the first Tab, so the focus moved from "Show on map" to the photo in the middle of the test. The wait that was added to the comparison can't come true: the keys go back to the panel's own window | `init()` takes the focus from the photo, runs the command and waits until the photo has it. The comparison test waits only for its end |
-| B2: `aLongListIsSortedAndSaysWhereItEnds`, `thePointer`, `theScrollPositionOutlastsAPhotoWithoutTheLine` | `begin()` went on before the list had its height. Without one it keeps and finds no line | `begin()` waits until the list has a height and stays in its place for two frames |
+| B2: `aLongListIsSortedAndSaysWhereItEnds`, `thePointer`, `theScrollPositionOutlastsAPhotoWithoutTheLine` | `begin()` went on before the list had its height. Without one it keeps and finds no line. Shown for the third test, for the other two by reading only | `begin()` waits until the list has a height and stays in its place for two frames |
 | Note 1 | For a screen reader the page was called "Overview" in both views | It has the name of the view that is shown. The text was translated already |
 | Note 2 | The comment about a click was wrong for a line of the list | The comment says what happens |
 | Note 3 | After a click on "All details" in the lowest panel, the list stayed below the edge | It comes into sight after the release, and the wheel leads back to the buttons |
@@ -56,7 +56,7 @@ The run `two` of `d35269e5` was red in five places. Each cause was in the tests.
 
 Left as it is: an arrow of the list that the software renderer may draw outside the page (note 4).
 
-B2, measured on `06e73b9b` (the runs `frames` and `frames-old`, 120 turns each with the new and the old panel): the list gets its height after about 14 ms in both, always before the first frame ends. In the 60 turns of each with keys for the list, none was lost, also when they came before that. So the new panel doesn't give it later. In the lowest panel the new one rests one frame later, because the page goes to the list. The run `proof`, with the old panel and without the new wait, was red in one of the three tests (`theScrollPositionOutlastsAPhotoWithoutTheLine`), not in all three: which of them meets the moment without a height depends on the time.
+B2, measured on `06e73b9b` (the runs `frames` and `frames-old`, 120 turns each with the new and the old panel): the list gets its height after about 14 ms in both, always before the first frame ends. So the new panel doesn't give it later. In the lowest panel the new one rests one frame later, because the page goes to the list. The run `proof`, with the old panel and without the new wait in `begin()`, was red only in `theScrollPositionOutlastsAPhotoWithoutTheLine`: there the test is the cause. `aLongListIsSortedAndSaysWhereItEnds` and `thePointer` were green in it, and the keys of the first one, sent while the list had no height, were never lost in `frames` and `frames-old`. So their cause isn't shown. With the new wait all three were green in the run `two` of `06e73b9b`.
 
 ## After the runs of `06e73b9b`
 
@@ -146,14 +146,14 @@ These must be red:
 | | `copyingSendsNothing` | The point in German |
 | | `withoutAPositionItSaysWhy`, `whileTheDetailsAreRead`, `aPhotoWhoseDetailsAreNotRead` | The reasons in `ui/Main.qml` |
 | | `theMenuHasItForAPhotoWithAPosition`, `inTheGridNoPhotoIsMeant` | The row, the scope |
-| | `thePanel`, `thePanelsOwnWindowInAComparison` | The focus goes back to the button, the name in the question |
+| | `thePanel`, `thePanelsOwnWindowInAComparison` | The focus goes back to the button, the name in the question. The second one must fail at the name in the question. At the line before, where the button has to be in sight, it says nothing about the name |
 | | `nothingIsCutOff`, the seven rows with 200 percent | The second line of the texts |
 | | `theSwitch` | The reset |
 | | `persisted_format`: `everySettingIsInTheFile`, `thePreferencesAreRead`, `aResetTakesNearestAway` | The key in the file |
 | | `compare_panes_ui`: `everyCommandHasItsPlace` | The list in `CompareFlow.qml` |
 | | `translation_coverage_ui` | One translation |
 | | `aClickShowsTheListInALowPanel`, both rows | The list comes into sight after the click |
-| | `theFocusStaysInSight` and `theTwoViewsInALowPanel`, both rows each | The page looks again when it or its content gets another height |
+| | `theFocusStaysInSight`, both rows | The page looks again when it or its content gets another height |
 | | `metadata_inspector_ui`: `theSwitchBetweenTheViews` | The page's name in "All details" |
 | `faults2` | `nothingIsCutOff`, the six rows with 200 percent at 560x400 and 540x360; `theKeysScrollTheOverview`; `theTwoViewsInALowPanel`, `theFocusStaysInSight` and `aClickShowsTheListInALowPanel`, both rows; `thePanelsOwnWindowInAComparison` | The panel as it was at `dc618a1b` (B1). The other rows are green |
 | | `whileTheDetailsAreRead`, `aPhotoWhoseDetailsAreNotRead` | Only the two checks in `problem` of `ui/MapFlow.qml` |
@@ -167,6 +167,7 @@ Failure cases covered: a browser that doesn't open, settings that can't be writt
 ## Unverified
 
 - This head: not compiled, no test run, on neither system.
+- Why `aLongListIsSortedAndSaysWhereItEnds` and `thePointer` were red on `d35269e5`: the cause is from reading only.
 - Why the wheel moved nothing in `nothingIsCutOff(560x400-200)` of the run `probe`, see above.
 - A real browser, on Windows and on Linux. In the container there may be none; the notice then says so.
 - How the panel and the question look. The run `shots` is to make the pictures that the review asks for; it hasn't run on this panel.

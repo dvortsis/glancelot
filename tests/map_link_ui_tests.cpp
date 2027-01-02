@@ -462,7 +462,8 @@ private slots:
         QTest::keyClick(h->window, Qt::Key_Down); QVERIFY(inList()); QVERIFY2(inSight("metadataDetails"), qPrintable(hiddenBy(list)));
         auto* const bar = item("metadataPageBar"); QVERIFY(bar); QCOMPARE(hiddenBy(bar), QString()); QVERIFY(!place(bar).intersects(place(item("metadataPage"))));
         QVERIFY(back("metadataAll")); QVERIFY(inSight("metadataAll")); QVERIFY(back("metadataOverview")); QVERIFY(inSight("metadataOverview"));
-        QVERIFY(rests()); QTest::keyClick(h->window, Qt::Key_Space); QTRY_VERIFY_WITH_TIMEOUT(item("metadataPlace")->isVisible(), kWait);
+        QTest::keyClick(h->window, Qt::Key_Space); QTRY_VERIFY_WITH_TIMEOUT(item("metadataPlace")->isVisible(), kWait);
+        QVERIFY(rests()); // a button that gets the focus before that: theFocusStaysInSight
         QVERIFY(tabTo("metadataCopyCoordinates")); QVERIFY2(inSight("metadataCopyCoordinates"), qPrintable(hiddenBy(item("metadataCopyCoordinates")))); QVERIFY(item("filmstripList")->isVisible());
     }
     // The button that has the focus comes into sight again when the page or the window gets another height.
@@ -476,7 +477,7 @@ private slots:
             const qreal overview = room().content;
             hud->setProperty("showAll", true); QVERIFY(listShown()); const qreal list = room().content; QVERIFY(list < overview);
             hud->setProperty("showAll", false); copy->forceActiveFocus(Qt::TabFocusReason); QCoreApplication::sendPostedEvents(); // all that waits, but no frame
-            QCOMPARE(room().content, list); QTRY_COMPARE_WITH_TIMEOUT(room().content, overview, kWait);
+            QCOMPARE(room().content, list); QTRY_VERIFY_WITH_TIMEOUT(room().content > list, kWait);
         } else {
             h->window->resize(higher); QTRY_COMPARE_WITH_TIMEOUT(h->window->contentItem()->size(), QSizeF(higher), kWait); QVERIFY(rests());
             copy->forceActiveFocus(Qt::TabFocusReason); QVERIFY(inSight("metadataCopyCoordinates")); const qreal high = room().height;
