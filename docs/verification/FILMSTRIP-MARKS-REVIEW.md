@@ -19,10 +19,11 @@ Two earlier Windows runs failed in `photosAreChosenInTheFilmstripToo`. One of th
 | `CompareFlow.qml:200`, `Main.qml:91`, `95`, `110`, `477`, `895` | As text, but both sides are `viewer.filePath` at two moments, which always has the same form |
 | `PhotoGrid.qml:132`, `174`, `302`, `305`, `411` | As text, but both sides come from the grid's own list |
 | `Main.qml:70`, `114`, `201`, `208`, `229`, `PhotoGrid.qml:128` | By key already |
-| `Filmstrip.qml:36`, the folder of the marks | As text. `viewer.directory` has `/` with a photo open and the native form without one. The marks would go only if that changed while some are set, and I found no way there that doesn't clear them anyway |
+| `Filmstrip.qml:36`, the folder of the marks | As text. `viewer.directory` has `/` with a photo open and the native form without one. With a folder open and no photo, marks set in the strip would go on Windows when the next photo opens (note 3) |
+| `Main.qml:887`, the folder of the slideshow | As text, with the same two forms. It matters only if a slideshow starts with no photo open: its first step would count as its own, so it goes on |
 | C++: `CompareController::start()`, the only one that takes the list | By `fs_watch::key`. It drops a photo that is named twice and uses the viewer's spelling |
 
-No other place matters to a person.
+No other place matters to a person with a photo open.
 
 ## Does the test prove it on Windows?
 
@@ -35,7 +36,7 @@ For the mark on the open photo, yes: it failed there before, at exactly this che
    - Ctrl+click it after it came along: its mark goes, the other one stays.
    - Right-click it with two marked, then compare: both photos are shown.
 2. Correct the comment in `Filmstrip.qml`: on Windows the two forms always differ.
-3. `Filmstrip.qml:36` could use `pathKey` as well, for the same reason as the rest of the file.
+3. `Filmstrip.qml:36` should compare with `pathKey` too. By reading: on Windows, open a folder without a photo, Ctrl+click two photos in the strip, press the key for the next photo. The folder is the same, but its text changes, so the marks go. I didn't check whether the strip is in sight then. Nothing else is lost.
 
 ## Row that must be as follows
 
