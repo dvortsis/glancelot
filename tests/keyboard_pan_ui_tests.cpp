@@ -118,7 +118,7 @@ private slots:
         for (const Way& to : kWays) {
             const QPointF expected = point(picture, to.way);
             press(to.key, Qt::ShiftModifier); QVERIFY(stands());
-            QVERIFY2(same(point(picture), expected), qPrintable(QString("%1: %2").arg(QString::fromLatin1(to.name), told(point(picture), expected)))));
+            QVERIFY2(same(point(picture), expected), qPrintable(QString("%1: %2").arg(QString::fromLatin1(to.name), told(point(picture), expected))));
             if (where == "a comparison") QVERIFY2(same(point(compared(1)), expected), to.name); // linked, as for the mouse
         }
         QVERIFY(h->viewer.isCurrentImage(media.path(0))); QCOMPARE(h->viewer.compare()->property("activePane").toInt(), 0); QCOMPARE(canvasNotice(), QString());
