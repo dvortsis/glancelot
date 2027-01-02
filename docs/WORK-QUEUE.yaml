@@ -2651,7 +2651,7 @@ tasks:
     state: implementing
     branch: "claude/f4-soak"
     pr: 209
-    state_note: "January 2, 2027: in work in PR 209, runs queued. The thresholds in the acceptance are proposals until the first measured runs. The soak's verdict is now decided in docs/decisions/2027-01-02-tests-and-long-runs.md, which goes before the slope rule in the acceptance."
+    state_note: "January 2, 2027: in work in PR 209, runs queued. The thresholds in the acceptance are proposals. F4's first measured runs confirm or change them, and the row and the release gate are updated to the measured values before review. The soak's verdict is now decided in docs/decisions/2027-01-02-tests-and-long-runs.md, which goes before the slope rule in the acceptance."
     depends: [D1A, FUZZ-SMOKE]
     wave: 5
     outcome: "Fuzz targets for the worker IPC and for settings beside the metadata target (the XMP target comes with C1A); ASan and UBSan Linux builds of the viewer suite; a 30-minute soak (navigation, compare, animation and worker churn) that records memory every 10 seconds and hashes every source file before and after."

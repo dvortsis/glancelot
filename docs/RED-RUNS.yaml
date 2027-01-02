@@ -1307,6 +1307,7 @@ causes:
     fixed_in: "036c9822"
 
   - id: two-expected-pictures-within-the-tolerance
+    # The example is built from the test's source; no log line was at hand.
     match: "OutputColourAppTests::everyWindowWithAPhoto: Compared values"
     example: "test OutputColourAppTests::everyWindowWithAPhoto: Compared values are not the same"
     cause: "For the colour of the test's photo, two made-up monitors differed by at most 2 of 255, which the comparison allows. The wait for the second one ended with the first still shown, and the next check failed."
@@ -1315,6 +1316,7 @@ causes:
     fixed_in: "6acf690b"
 
   - id: item-without-a-parent-is-never-visible-again
+    # The example is built from the test's source; no log line was at hand.
     match: "WindowStartUiTests::anIconTurnsWhileItIsASpinner: Compared values"
     example: "test WindowStartUiTests::anIconTurnsWhileItIsASpinner: Compared values are not the same"
     cause: "The test made an item without a parent, hid it and showed it again. Qt Quick counts an item that was hidden as visible again only below a visible parent."
@@ -1323,6 +1325,7 @@ causes:
     fixed_in: "d66bd5b6"
 
   - id: large-folder-reported-as-changed-at-every-look
+    # The example is built from the test's source; no log line was at hand.
     match: "CullingLargeUiTests::theQuestionInALargeFolder: 'rows == kRejected"
     example: "test CullingLargeUiTests::theQuestionInALargeFolder: 'rows == kRejected && !culling->filling() && !culling->counting()' returned FALSE. (11200 of 19900 rows after 120000 ms)"
     cause: "A fault of the app. A folder above 20,000 files couldn't be compared, and \"couldn't compare\" was treated as \"changed\", so the marks were read from the beginning again and again. The test's folder is in the shared temporary folder, where other programs' files set off each look."
