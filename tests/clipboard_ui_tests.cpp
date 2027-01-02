@@ -111,13 +111,13 @@ private slots:
         const QByteArray another = contentOf(photos->path(3)) + "another";
         QVERIFY(QFile::remove(photos->path(0)) && writeAll(photos->path(0), another));
         pasteInto(other()); QTRY_VERIFY_WITH_TIMEOUT(asks(), kWait);
-        QVERIFY(part("transferRejected")->isVisible()); QCOMPARE(contentOf(photos->path(0)), another); QVERIFY(QDir(other()).isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(part("transferRejected") && part("transferRejected")->isVisible(), kWait); QCOMPARE(contentOf(photos->path(0)), another); QVERIFY(QDir(other()).isEmpty());
     }
     void aCutWhoseFilesAreGoneMovesNothing() {
         choose({0, 1}); press(Qt::Key_X, Qt::ControlModifier); QTRY_VERIFY_WITH_TIMEOUT(marked(0) && marked(1), kWait);
         QVERIFY(QFile::remove(photos->path(0)) && QFile::remove(photos->path(1)));
         pasteInto(other()); QTRY_VERIFY_WITH_TIMEOUT(asks(), kWait);
-        QCOMPARE(h->object("transferConfirmation")->property("title").toString(), QString("Nothing can be moved"));
+        QTRY_COMPARE_WITH_TIMEOUT(h->object("transferConfirmation")->property("title").toString(), QString("Nothing can be moved"), kWait); // it may open before the check is done
         QVERIFY(part("transferRejected")->isVisible()); QVERIFY(!part("transferConfirm")->isEnabled() || !part("transferConfirm")->isVisible());
         QVERIFY(QDir(other()).isEmpty()); QCOMPARE(contentOf(photos->path(2)), photos->bytes.at(photos->path(2)));
     }
