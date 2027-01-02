@@ -24,7 +24,7 @@ class Batch26JoinTests final : public QObject, private CullingWindow {
         return QTest::qWaitFor([&] { return h->viewer.isCurrentImage(path) && h->viewer.imageReady() && !h->viewer.loading() && !h->viewer.navigating() && !h->viewer.directoryPending(); }, kWait);
     }
     bool offers(const QString& path) const {
-        return QTest::qWaitFor([&] { return h->viewer.isCurrentImage(path) && !h->viewer.imageReady() && !h->viewer.loading() && !h->viewer.navigating() && h->viewer.status().contains("only online"); }, kWait);
+        return QTest::qWaitFor([&] { return h->viewer.isOpenPhoto(path) && !h->viewer.imageReady() && !h->viewer.loading() && !h->viewer.navigating() && h->viewer.status().contains("only online"); }, kWait);
     }
 #define VERIFY_SHOWS(path) QVERIFY2(shows(path), qPrintable(now()))
 #define VERIFY_OFFERS(path) QVERIFY2(offers(path), qPrintable(now()))
@@ -151,7 +151,7 @@ private slots:
     void aNewNameIsNoWish() {
         QFETCH(bool, wanted);
         QVERIFY(goesOnline(2));
-        if (wanted) { files.mode("hold"); h->viewer.next(); QTRY_VERIFY2_WITH_TIMEOUT(h->viewer.isCurrentImage(files.path(2)) && files.fetching(), qPrintable(now()), kWait); }
+        if (wanted) { files.mode("hold"); h->viewer.next(); QTRY_VERIFY2_WITH_TIMEOUT(h->viewer.isOpenPhoto(files.path(2)) && files.fetching(), qPrintable(now()), kWait); }
         else { h->viewer.preview(files.path(2), false); VERIFY_OFFERS(files.path(2)); }
         const QString other = files.media.filePath("p2b.png"); QVERIFY(cloud_test::put(files.control.filePath("p2b.png.online"), "1"));
         QVERIFY(files.media.isValid() && QFile::rename(files.path(2), other));
@@ -256,12 +256,19 @@ private slots:
         QVERIFY(comeBack()); QVERIFY(h->canvas()->photoHeldBack());
         QVERIFY(photoView()); QMetaObject::invokeMethod(h->window, "wakeHud");
         QTRY_VERIFY_WITH_TIMEOUT(part("cullingStar2")->isVisible(), kWait);
-        for (const bool key : {true, false}) {
+        using Input = QWindowSystemInterface;
+        const auto down = [&](bool again) { Input::handleKeyEvent<Input::SynchronousDelivery>(h->window, QEvent::KeyPress, Qt::Key_2, Qt::NoModifier, "2", again); };
+        for (const char* way : {"the key", "the button", "a key that copies"}) { // all of them say it, in the same place
             clearNotices(); QMetaObject::invokeMethod(h->window, "wakeHud");
-            if (key) press(Qt::Key_2); else click("cullingStar2");
-            QTRY_COMPARE_WITH_TIMEOUT(canvasNotice(), QString("Wait until the photo is shown again."), kWait);
-            QVERIFY2(!culling->saving() && shownStars() <= 0, key ? "the key" : "the button");
+            if (qstrcmp(way, "the key") == 0) down(false); else if (qstrcmp(way, "the button") == 0) click("cullingStar2"); else press(Qt::Key_C, Qt::ControlModifier);
+            QTRY_VERIFY2_WITH_TIMEOUT(canvasNotice() == "Wait until the photo is shown again.", way, kWait);
+            QVERIFY2(!culling->saving() && shownStars() <= 0, way);
+            if (qstrcmp(way, "the key") != 0) continue;
+            clearNotices(); for (int i = 0; i < 3; ++i) down(true); // it stays down, and says it once
+            QCOMPARE(canvasNotice(), QString());
+            Input::handleKeyEvent<Input::SynchronousDelivery>(h->window, QEvent::KeyRelease, Qt::Key_2, Qt::NoModifier, "2");
         }
+        for (const char* row : {"rate-2", "copy-path"}) QVERIFY2(!allowed(*h, row), row); // in a menu they stay grey
         GraphicsCard::testHolds = 20; emit h->window->sceneGraphInitialized();
         QTRY_VERIFY_WITH_TIMEOUT(!h->canvas()->photoHeldBack() && !GraphicsCard::card().incident(), kWait);
         press(Qt::Key_2); QTRY_COMPARE_WITH_TIMEOUT(shownStars(), 2, kWait);

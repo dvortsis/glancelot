@@ -8,6 +8,14 @@
 #include <cstdlib>
 
 namespace glancelot::startup {
+QmlEngineSettings::QmlEngineSettings() {
+    if(!qEnvironmentVariableIsSet("QV4_GC_TIMELIMIT"))limit_=qputenv("QV4_GC_TIMELIMIT","0");
+    if(!qEnvironmentVariableIsSet("QV4_FORCE_INTERPRETER"))interpreter_=qputenv("QV4_FORCE_INTERPRETER","1");
+}
+QmlEngineSettings::~QmlEngineSettings() {
+    if(limit_)qunsetenv("QV4_GC_TIMELIMIT");
+    if(interpreter_)qunsetenv("QV4_FORCE_INTERPRETER");
+}
 OriginalConfig captureOriginalConfig() {
     const auto value=qEnvironmentVariable("GLANCELOT_CONFIG_DIR");
     return value.isEmpty()?OriginalConfig{}:OriginalConfig{false,QDir::cleanPath(QFileInfo(value).absoluteFilePath())};

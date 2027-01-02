@@ -37,7 +37,8 @@ using namespace glancelot;
 using cloud_test::Place;
 using detail::OnlineFetch;
 namespace {
-constexpr int kWait = 30000;
+constexpr int kWait = 15000;
+constexpr int kSlow = 30000; // for the sync program of the test, whose folder Windows registers and takes back
 constexpr int kNever = 10 * 60 * 1000; // a rest that no test waits out
 std::filesystem::path native(const QString& path) { return directory_scan::nativePath(path); }
 
@@ -53,7 +54,7 @@ struct Viewer {
         return QTest::qWaitFor([&] { return viewer->isCurrentImage(place.path(photo)) && viewer->imageReady() && !viewer->loading() && !viewer->navigating(); }, kWait);
     }
     bool offers(const Place& place, int photo) const { // it says that the photo is only online, and has no picture of another one
-        return QTest::qWaitFor([&] { return viewer->isCurrentImage(place.path(photo)) && !viewer->loading() && !viewer->imageReady() && viewer->status().contains("only online"); }, kWait);
+        return QTest::qWaitFor([&] { return viewer->isOpenPhoto(place.path(photo)) && !viewer->loading() && !viewer->imageReady() && viewer->status().contains("only online"); }, kWait);
     }
     QString now() const { return viewer->filePath().section('/', -1) + ": " + viewer->status(); }
 };
@@ -138,7 +139,7 @@ struct SyncedFolder {
     }
     ~SyncedFolder() {
         provider.closeWriteChannel();
-        if (provider.state() != QProcess::NotRunning && !provider.waitForFinished(kWait)) { qWarning("the provider did not end"); provider.kill(); provider.waitForFinished(kWait); }
+        if (provider.state() != QProcess::NotRunning && !provider.waitForFinished(kSlow)) { qWarning("the provider did not end"); provider.kill(); provider.waitForFinished(kSlow); }
         leave();
         if (!home.isEmpty()) clean();
     }
@@ -147,11 +148,11 @@ struct SyncedFolder {
     QString clean(const QStringList& identity = {}) const { return clear(home, identity); }
     static QString clear(const QString& home, const QStringList& identity = {}) { // what the program says
         QProcess process; process.start(program(), QStringList{"--clean", QDir::toNativeSeparators(home)} + identity);
-        if (!process.waitForFinished(kWait)) { process.kill(); process.waitForFinished(kWait); return "it did not end"; }
+        if (!process.waitForFinished(kSlow)) { process.kill(); process.waitForFinished(kSlow); return "it did not end"; }
         return QString::fromUtf8(process.readAllStandardOutput()).trimmed();
     }
     bool until(const std::function<bool()>& done) {
-        return QTest::qWaitFor([&] { while (provider.canReadLine()) said << QString::fromUtf8(provider.readLine()).trimmed(); return done(); }, kWait);
+        return QTest::qWaitFor([&] { while (provider.canReadLine()) said << QString::fromUtf8(provider.readLine()).trimmed(); return done(); }, kSlow);
     }
     bool tell(const QByteArray& text) { // "mode give", "mode hold", "mode offline" or "ping"; everything it has done before is in `said` then
         const QString over = "done"; const auto before = said.count(over);
@@ -256,7 +257,7 @@ private slots:
         OnlineFetch::restMs = kNever;
         for (int i = 2; i <= 5; ++i) {
             viewer->next();
-            QTRY_VERIFY_WITH_TIMEOUT(viewer->isCurrentImage(place.path(i)) && place.refused(i), kWait);
+            QTRY_VERIFY_WITH_TIMEOUT(viewer->isOpenPhoto(place.path(i)) && place.refused(i), kWait);
             QVERIFY2(viewer->loading(), qPrintable(viewer.now())); // it waits to see whether the person stays
             QCOMPARE(place.fetches(), QStringList());
         }
@@ -342,6 +343,22 @@ private slots:
         QCOMPARE(place.fetches(), (QStringList{"p2.png", "p3.png"}));
         viewer->trigger("download-photo"); viewer->trigger("stop-download"); // nothing is left to do, and nothing happens
         VERIFY_SHOWS(viewer, place, 3); QCOMPARE(place.fetches().size(), 2);
+    }
+    // The cursor is put on the photo that is open and only offered. It isn't opened again: what is on screen about it stays. When a person
+    // puts it there, the download begins at once, because they have seen the photo's place already.
+    void anOfferedPhotoIsNotOpenedAgain() {
+        Place place(2); place.away(1); place.mode("connection");
+        Viewer viewer(place); viewer->open(place.path(1)); VERIFY_OFFERS(viewer, place, 1);
+        QTRY_VERIFY2_WITH_TIMEOUT(!viewer->navigating() && viewer->fileCount() == 2, qPrintable(viewer.now()), kWait);
+        QVERIFY(viewer->isOpenPhoto(place.path(1)) && !viewer->isCurrentImage(place.path(1)) && !viewer->isOpenPhoto(place.path(2)) && !viewer->isOpenPhoto(QString()));
+        int opened = 0; connect(viewer.viewer.get(), &ViewerController::photoOpened, this, [&] { ++opened; });
+        OnlineFetch::restMs = kNever;
+        viewer->preview(place.path(1), false);
+        QVERIFY2(!viewer->loading() && viewer->status().contains("there is no connection"), qPrintable(viewer.now()));
+        QCOMPARE(place.fetches().size(), 1);
+        place.mode({}); viewer->preview(place.path(1), true); VERIFY_SHOWS(viewer, place, 1);
+        QCOMPARE(place.fetches().size(), 2); QCOMPARE(opened, 0);
+        QVERIFY(viewer->isOpenPhoto(place.path(1)) && viewer->isCurrentImage(place.path(1)));
     }
     void aDownloadCanBeStopped() {
         Place place(2); place.away(2); place.mode("hold");
@@ -623,7 +640,7 @@ private slots:
         Place place(1); place.hooks.decoderProgram.clear(); place.hooks.decoderArguments.clear();
         Viewer viewer(place); OnlineFetch::restMs = 0;
         viewer->navigateDirectory(synced->root);
-        QTRY_VERIFY2_WITH_TIMEOUT(viewer->isCurrentImage(first) && !viewer->loading() && viewer->status().contains("only online"), qPrintable(viewer.now()), kWait);
+        QTRY_VERIFY2_WITH_TIMEOUT(viewer->isOpenPhoto(first) && !viewer->loading() && viewer->status().contains("only online"), qPrintable(viewer.now()), kWait);
         QCOMPARE(synced->fetched(), QStringList());
         // The same count sees a download when there is one.
         viewer->trigger("download-photo");
