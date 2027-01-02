@@ -56,7 +56,7 @@ On the head that is merged, after the fix of B1:
 
 - `restore_offer`, all: `theTabsComeBesideWhatWasOpened`, `thereIsNothingToOffer` (5 rows), `aDamagedRecordIsNotOffered`, `halfARecordOffersOnePlace`, `aFolderThatIsGoneKeepsItsTab`, `whatHasNoRoomIsKept`, `anEmptyWindowTakesTheTabs`, `aPhotoThatIsOpenedMeanwhileWins`, `aResetNamesTheFile`.
 - `restore_ui`, all: `itAsksAndTheKeyboardAnswers`, `afterClosingTheCommandStillRestores`, `itSaysWhatHasNoRoom`, `itEndsAComparisonAsAnyTabDoes`, `whatMattersMoreGoesFirst`, `aMarkThatWaitsIsStillSaved`, `itLiesOverNothing` (16 rows), `itStaysOffTheHeaderAndTheFilter` (2 rows), `itStaysOffWhatThePreviewSaysOfTheFilter`, `itWaitsUntilThereIsRoom`, `aStartWithoutTheSettingsSaysSo`.
-- The neighbours: `recovery_controller`, `recovery_startup`, `recovery_ux`, `tabs_recovery`, `lasting_notice_ui`, `persisted_format`, `single_instance`, `file_opening_ui`, `command_routing`, `command_handlers_ui`, `command_list_ui`, `shortcuts_help`, `compare_panes_ui`, `culling_ui`, `mark_filter_ui`, `grid_header_ui`, `grid_keeps_list_ui`, `translation_coverage_ui`.
+- The neighbours: `recovery_controller`, `recovery_startup`, `recovery_ux`, `tabs_recovery`, `lasting_notice_ui`, `restart_report_ui`, `operation_journal_ui`, `persisted_format`, `single_instance`, `file_opening_ui`, `command_routing`, `command_handlers_ui`, `command_list_ui`, `shortcuts_help`, `compare_panes_ui`, `culling_ui`, `mark_filter_ui`, `grid_header_ui`, `grid_keeps_list_ui`, `translation_coverage_ui`.
 
 With the faults:
 
