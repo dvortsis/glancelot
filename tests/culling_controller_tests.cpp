@@ -1041,16 +1041,22 @@ private slots:
         QCOMPARE(rig.rating(photo), 2);
     }
     // A rejection has ended, and nobody could tell the stars. The sidecar has no rating any more, so the one inside shows.
+    void whatIsInsideShowsAgain_data() { QTest::addColumn<bool>("first"); QTest::newRow("seen before the rejection") << false; QTest::newRow("rejected from the start") << true; }
     void whatIsInsideShowsAgain() {
+        QFETCH(bool, first);
         Rig rig;
         const QString photo = rig.photo("IMG.jpg", photoBytes(4)), other = rig.photo("other.jpg", photoBytes(3)), third = rig.photo("third.jpg");
         const QString sidecar = rig.file("IMG.xmp"), beside = rig.file("other.xmp");
+        const auto reject = [&] { return writeBytes(sidecar, kRejected) && writeBytes(beside, kRejected); };
+        if (first) QVERIFY(reject());
         rig.install(); rig.start(); rig.open(photo);
         QCOMPARE(rig.culling->mark("flag-pick", {third}), 1);
         QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->saving() && rig.culling->progressKnown() && !rig.culling->counting(), kWait); // all has been read
-        QVERIFY(rig.rating(photo) == 4 && rig.rating(other) == 3);
-        for (const QString& file : {sidecar, beside}) QVERIFY(writeBytes(file, kRejected));
-        rig.culling->sidecarsChanged({sidecar, beside});
+        if (!first) {
+            QVERIFY(rig.rating(photo) == 4 && rig.rating(other) == 3);
+            QVERIFY(reject());
+            rig.culling->sidecarsChanged({sidecar, beside});
+        }
         QTRY_VERIFY_WITH_TIMEOUT(rig.culling->marksOf(photo).value("rejected").toBool() && rig.culling->marksOf(other).value("rejected").toBool(), kWait);
         sidecar::WriteResult result;                                     // as the service says it
         result.id = 1000000;
@@ -1062,10 +1068,12 @@ private slots:
             result.photos.push_back(ended);
         }
         emit rig.service->finished(result);
-        QVERIFY(!rig.culling->marksOf(other).contains("rating"));        // the grid's own reading counts until then
-        QTRY_COMPARE_WITH_TIMEOUT(rig.rating(photo), 4, kWait);          // the open photo is looked at once more
+        // Nobody looks into a photo whose sidecar rejects it, so there the grid's own reading counts until somebody has.
+        if (first) QVERIFY(!rig.culling->marksOf(other).contains("rating"));
+        else QVERIFY(rig.rating(photo) == 4 && rig.rating(other) == 3);  // it is still known, so there is no moment without stars
+        QTRY_COMPARE_WITH_TIMEOUT(rig.rating(photo), 4, kWait);
         QVERIFY(!rig.culling->marksOf(photo).value("rejected").toBool());
-        QTRY_COMPARE_WITH_TIMEOUT(rig.rating(other), 3, kWait);          // and the others, for the progress
+        QTRY_COMPARE_WITH_TIMEOUT(rig.rating(other), 3, kWait);
         QVERIFY(rig.notices.isEmpty());
     }
     // The RAW file has 5 stars in a sidecar of its own. X and U on the JPEG leave them alone, and the two sidecars don't contradict each other.
