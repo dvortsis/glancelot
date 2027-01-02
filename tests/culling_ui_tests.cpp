@@ -22,6 +22,18 @@ class CullingUiTests : public QObject, private CullingWindow {
         }, kWait);
     }
     QQuickItem* pane(int index) const { return named(h->window, QString("comparePane-%1").arg(index)); }
+    // The names, all of them: to ask for one that no photo here would get says nothing.
+    static QStringList sidecars(const Media& media) { return QDir(media.dir.path()).entryList({"*.xmp"}, QDir::Files | QDir::Hidden, QDir::Name); }
+    // Empty if neither shows, else what shows and why.
+    QString barAndFeedback() const {
+        auto* bar = part("cullingBar"); auto* said = part("cullingFeedback");
+        if (!bar || !said) return "missing";
+        if (!bar->isVisible() && !said->isVisible()) return {};
+        const auto* owner = bar->parentItem(); const auto* timer = h->object("cullingFeedbackTimer");
+        const auto yes = [](const QObject* of, const char* what) { return QString("%1 %2").arg(QLatin1String(what), of->property(what).toBool() ? "yes" : "no"); };
+        return QStringList{"bar:", yes(bar, "visible"), yes(owner, "allowed"), yes(owner, "shown"), "| feedback:", yes(said, "visible"), QString::number(said->opacity()), yes(said, "wanted"),
+            said->property("text").toString(), QFileInfo(said->property("path").toString()).fileName(), "| timer:", yes(timer, "running"), "| window:", yes(h->window, "comparing"), yes(h->window, "hudVisible")}.join(' ');
+    }
     bool showsInPane(int index, const char* part) const { auto* item = within(pane(index), part); return item && item->isVisible(); }
     int paneStars(int index) const { return showsInPane(index, "compareRating") ? within(pane(index), "compareRating")->property("rating").toInt() : 0; }
 private slots:
@@ -220,10 +232,12 @@ private slots:
         culling->setAdvance(advance);
         const QStringList photos{media.path(0), media.path(1), media.path(2)};
         QVERIFY(compared(photos));
+        QVERIFY2(barAndFeedback().isEmpty(), qPrintable(barAndFeedback()));
         for (const char* key : {"0", "4", "P", "U", "X", "6"}) WAIT_FIRST_KEY(*h, QString::fromLatin1(key));
         const auto stars = [&] { QList<int> all; for (const QString& photo : photos) all << qMax(0, marks(photo, "rating").toInt()); return all; };
         press(Qt::Key_4);                              // the open photo is one of them
         QTRY_COMPARE_WITH_TIMEOUT(stars(), QList<int>({4, 0, 0}), kWait);
+        QVERIFY2(barAndFeedback().isEmpty(), qPrintable(barAndFeedback()));
         press(Qt::Key_Right); QTRY_COMPARE_WITH_TIMEOUT(shownPath(), photos[1], kWait);
         for (int key = 1; key <= 5; ++key) { press(Qt::Key_0 + key); QTRY_COMPARE_WITH_TIMEOUT(stars(), QList<int>({4, key, 0}), kWait); }
         press(Qt::Key_0); QTRY_COMPARE_WITH_TIMEOUT(stars(), QList<int>({4, 0, 0}), kWait);
@@ -239,16 +253,30 @@ private slots:
         QVERIFY(showsInPane(1, "gridPick") && showsInPane(1, "gridLabel") && !showsInPane(0, "gridPick") && !showsInPane(2, "gridLabel"));
         QVERIFY2(spoken(pane(0)).endsWith("Rated 4 of 5"), qPrintable(spoken(pane(0)))); QVERIFY2(spoken(pane(1)).endsWith("Rated 2 of 5, Picked, Red label"), qPrintable(spoken(pane(1))));
         QVERIFY2(spoken(pane(2)).endsWith("Rejected"), qPrintable(spoken(pane(2))));
-        QVERIFY(!part("cullingBar")->isVisible() && !part("cullingFeedback")->isVisible());
+        QVERIFY2(barAndFeedback().isEmpty(), qPrintable(barAndFeedback()));
         press(Qt::Key_U); QTRY_VERIFY_WITH_TIMEOUT(!showsInPane(2, "compareRating"), kWait);
         // No other photo came into the window, and the one that isn't compared has nothing.
         QVERIFY(flag(*h, "comparing")); QCOMPARE(h->viewer.filePath(), photos[0]); QCOMPARE(h->viewer.compare()->property("photoCount").toInt(), 3);
         QVERIFY(allWritten(media));
         for (int i = 0; i < 3; ++i) QCOMPARE(qMax(0, inFile(photos[i])), stars()[i]);
-        QVERIFY(!QFile::exists(media.dir.filePath("p4.xmp")));
+        QCOMPARE(sidecars(media), QStringList({"p1.png.xmp", "p2.png.xmp", "p3.png.xmp"}));
         press(Qt::Key_Escape); QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "comparing") && shownPath() == photos[0], kWait);
         QCOMPARE(shownStars(), 4); QMetaObject::invokeMethod(h->window, "wakeHud"); QTRY_VERIFY_WITH_TIMEOUT(part("cullingBar")->isVisible(), kWait);
         QVERIFY(media.untouched());
+    }
+    // What a key did is said for a moment. That is about a photo from before, so it isn't said over the compared ones, nor after them.
+    void aMarkFromBeforeIsntSaidInAComparison() {
+        Photos media(3); QVERIFY(openPhotos(media));
+        QVERIFY(culling->mark("rate-2", {media.path(2)})); // not the photo on the canvas, so the bar alone can't say it
+        auto* feedback = part("cullingFeedback");
+        QTRY_VERIFY_WITH_TIMEOUT(feedback->isVisible(), kWait);
+        QVERIFY(QMetaObject::invokeMethod(h->object("compareFlow"), "begin", Q_ARG(QVariant, QStringList({media.path(0), media.path(1)}))));
+        QVERIFY(flag(*h, "comparing"));
+        QVERIFY2(barAndFeedback().isEmpty(), qPrintable(barAndFeedback())); // at once, and not when it has faded out
+        QMetaObject::invokeMethod(h->viewer.compare(), "end");
+        QVERIFY(!flag(*h, "comparing"));
+        QVERIFY2(!feedback->property("wanted").toBool(), qPrintable(barAndFeedback()));
+        QVERIFY(allWritten(media)); QVERIFY(media.untouched());
     }
     // The marks of photos that nobody selected, from a folder that isn't open, in a sidecar and inside a photo.
     void everyPaneShowsItsMarks() {
@@ -405,7 +433,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(shownStars() <= 0, kWait);
         QTRY_VERIFY_WITH_TIMEOUT(place(part("deleteNotice")).bottom() <= place(part("cullingBar")).top(), kWait); // the bar stays usable
         QVERIFY(!part("statusToast")->isVisible());
-        QVERIFY(!QFile::exists(media.dir.filePath("p1.xmp"))); QVERIFY(media.untouched());
+        QCOMPARE(sidecars(media), QStringList()); QVERIFY(media.untouched());
     }
     // One notice stays for all of them, above the photo, until it is closed.
     void eachMarkThatWasTakenBackIsAccountedFor() {
@@ -957,7 +985,7 @@ private slots:
     // is open and the clean end of the session are saved before that wait: the drive goes on only when they are.
     void theWindowIsSavedBeforeTheMarks() {
         Photos media(2);
-        const QString config = profile.filePath("config"), sidecar = media.dir.filePath("p2.xmp");
+        const QString config = profile.filePath("config"), sidecar = media.path(1) + ".xmp"; // the plain name is for RAW and JPEG files
         WindowSlot slot(config, 0); QCOMPARE(slot.number(), 1);
         const auto saved = [config, photo = media.path(1)](const char* state) {
             QFile file(config + "/settings.json");
@@ -980,10 +1008,14 @@ private slots:
             for (const QDeadlineTimer limit(kWait); !inTime && !limit.hasExpired();) { inTime = saved("clean"); QThread::msleep(10); } // sleep-ok: asks again until the deadline
             gate.release(1000);
         });
+        QElapsedTimer waited; waited.start();
         const bool quit = QMetaObject::invokeMethod(qApp, "aboutToQuit", Qt::DirectConnection);
+        const qint64 ms = waited.elapsed();
+        const QByteArray written = contentOf(sidecar); // at once: a mark that came later would be too late
         drive.join();
         QVERIFY(quit && inTime);
-        QVERIFY(contentOf(sidecar).contains("xmp:Rating=\"5\"")); // after the wait it would be too late for the mark
+        QVERIFY2(written.contains("xmp:Rating=\"5\""), qPrintable(QString("waited %1 ms; sidecars: %2; %3").arg(ms).arg(sidecars(media).join(' '), QString::fromUtf8(written.left(600)))));
+        QCOMPARE(sidecars(media), QStringList({"p2.png.xmp"}));
         QVERIFY(media.untouched());
     }
 };
