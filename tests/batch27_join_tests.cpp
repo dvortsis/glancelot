@@ -145,13 +145,14 @@ private slots:
         files.starts.clear();
         const int key = compared ? Qt::Key_PageDown : Qt::Key_Right;
         const auto place = [&] { return compared ? pane(1)["path"].toString() : h->viewer.filePath(); };
+        const auto arrived = [&] { return fs_watch::key(place()) == fs_watch::key(files.path(5)); }; // a pane names the next photo as the folder's list does, on Windows with "\\"
         const auto letGo = qScopeGuard([&] { keyUp(key, 0); });
         down(key, false);
-        QTRY_VERIFY2_WITH_TIMEOUT((down(key, true), place() == files.path(5)), qPrintable(place() + " | " + now()), kWait);
+        QTRY_VERIFY2_WITH_TIMEOUT((down(key, true), arrived()), qPrintable(place() + " | " + now()), kWait);
         keyUp(key, 0);
         if (compared) QTRY_COMPARE_WITH_TIMEOUT(pane(1)["state"].toString(), QString("ready"), kWait);
         else VERIFY_SHOWS(files.path(5));
-        QCOMPARE(place(), files.path(5)); QCOMPARE(files.fetches(), QStringList());
+        QVERIFY2(arrived(), qPrintable(place())); QCOMPARE(files.fetches(), QStringList());
     }
 
     // CLIPBOARD-FIX, SIDECARS and CLEAN-TEXT. An old cut asks first, and so does a name that is there: that is one question, in one window.

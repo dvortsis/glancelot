@@ -27,11 +27,13 @@ class KeysUiTests : public QObject, private CullingWindow {
     static QString leaf(const QString& folder) { return QFileInfo(QDir::fromNativeSeparators(folder)).fileName(); }
     void nothingMore() const { QTest::qWait(300); } // sleep-ok: nothing may come now
     QQuickItem* pane(int index) const { return named(h->window, QString("comparePane-%1").arg(index)); }
+    // By key: after a step the pane names its photo as the folder's list does, on Windows with "\\".
+    bool shows(int pane, const QString& photo) const { return fs_watch::key(candidate(pane)["path"].toString()) == fs_watch::key(photo); }
     QVariantMap candidate(int index) const { return h->viewer.compare()->property("candidates").toList().value(index).toMap(); }
     bool compared(const QStringList& photos) {
         QMetaObject::invokeMethod(h->object("compareFlow"), "begin", Q_ARG(QVariant, photos));
         return QTest::qWaitFor([&] {
-            for (qsizetype i = 0; i < photos.size(); ++i) if (candidate(int(i))["path"].toString() != photos[i] || candidate(int(i))["state"].toString() != "ready") return false;
+            for (qsizetype i = 0; i < photos.size(); ++i) if (!shows(int(i), photos[i]) || candidate(int(i))["state"].toString() != "ready") return false;
             return flag(*h, "comparing") && pane(0)->hasActiveFocus();
         }, kWait);
     }
@@ -240,7 +242,7 @@ private slots:
     }
     void itGoesOnInAComparison() {
         Media media(5, kPhoto); QVERIFY(openPhotos(media)); QVERIFY(compared({media.path(0), media.path(1)}));
-        const auto stands = [&](int photo) { return QTest::qWaitFor([&] { return candidate(0)["path"].toString() == media.path(photo) && candidate(0)["state"].toString() == "ready"; }, kWait); };
+        const auto stands = [&](int photo) { return QTest::qWaitFor([&] { return shows(0, media.path(photo)) && candidate(0)["state"].toString() == "ready"; }, kWait); };
         down(Qt::Key_PageDown); QVERIFY(stands(2)); // the second pane has the one between
         down(Qt::Key_PageDown, true); QVERIFY(stands(3));
         down(Qt::Key_PageDown, true); QVERIFY(stands(4));
