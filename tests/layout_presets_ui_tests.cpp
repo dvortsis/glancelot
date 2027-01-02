@@ -20,6 +20,7 @@
 #include "glancelot/file_operation_service.hpp"
 #include "canvas_backdrop.hpp"
 #include "display_names.hpp"
+#include "file_clipboard.hpp"
 #include "file_grid_wiring.hpp"
 #include "file_lock.hpp"
 #include "glancelot/settings_file.hpp"
@@ -50,6 +51,7 @@ class LayoutPresetsUiTests:public QObject {
             context->setContextProperty("fileGrid",&grid);context->setContextProperty("fileOperations",&operations);
             context->setContextProperty("canvasBackdrop",new glancelot::CanvasBackdrop(viewer));
             context->setContextProperty("displayNames",new glancelot::DisplayNames(context));
+            context->setContextProperty("fileClipboard",new glancelot::FileClipboard(context));
             engine.load(QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/Main.qml")));
             if(!engine.rootObjects().isEmpty())window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());
             monitor.setControllerWindow(window);
