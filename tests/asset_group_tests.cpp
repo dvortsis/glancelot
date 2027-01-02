@@ -1803,6 +1803,9 @@ private slots:
     void aDeepTreeIsCopiedAndABottomlessOneIsReported() {
         QFETCH(int, levels);
         QFETCH(bool, copied);
+        // This is about the depth alone. On Windows the path of such a tree may also be too long, depending on where the temporary folder is.
+        copy_safety::targetLimitForTesting = 100000;
+        const auto back = qScopeGuard([] { copy_safety::targetLimitForTesting = 0; });
         QTemporaryDir source, target;
         QString inner;
         for (int i = 0; i < levels; ++i) inner += "/d";
@@ -1812,9 +1815,9 @@ private slots:
         QSignalSpy batch(&service, &CopyMoveService::batchFinished), finished(&service, &CopyMoveService::itemFinished);
         service.enqueueTransfer({source.filePath("d")}, target.path(), CopyMoveService::TransferMode::Copy, CopyMoveService::CollisionPolicy::RenameBoth);
         QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
+        const QStringList failures = failuresOf(finished);
+        QVERIFY2(copied ? failures.isEmpty() : failures.value(0).startsWith("d: TooDeep"), qPrintable(failures.join('\n')));
         QCOMPARE(QFileInfo::exists(target.path() + inner + "/p.txt"), copied);
-        QCOMPARE(failuresOf(finished).isEmpty(), copied);
-        if (!copied) QVERIFY(failuresOf(finished)[0].startsWith("d: TooDeep"));
         QCOMPARE(contents(source.path() + inner + "/p.txt"), QByteArray("ours"));
     }
 
