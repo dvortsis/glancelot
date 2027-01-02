@@ -192,7 +192,7 @@ In the earlier run with faults, the rows of `batch27_join` after the third faile
     fixed_in: "4cfcb2cd"
 
   - id: a-pane-names-its-photo-as-the-list-does
-    match: "Batch27JoinTests::aHeldKeyPassesPhotosThatAreOnlyOnline: \\(compared photos\\) .*\\([A-Z]:\\\\\\\\|KeysUiTests::itGoesOnInAComparison: 'stands"
+    match: "Batch27JoinTests::aHeldKeyPassesPhotosThatAreOnlyOnline: \\(compared photos\\) .*\\([A-Z]:|KeysUiTests::itGoesOnInAComparison: 'stands"
     example: "test Batch27JoinTests::aHeldKeyPassesPhotosThatAreOnlyOnline: (compared photos) '(down(key, true), place() == files.path(5))' returned FALSE. (C:\\Temp\\p6.png | C:/Temp/p2.png: | downloads: | notice: )"
     cause: "After a step a pane names its photo with the separators of the system. On Windows the tests compared that with slashes, as text."
     lesson: "Compare paths by fs_watch::key() in every test, also where the text is the same on Linux. This is the third time."
