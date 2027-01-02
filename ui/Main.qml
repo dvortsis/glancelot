@@ -638,6 +638,7 @@ ApplicationWindow {
     function invokeTarget(id,value) { commandTarget={id:id,value:value}; try { invoke(id) } finally { commandTarget=null } }
     function invoke(id) {
         if (comparing && compareFlow.takes(id)) return
+        if (holdsBack(id)) { deleteFlow.showNotice(heldBackText, "info"); return } // in the photo view too, where there is no status bar
         if (!routeAllows(id)) { const reason=commandBlockedReason(id); if(reason.length)showSplitMessage(reason); return }
         if (slideshowOn && ["next", "previous", "next-folder", "previous-folder"].indexOf(id) >= 0) stopSlideshow()
         viewer.trigger(id); wakeHud(); if(modalOpen)app.requestActivate()
@@ -674,6 +675,10 @@ ApplicationWindow {
     function scopeOf(id) { return commandInfo[id] ? commandInfo[id].scope : "global" }
     readonly property bool heldBack: leftOutPhoto.waiting // D3: no command acts on the file of a photo that nobody sees
     readonly property string heldBackText: qsTr("Wait until the photo is shown again.")
+    function holdsBack(id) {
+        return heldBack && (["delete-current-file", "copy-image", "copy-path", "copy-file"].indexOf(id) >= 0
+            || (!gridScope && focusRegion !== "tree" && (["delete-selection", "rename", "cut-selection", "copy-selection"].indexOf(id) >= 0 || viewer.culling.isMark(id))))
+    }
     function commandBlockedReason(id) {
         if(id.indexOf("pane-") === 0 && app.monitor) {
             const pane=id.split("-").slice(2).join("-")
@@ -682,9 +687,7 @@ ApplicationWindow {
         }
         if (id === "kept-files") { const kept = viewer.restartReport; return !kept || (kept.state === "ready" && kept.empty) ? qsTr("There are no kept files.") : "" }
         if (id === "workspace-restore") return viewer.workspaceRestore().available ? "" : qsTr("There are no tabs to restore.")
-        if (heldBack && (["delete-current-file", "copy-image", "copy-path", "copy-file"].indexOf(id) >= 0
-            || (!gridScope && focusRegion !== "tree" && (["delete-selection", "rename", "cut-selection", "copy-selection"].indexOf(id) >= 0 || viewer.culling.isMark(id)))))
-            return heldBackText // D3
+        if (holdsBack(id)) return heldBackText // D3
         if (id !== "delete-selection") return ""
         if (fileOperations.busy) return qsTr("Wait for the current move to the %1 to finish.").arg(deleteFlow.trashName)
         if (focusRegion === "tree" && treePanel.cursorIsRoot()) return qsTr("Drives can't be moved to the %1.").arg(deleteFlow.trashName)
@@ -727,8 +730,9 @@ ApplicationWindow {
     function gridSeen() { return combinedMode ? previewSeen() : fileGrid.seenFiles() }
     function nothingToTake() { deleteFlow.showNotice(qsTr("Select a file first.")) }
     // Whether the focused pane lets a command's key act. This one predicate gates shortcuts and context-menu rows.
-    function scopeAllows(id) {
-        if (commandBlockedReason(id).length || needsPicture(id)) return false
+    function scopeAllows(id) { return !commandBlockedReason(id).length && scopeFits(id) }
+    function scopeFits(id) {
+        if (needsPicture(id)) return false
         const scope = scopeOf(id)
         if (scope === "compare") return comparing && focusRegion !== "tree" // in the info panel's own window too
         if (comparing && id.indexOf("animation-") === 0) return false // the other keys that can't work say why (CompareFlow)
@@ -783,16 +787,21 @@ ApplicationWindow {
     function pressesButton(step) { return onButton && (step === "Space" || step === "Return" || step === "Enter") }
     // The command a key reaches right now ("" when none): scope-allowed candidates, narrowest scope first. With
     // `firstStep`, only chords that started with it. Two scopes that are never active together may share a key.
+    // A key whose command D3 holds back still reaches it if nothing else has the key: invoke() then says why nothing happens.
     function resolveKey(ids, firstStep) {
-        let best = "", rank = 99
+        let best = "", rank = 99, heldId = ""
         for (const id of ids) {
             const info = commandInfo[id]
-            if (!info || (firstStep !== undefined && (info.steps.length !== 2 || info.steps[0] !== firstStep)) || !scopeAllows(id)
+            if (!info || (firstStep !== undefined && (info.steps.length !== 2 || info.steps[0] !== firstStep))
                 || pressesButton(info.steps[firstStep === undefined ? 0 : 1])) continue
+            if (!scopeAllows(id)) {
+                if (!heldId.length && holdsBack(id) && scopeFits(id)) heldId = id
+                continue
+            }
             const value = scopeRank[info.scope] === undefined ? 4 : scopeRank[info.scope]
             if (value < rank) { best = id; rank = value }
         }
-        return best
+        return best || heldId
     }
     // QWindow considers the transient controller active together with a detached host.
     // Only one window may register an enabled copy of the shared key table.

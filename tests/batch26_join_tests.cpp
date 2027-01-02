@@ -256,12 +256,19 @@ private slots:
         QVERIFY(comeBack()); QVERIFY(h->canvas()->photoHeldBack());
         QVERIFY(photoView()); QMetaObject::invokeMethod(h->window, "wakeHud");
         QTRY_VERIFY_WITH_TIMEOUT(part("cullingStar2")->isVisible(), kWait);
-        for (const bool key : {true, false}) {
+        using Input = QWindowSystemInterface;
+        const auto down = [&](bool again) { Input::handleKeyEvent<Input::SynchronousDelivery>(h->window, QEvent::KeyPress, Qt::Key_2, Qt::NoModifier, "2", again); };
+        for (const char* way : {"the key", "the button", "a key that copies"}) { // all of them say it, in the same place
             clearNotices(); QMetaObject::invokeMethod(h->window, "wakeHud");
-            if (key) press(Qt::Key_2); else click("cullingStar2");
-            QTRY_COMPARE_WITH_TIMEOUT(canvasNotice(), QString("Wait until the photo is shown again."), kWait);
-            QVERIFY2(!culling->saving() && shownStars() <= 0, key ? "the key" : "the button");
+            if (qstrcmp(way, "the key") == 0) down(false); else if (qstrcmp(way, "the button") == 0) click("cullingStar2"); else press(Qt::Key_C, Qt::ControlModifier);
+            QTRY_VERIFY2_WITH_TIMEOUT(canvasNotice() == "Wait until the photo is shown again.", way, kWait);
+            QVERIFY2(!culling->saving() && shownStars() <= 0, way);
+            if (qstrcmp(way, "the key") != 0) continue;
+            clearNotices(); for (int i = 0; i < 3; ++i) down(true); // it stays down, and says it once
+            QCOMPARE(canvasNotice(), QString());
+            Input::handleKeyEvent<Input::SynchronousDelivery>(h->window, QEvent::KeyRelease, Qt::Key_2, Qt::NoModifier, "2");
         }
+        for (const char* row : {"rate-2", "copy-path"}) QVERIFY2(!allowed(*h, row), row); // in a menu they stay grey
         GraphicsCard::testHolds = 20; emit h->window->sceneGraphInitialized();
         QTRY_VERIFY_WITH_TIMEOUT(!h->canvas()->photoHeldBack() && !GraphicsCard::card().incident(), kWait);
         press(Qt::Key_2); QTRY_COMPARE_WITH_TIMEOUT(shownStars(), 2, kWait);
