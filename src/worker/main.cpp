@@ -358,7 +358,8 @@ int decodePhoto(const PhotoRequest& requested) {
     if (!glancelot::detail::selectFormat(reader, source)) {
         if (raw) return fail("Unsupported RAW preview format.");
         if (signature) return failDecode(path, initialRevision, "Image decode failed: its header is damaged.");
-        return fail("This alpha supports JPEG, PNG, GIF, WebP, TIFF, BMP, TGA, and ICO images.");
+        // The pictures of an icon are looked at before this, and the file can be replaced meanwhile.
+        return failDecode(path, initialRevision, "This alpha supports JPEG, PNG, GIF, WebP, TIFF, BMP, TGA, and ICO images.");
     }
     const QSize stored = reader.size();
     if (stored.isEmpty()) return failDecode(path, initialRevision, raw ? "RAW preview has no valid size." : "Image decode failed: it has no valid size.");
