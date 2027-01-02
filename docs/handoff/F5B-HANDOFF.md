@@ -4,7 +4,7 @@
 | --- | --- |
 | Branch | `claude/f5b-runbooks`, draft PR 208 |
 | Base | `4a725da367c93af14c92f0afdc03f6c8c6a788e9`, on `lead/integrate-27` |
-| Code | `d0397ff1` |
+| Code | `27391b20` |
 | Kind | Documents only. No program code, no script, no strings |
 
 ## What is there
@@ -13,8 +13,8 @@
 
 | List | Who | Time |
 | --- | --- | --- |
-| A | The user, before 1.0 | 167 minutes with all the hardware; about 120 without a second monitor, a colour profile, a screen reader and OneDrive |
-| B | An agent on the Windows test machine's desktop, `docs/runbooks/BY-AGENT.md` | 205 minutes by a person's estimate; the agent's time is unknown |
+| A | The user, before 1.0 | 173 minutes with all the hardware; about 123 without a second monitor, a colour profile, a screen reader and OneDrive |
+| B | An agent on the Windows test machine's desktop, `docs/runbooks/BY-AGENT.md` | 208 minutes by a person's estimate; the agent's time is unknown |
 | C | Good to have | 120 minutes |
 
 Before this round the user had 392 minutes of "must". Each runbook has a line under each heading that says its list.
@@ -29,9 +29,10 @@ These tests were read, not run.
 | --- | --- |
 | `decoding.md` broken files: empty, renamed text, cut short, too large, then the next good photo | `failed_open_ui_tests` `stepOntoABadFile`, `aJpegCutInItsPixelsNeverShowsThePreviousPhoto` |
 | `decoding.md` go fast | `keys_ui_tests` `repeatsMakeNoQueue`, `noPhotoIsPassedUnseen`; `failed_open_ui_tests` `aLateFailureNeverReplacesANewerPhoto` |
-| `decoding.md` a photo that changes while open | `failed_open_ui_tests` `savedInTwoHalvesNeverShowsTheError`, `aChangeThatStaysUnreadableKeepsThePicture` (the file is written in place, not replaced by Explorer) |
 | `keyboards.md` tags and the marks filter | `mark_filter_ui_tests` `aTagWritesNoFile`, `theGridShowsWhatTheFilterSays`, `nextGoesOnFromThePhotoThatWasMarked`, `rejectedPhotosGoThroughTheConfirmation` |
 | `trackpad.md` mouse wheel | `input_ui_tests` `wheelMatrixAndHighResolutionDeltas` (wheel events that the test makes) |
+
+A photo replaced while it's open moved to list B (`BY-AGENT.md` B3): the tests write the file in place, which is not what Explorer does.
 
 Not cut although tests exist: Recycle Bin, clipboard, high contrast, layouts. Their tests use stand-ins or don't run on a real desktop, so they went to list B.
 
@@ -79,7 +80,7 @@ None. No assertion is new, so there is no fail-before run. Nothing was built or 
 
 ## Unverified
 
-Every expected result comes from reading the code and handoffs. Above all: whether Ctrl+Windows+Shift+B makes the app lose its device; whether the virtual-disk block of `BY-AGENT.md` B10 runs as written; whether the test machine has a clean Windows for B1, an elevated shell for B10 and the administrator window, and a way to send keys by scan code for B6; Explorer's menus on Windows 11.
+Every expected result comes from reading the code and handoffs. Above all: whether Ctrl+Windows+Shift+B makes the app lose its device; whether the virtual-disk block of `BY-AGENT.md` B10 runs as written; whether the test machine has a clean Windows for B1, an elevated shell for B10 and the administrator window, and a way to send keys by scan code for B6; Explorer's menus on Windows 11; `keyboards.md` 6 step 2 with the keyboard pan joined (pressing Shift while Right is held sends no new Right press, so nothing should pan).
 
 ## Decisions taken
 
@@ -90,9 +91,9 @@ Every expected result comes from reading the code and handoffs. Above all: wheth
 
 ## Open questions for the lead
 
-1. F6's acceptance says `INSTALL.md` is run **by the user** on a clean Windows 11 VM. It is in list B here. If it stays with the user, list A is 187 minutes: over 3 hours.
+1. F6's acceptance says `INSTALL.md` is run **by the user** on a clean Windows 11 VM. It is in list B here. If it stays with the user, list A is 193 minutes: over 3 hours.
 2. F5B's and F7's rows say "after the user's run". List B's results need to count there.
 
 ## Grant check
 
-`git diff --name-only 4a725da3..d0397ff1`: files under `docs/runbooks/`, `docs/E6-HIGH-CONTRAST-RUNBOOK.md` (two list lines; outside the rows' `docs/runbooks/`, because the checklist links it) and this handoff.
+`git diff --name-only 4a725da3..27391b20`: files under `docs/runbooks/`, `docs/E6-HIGH-CONTRAST-RUNBOOK.md` (two list lines; outside the rows' `docs/runbooks/`, because the checklist links it) and this handoff.
