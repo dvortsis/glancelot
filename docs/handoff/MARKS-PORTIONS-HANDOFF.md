@@ -54,9 +54,24 @@ No check before a write is gone. A write has its own helper process, always list
 
 `marks_portions` (new, `tests/marks_portions_tests.cpp`) runs the helper's real code itself and counts the listings in it. A backend that counts `readDirectory` wouldn't see them: the listing is in the other process.
 
-Plain run, everything green: `marks_portions`, `culling_controller`, `culling_ui`, `culling_large_ui`, `culling_pairs_ui`, `culling_question_ui`, `mark_filter`, `mark_filter_ui`, `sidecar_write`, `sidecar_move`, `sidecar_tiles_ui`, `sidecar_default_ui`, `kept_marks`, `kept_marks_ui`, `asset_group`, `fs_watch_budget`, `fs_watch`, `folder_grid`, `diagnostics`, `path_writes`, `rating_badge_ui`, `shown_file_identity`, `shown_file_identity_ui`, `batch26_join`, `batch27_join`, `meta_roles`, `recovery_ux`, `input_layout_ui`, `xmp_engine`.
+Plain Linux run on `1df1017170291a0709da857bdd554a9a39a674cf`: 29 programs, 26 green, 3 red. All three are red at the base `5952c9a48b0dd92d66261bf9a43be44cd49d80ae` too, on the same line with the same values, and the base has the repair in `3d44b86c`, which this branch doesn't hold yet:
 
-Fault run: one build, and each `marks_portions_fault_<n>` switches one fault on. All are red, each in the rows named here:
+```text
+SidecarMoveTests::theJournalTellsACopyFromAMove()                 operations.size() 2, expected 1    sidecar_move_tests.cpp(239)
+SidecarDefaultUiTests::whatGoesAlong(move, 300 photos, another file needs the last one)   64, expected 600   sidecar_default_ui_tests.cpp(229)
+MarkFilterUiTests::aSidecarThatGoesTakesItsRejectionAlong()       'openGrid(media, 4)' returned FALSE   mark_filter_ui_tests.cpp(341)
+
+88% tests passed, 3 tests failed out of 25
+100% tests passed, 0 tests failed out of 4      (the budget tests, by themselves)
+marks_portions ...................   Passed    2.19 sec
+culling_question_ui ..............   Passed  164.00 sec
+```
+
+`theQuestionInALargeFolder` was red at the base: 9,664 of 19,900 rows after 120 s, with the marks still being read. Here it is green. That is one run each, and the machine wasn't equally busy. A green run doesn't print its times, so the 164 s are those of the whole program.
+
+The programs: `marks_portions`, `culling_controller`, `culling_ui`, `culling_large_ui`, `culling_pairs_ui`, `culling_question_ui`, `mark_filter`, `mark_filter_ui`, `sidecar_write`, `sidecar_move`, `sidecar_tiles_ui`, `sidecar_default_ui`, `kept_marks`, `kept_marks_ui`, `asset_group`, `fs_watch_budget`, `fs_watch`, `folder_grid`, `diagnostics`, `path_writes`, `rating_badge_ui`, `shown_file_identity`, `shown_file_identity_ui`, `batch26_join`, `batch27_join`, `meta_roles`, `recovery_ux`, `input_layout_ui`, `xmp_engine`.
+
+Fault run: one build, and each `marks_portions_fault_<n>` switches one fault on. **It has not run yet.** The table says what is expected:
 
 | n | Fault | Red |
 | --- | --- | --- |
@@ -72,7 +87,7 @@ Fault run: one build, and each `marks_portions_fault_<n>` switches one fault on.
 | 10 | the folder of a listing isn't compared | `whatChangesBetweenTwoPortionsIsSeen` (another folder) |
 | 11 | the pass serves single reads in every folder | `aPassIsAboutItsOwnFolder` |
 
-`culling_question_ui` is green there too. `culling_question_ui_before` only measures: it can be green or red. The call in `folderChanged()` has no fault of its own, because a new pass follows within 300 ms.
+`culling_question_ui` is expected to be green there too. `culling_question_ui_before` only measures: it can be green or red. The call in `folderChanged()` has no fault of its own, because a new pass follows within 300 ms.
 
 Windows: only planned.
 
@@ -95,4 +110,4 @@ None that holds this up. Two things that are left: many `.xmp` files in one requ
 
 ## Unverified
 
-Everything until the runs are read: compiling, the tests, the times, and Windows.
+The fault run, so that each new assertion can fail; what the packet brings in seconds, which the same run measures; the three red programs together with `3d44b86c`; and everything on Windows.
