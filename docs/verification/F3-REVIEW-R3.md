@@ -1,6 +1,6 @@
 # F3 review, round 3: the information panel in a low window
 
-**Verdict: CHANGES REQUIRED.** The head compiles on Linux, but its first run is red in five places: two in `map_link_ui` (B1) and three in `metadata_inspector_ui` that were green before this push (B2). By reading, B1 lies in the tests. Whether B2 does too has to be shown by a run. Apart from that open question, the app's change is right.
+**Verdict: CHANGES REQUIRED.** The head compiles on Linux, but its first run is red in five places: two in `map_link_ui` (B1) and three in `metadata_inspector_ui`, two of them green before this push (B2). By reading, B1 lies in the tests. Whether B2 does too has to be shown by a run. Apart from that open question, the app's change is right.
 
 The run `two` of `d35269e5` ended while this was being written. The logs `plain`, `faults`, `faults2`, `faults3` and `shots` were still empty, and there is no Windows log of this head.
 
@@ -28,7 +28,7 @@ What to do: take the wait out of the comparison test, or wait only for the end o
 
 `theTwoViewsInALowPanel` is green, but it doesn't wait for its window size. One line as in `nothingIsCutOff`, waiting until the window has 540x360, makes sure that it looks at the low panel.
 
-**B2. Three tests of `metadata_inspector_ui` are red that were green on `2a32bede`.** `aLongListIsSortedAndSaysWhereItEnds` (line 181, the focus is on "All details" instead of the line) and `thePointer` (line 225, the line "XMP" isn't there) passed there on Linux and on Windows. `theScrollPositionOutlastsAPhotoWithoutTheLine` failed at `begin()` then and gets further now, but fails at line 312.
+**B2. Three tests of `metadata_inspector_ui` are red, and two of them were green on `2a32bede`.** `aLongListIsSortedAndSaysWhereItEnds` (line 181, the focus is on "All details" instead of the line) and `thePointer` (line 225, the line "XMP" isn't there) passed before on Linux and on Windows. `theScrollPositionOutlastsAPhotoWithoutTheLine` failed at `begin()` then and gets further now, but fails at line 312.
 
 The likely cause is the test. `press()` now waits until the panel has come to rest and then clicks, so the list is made after those frames. `begin()` then asks only whether a line exists. A list makes its first line even while it has no height yet, so the test goes on before the list is laid out, and places lines in a list without room. Before, the click came together with the panel's first frame, which laid out the list as well.
 
