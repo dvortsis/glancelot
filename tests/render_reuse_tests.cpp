@@ -215,7 +215,8 @@ struct Steps {
     ~Steps() { GraphicsCard::changed = before; }
 };
 void minutePasses() { GraphicsCard::testNow += GraphicsCard::kMinute + 1; }
-bool activated(QWindow& window) { window.requestActivate(); return QTest::qWaitFor([&] { return window.isActive(); }, kWait); } // its items get keys
+// Its items get keys. isActive() isn't enough: a window and the one that it belongs to are active together.
+bool activated(QWindow& window) { window.requestActivate(); return QTest::qWaitFor([&] { return QGuiApplication::focusWindow() == &window; }, kWait); }
 // Four losses within a minute. The card comes back after the first three.
 bool stopCard(Shown& shown) {
     for (int loss = 0; loss < 4; ++loss) if ((loss > 0 && !shown.comeBack()) || !shown.lose()) return false;
@@ -1005,8 +1006,8 @@ private slots:
         const OwnConfig config;
         Decodes decodes; const Media media(5, QSize(1500, 1000)); const QString unseen = media.path(4);
         Harness h; QVERIFY(h.window); h.window->resize(900, 600);
-        QVERIFY(openFolder(h, media)); focusCanvas(h);
-        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageFinal() && h.canvas()->admittedTextureBytes() > 0, kWait);
+        const Since start; QVERIFY(openFolder(h, media)); focusCanvas(h);
+        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageFinal() && start.uploads() > 0, kWait); // the bytes are admitted before the pipeline is made
         for (int index = 1; index < 4; ++index) {
             const Since since;
             QVERIFY(QMetaObject::invokeMethod(h.window, "invoke", Q_ARG(QVariant, QVariant("next"))));
@@ -1104,7 +1105,7 @@ private slots:
             QVERIFY(!blocked("delete-current-file"));                                 // its name is there to see
             QVERIFY(notice->isVisible()); QTRY_COMPARE_WITH_TIMEOUT(shown->admittedTextureBytes(), qint64(0), kWait);
             QVERIFY(activated(*window)); shown->forceActiveFocus();
-            QTest::keyClick(window, Qt::Key_Tab); QVERIFY(button->hasActiveFocus()); // it is the next stop of the keyboard
+            QTest::keyClick(window, Qt::Key_Tab); QVERIFY2(button->hasActiveFocus(), qPrintable(window->title())); // it is the next stop of the keyboard
             QTest::keyClick(window, Qt::Key_Return);
             QVERIFY(!notice->isVisible()); QTRY_VERIFY_WITH_TIMEOUT(shown->admittedTextureBytes() > 0, kWait);
             QTRY_VERIFY_WITH_TIMEOUT(!GraphicsCard::card().incident(), kWait);
