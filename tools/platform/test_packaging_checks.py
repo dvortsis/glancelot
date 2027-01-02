@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest import mock
 import notices
 import stage_linux
+from test_artifacts import ArtifactsTests  # noqa: F401 -- so that the suite runs them too
 
 REPO = Path(__file__).resolve().parents[2]
 CMAKE = os.environ.get("GLANCELOT_CMAKE") or shutil.which("cmake")
