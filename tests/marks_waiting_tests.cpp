@@ -83,6 +83,8 @@ struct Rig {
     std::atomic_int saves{0};                   // of that file
     int closeMs{60000};                         // what the writes get when it closes; set before start()
     std::function<void()> beforeRead;           // on the service's reading thread; set before start()
+    std::function<void()> beforeLook;           // in start(), before the kept marks are read
+    int listingMs{sidecar::Options{}.listingMs}; // how long a listing serves reads of a few photos; set before start()
     const QString root, journalName;
     QStringList photos, offers;                 // every offer that the person could see
     QString shown;
@@ -134,6 +136,7 @@ struct Rig {
         shown.clear(); offers.clear();
         sidecar::Options options{QStringLiteral(GLANCELOT_DECODER_PATH), 60000, 60000, 0, 30000, closeMs};
         options.beforeReadForTesting = beforeRead;
+        options.listingMs = listingMs;
         service = std::make_unique<SidecarService>(nullptr, options);
         culling = std::make_unique<CullingController>(*service, CullingController::Viewer{
             [this] { return shown; }, [this] { return shown; }, [] { return true; }, [] {}, [this] { return root + "/photos"; },
@@ -143,6 +146,7 @@ struct Rig {
         QObject::connect(culling.get(), &CullingController::keptChanged, culling.get(), [this] {
             if (culling->keptOffered() && (offers.isEmpty() || offers.last() != culling->keptText())) offers << culling->keptText();
         });
+        if (beforeLook) beforeLook();
         QSignalSpy read(culling.get(), &CullingController::keptChanged);
         culling->keepIn(config());
         return read.wait(kWait);
@@ -583,6 +587,22 @@ private slots:
         for (std::size_t i = 0; i < marks.size(); ++i) answer.marks.push_back({marks[i], verdicts[i]});
         const auto stemOf = [](const QString& path) { return path.section('.', 0, -2); };
         QCOMPARE(wordsOf(kept_marks::withoutSaved(marks, answer, stemOf)), QStringList({"a.jpg stars 5", "a.CR2 stars 3", "c.jpg stars 2"}));
+    }
+    // IMG.xmp says 4 stars, as the mark does, and the folder is listed. Then there is an IMG.NEF as well, and nobody can tell whose IMG.xmp
+    // is. So the mark isn't saved for sure, and by the earlier listing it would go from the file without a word.
+    void theLookListsTheFolderItself() {
+        Rig rig(temp->path());
+        const QString raw = rig.file("IMG.CR2");
+        QVERIFY(writeBytes(raw, tiffBlock({})) && writeBytes(rig.file("IMG.xmp"), sidecarOf(4)));
+        QVERIFY(kept_marks::Store(rig.config()).save(nullptr, {Mark{raw, {4, {}, {}}, QDateTime::currentMSecsSinceEpoch() - 7200000, seenNow(raw), {0, xmp::Flag::None, QString()}}}, true));
+        rig.listingMs = 4 * kWait;
+        QStringList said;
+        rig.beforeLook = [&] { said << rig.says(raw); if (writeBytes(rig.file("IMG.NEF"), tiffBlock({}))) said << rig.says(raw); };
+        QVERIFY(rig.start());
+        QCOMPARE(said, QStringList({"4 none -", "4 none -"}));           // whoever goes by the earlier listing still hears that
+        QTRY_VERIFY_WITH_TIMEOUT(rig.culling->keptOffered() || rig.files().isEmpty(), kWait);
+        QCOMPARE(wordsOf(rig.kept()), QStringList({"IMG.CR2 stars 4"}));
+        QCOMPARE(rig.culling->keptText(), QString::fromUtf8("The mark for IMG.CR2 in “photos” wasn't saved when Glancelot closed."));
     }
     // The drive with the photos sleeps when the app starts. The offer comes all the same, and is put right once the drive answers.
     void aSlowDriveHidesNoOffer() {

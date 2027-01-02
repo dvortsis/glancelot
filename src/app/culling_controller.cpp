@@ -1564,9 +1564,10 @@ struct CullingController::Private {
         keptBefore = std::make_shared<const kept_marks::Found>(std::move(found));
         emit q->keptChanged();
     }
-    // Some of these marks were on their way when the file was written. Those that are saved by now aren't offered.
+    // Some of these marks were on their way when the file was written. Those that are saved by now aren't offered. They go from the file by
+    // this answer, so it has a listing of its own, as in checkKept().
     void lookAtWaiting() {
-        photoPool->start([this, link = link, store = store, asked = keptBefore, read = service.reader(), stop = checkStop.get_token()] {
+        photoPool->start([this, link = link, store = store, asked = keptBefore, read = service.reader({}, true), stop = checkStop.get_token()] {
             const auto answer = kept_marks::check(asked->marks, read, insideNow, stemKeyOf, [&store] { return store->lastLate(); }, stop);
             auto open = kept_marks::withoutSaved(asked->marks, answer, stemKeyOf);
             if (!stop.stop_requested()) post(link, [this, asked, open = std::move(open)] { lookedAtWaiting(asked, open); });
