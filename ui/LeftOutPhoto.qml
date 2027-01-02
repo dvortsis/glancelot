@@ -33,7 +33,7 @@ Rectangle {
         Label {
             textFormat: Text.PlainText
             objectName: "leftOutPhotoText"
-            text: notice.leftOut ? qsTr("“%1” was left out, because the graphics card stopped each time it was shown.").arg(notice.photoName)
+            text: notice.leftOut ? qsTr("“%1” was left out, because the graphics card stopped each time it was shown.").arg(displayNames.of(notice.photoName))
                 : qsTr("The graphics card stopped. The photo comes back in a moment.")
             color: Theme.text
             font.pixelSize: Theme.textBody

@@ -488,7 +488,7 @@ std::vector<DeleteResult> moveAll(const DeletionPlan& plan, TrashBackend& backen
     for (DeleteResult& result : results) {
         const QString message = QString::fromStdString(result.message);
         if (result.outcome == DeleteOutcome::Failed && message.startsWith(mark))
-            result.message = QCoreApplication::translate("Delete","“%1” in it is only online, and the Recycle Bin takes only files that are on this computer. Download such files first, or delete the folder with the app or website that syncs it").arg(message.mid(mark.size())).toStdString();
+            result.message = QCoreApplication::translate("Delete","“%1” in it is only online, and the Recycle Bin takes only files that are on this computer. Download such files first, or delete the folder with the app or website that syncs it").arg(glancelot::detail::displayName(message.mid(mark.size()))).toStdString();
     }
     return results;
 }

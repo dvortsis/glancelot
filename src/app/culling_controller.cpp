@@ -229,7 +229,7 @@ QString say(const std::vector<Told>& parts) {
 // MARKS-AT-FORCED-EXIT: photos that one sentence is about.
 class Names {
 public:
-    void add(const QString& path) { if (!known_.contains(path)) { known_.insert(path); if (first_.size() < kKeptNames) first_ << nameOf(path); } }
+    void add(const QString& path) { if (!known_.contains(path)) { known_.insert(path); if (first_.size() < kKeptNames) first_ << shownName(path); } }
     qsizetype size() const { return known_.size(); }
     QString text() const {
         const QString names = first_.join(QStringLiteral(", "));
@@ -1354,9 +1354,9 @@ struct CullingController::Private {
         for (const auto& mark : found.marks) { photos.insert(mark.photo); folders.insert(QFileInfo(mark.photo).path()); }
         const auto& first = found.marks.front();
         const bool one = isOne(found);
-        const QString number = QStringLiteral("%L1").arg(photos.size()), path = QFileInfo(first.photo).path(), folder = nameOf(path).isEmpty() ? QDir::toNativeSeparators(path) : nameOf(path);
-        QString text = one ? QCoreApplication::translate("Culling", "The mark for %1 in “%2” wasn't saved when Glancelot closed.").arg(nameOf(first.photo), folder)
-                     : photos.size() == 1 ? QCoreApplication::translate("Culling", "The marks for %1 in “%2” weren't saved when Glancelot closed.").arg(nameOf(first.photo), folder)
+        const QString number = QStringLiteral("%L1").arg(photos.size()), path = QFileInfo(first.photo).path(), folder = nameOf(path).isEmpty() ? glancelot::detail::displayName(QDir::toNativeSeparators(path)) : shownName(path);
+        QString text = one ? QCoreApplication::translate("Culling", "The mark for %1 in “%2” wasn't saved when Glancelot closed.").arg(shownName(first.photo), folder)
+                     : photos.size() == 1 ? QCoreApplication::translate("Culling", "The marks for %1 in “%2” weren't saved when Glancelot closed.").arg(shownName(first.photo), folder)
                      : folders.size() == 1 ? QCoreApplication::translate("Culling", "The marks for %1 photos in “%2” weren't saved when Glancelot closed.").arg(number, folder)
                                            : QCoreApplication::translate("Culling", "The marks for %1 photos in “%2” and other folders weren't saved when Glancelot closed.").arg(number, folder);
         if (const QDateTime given = QDateTime::fromMSecsSinceEpoch(first.at); given.isValid() && given.daysTo(QDateTime::currentDateTime()) >= kSayDateDays)

@@ -20,7 +20,7 @@ Item {
     function look() {
         if (!damageSaid && culling.keptDamaged.length > 0) {
             damageSaid = true
-            notices.keepWaitingNotice(host.fillText(qsTr("A file with marks that weren't saved is damaged, so Glancelot can't use it. It is still in the settings folder, as “%1”."), [culling.keptDamaged]), "warning")
+            notices.keepWaitingNotice(host.fillText(qsTr("A file with marks that weren't saved is damaged, so Glancelot can't use it. It is still in the settings folder, as “%1”."), [displayNames.of(culling.keptDamaged)]), "warning")
         }
         if (!culling.keptOffered) { notices.withdrawNotice("kept-marks"); dialog.close(); return }
         if (asked) return

@@ -36,9 +36,9 @@ ColumnLayout {
         case "missing": return qsTr("It no longer exists.")
         case "limitReached": return qsTr("It's past the limit for one operation.")
         case "notApplicable": return root.scope === "asset" ? qsTr("An edited copy or export stays out of the set.") : ""
-        case "needed": return qsTr("It stays, because “%1” may need it.").arg(row.neededBy)
-        case "copied": return qsTr("A copy of it goes along. It also stays, because “%1” may need it.").arg(row.neededBy)
-        case "neededGone": return qsTr("It stays, because “%1” is no longer there.").arg(row.neededBy)
+        case "needed": return qsTr("It stays, because “%1” may need it.").arg(displayNames.of(row.neededBy))
+        case "copied": return qsTr("A copy of it goes along. It also stays, because “%1” may need it.").arg(displayNames.of(row.neededBy))
+        case "neededGone": return qsTr("It stays, because “%1” is no longer there.").arg(displayNames.of(row.neededBy))
         case "folderUnread": return qsTr("It stays, because its folder couldn't be read.")
         default: return ""
         }

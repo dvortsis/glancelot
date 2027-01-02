@@ -297,7 +297,7 @@ Item {
         if (!awaitingBatch) viewer.culling.reserve("transfer", []) // else it is moving them
     }
     function rejectionText(reason, path, neededBy) {
-        if (reason === "needed") return qsTr("It stays, because “%1” may need it.").arg(neededBy)
+        if (reason === "needed") return qsTr("It stays, because “%1” may need it.").arg(displayNames.of(neededBy))
         const notShown = reason === "anotherFile" || reason === "anotherFolder" || reason === "changedSinceSeen"
         if (notShown && path && fileGrid.ticksBehind && fileGrid.standsForEarlier(path))
             return qsTr("It was replaced or changed after you selected it. Check it, select it again, then copy or cut it again.")
@@ -359,18 +359,18 @@ Item {
         if (error.startsWith("UnsupportedPath")) return rejectionText("unsupportedPath")
         if (error.startsWith("TargetTooLong")) return rejectionText("targetTooLong")
         if (error.startsWith("SidecarKept: "))
-            return error.length > 13 ? qsTr("It stays, because “%1” may need it.").arg(error.substring(13)) : qsTr("It stays, because none of its photos was moved.")
+            return error.length > 13 ? qsTr("It stays, because “%1” may need it.").arg(displayNames.of(error.substring(13))) : qsTr("It stays, because none of its photos was moved.")
         if (error.startsWith("SidecarCopied: "))
-            return error.length > 15 ? qsTr("It was copied and also stays, because “%1” may need it.").arg(error.substring(15)) : qsTr("It was copied and also stays, because its folder couldn't be read again.")
+            return error.length > 15 ? qsTr("It was copied and also stays, because “%1” may need it.").arg(displayNames.of(error.substring(15))) : qsTr("It was copied and also stays, because its folder couldn't be read again.")
         if (error.startsWith("TargetInsideTooLong")) return qsTr("The path of something in it would be too long there. Shorten a folder name in it, or choose a folder with a shorter path, then try again.")
         if (error.startsWith("Missing")) return qsTr("It no longer exists.")
         if (error.startsWith("DestinationChanged")) return qsTr("Skipped because the destination changed after you confirmed.")
         if (error.startsWith("DestinationShares: ") && error.toLowerCase().endsWith(".xmp"))
             return (resultIsMove ? qsTr("Skipped, because “%1” came into the folder after you confirmed, and the file would show those ratings. Cut it and paste again to choose.")
-                                 : qsTr("Skipped, because “%1” came into the folder after you confirmed, and the file would show those ratings. Paste again to choose.")).arg(error.substring(19))
+                                 : qsTr("Skipped, because “%1” came into the folder after you confirmed, and the file would show those ratings. Paste again to choose.")).arg(displayNames.of(error.substring(19)))
         if (error.startsWith("DestinationShares: "))
             return (resultIsMove ? qsTr("Skipped, because “%1” came into the folder after you confirmed, and the two would share their ratings. Cut it and paste again to choose.")
-                                 : qsTr("Skipped, because “%1” came into the folder after you confirmed, and the two would share their ratings. Paste again to choose.")).arg(error.substring(19))
+                                 : qsTr("Skipped, because “%1” came into the folder after you confirmed, and the two would share their ratings. Paste again to choose.")).arg(displayNames.of(error.substring(19)))
         if (error.startsWith("InsideItself")) return qsTr("A folder can't be copied or moved into itself.")
         if (error.startsWith("BrokenLink")) return qsTr("It's a link to something that no longer exists, so it was skipped.")
         if (error.startsWith("LinkKept: a link inside a copied folder")) return qsTr("It's a link to a folder, so it wasn't copied.")
@@ -623,7 +623,7 @@ Item {
             if (flow.results.length > 0) flow.openResults() // a clean batch needs no word beyond the progress it showed
             else if (flow.unconfirmed) flow.noticeRequested(flow.unconfirmedText) // the dialog has a line for it, which stays
             else if (copied.length > 0)
-                flow.trashFlow.showNotice(copied.length === 1 ? qsTr("“%1” was copied and also stays, because another file may need it.").arg(copied[0].name)
+                flow.trashFlow.showNotice(copied.length === 1 ? qsTr("“%1” was copied and also stays, because another file may need it.").arg(displayNames.of(copied[0].name))
                     : qsTr("%1 .xmp files were copied and also stay, because other files may need them.").arg(copied.length.toLocaleString(Qt.locale(), "f", 0)), "warning")
         }
     }
@@ -748,7 +748,7 @@ Item {
                 id: transferOrigin
                 objectName: "transferOrigin"
                 visible: flow.phase === "confirm" && text.length > 0
-                text: flow.request && flow.request.old ? qsTr("From %1").arg(flow.folderOf(flow.request.paths[0])) : ""
+                text: flow.request && flow.request.old ? qsTr("From %1").arg(displayNames.of(flow.folderOf(flow.request.paths[0]))) : ""
                 wrapMode: Text.WrapAnywhere
             }
             Caption {

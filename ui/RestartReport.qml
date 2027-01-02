@@ -85,7 +85,7 @@ Item {
         offered = keeps
         const parted = apartRows()
         if (parted.length > 0) { // it stays until it is closed: only this says where the ratings are
-            const name = parted[0].ratings[0], path = parted[0].path
+            const name = displayNames.of(parted[0].ratings[0]), path = parted[0].path
             offer({ id: "apart", text: keeps ? apartText(found.operations) : settledText() + " " + apartText(found.operations), kind: "warning",
                     button: qsTr("Show"), spokenButton: fill(qsTr("Show “%1” in its folder"), [name]),
                     chosen: () => { ratingsName = name; showingRatings = service.showInFolder(path) },
@@ -130,9 +130,9 @@ Item {
         let more = 0
         for (const o of operations) for (const row of Array.from(o.apart || [])) {
             if (texts.length > 0) { ++more; continue }
-            const ratings = Array.from(row.ratings).join("”, “")
-            texts.push(o.kind === "rename" ? fill(qsTr("“%1” has its new name, but its ratings are still in “%2”. Both are in %3."), [row.photo, ratings, row.folder])
-                                           : fill(qsTr("“%1” was moved to %2, but its ratings are still in “%3”, in %4."), [row.photo, row.photoFolder, ratings, row.folder]))
+            const ratings = Array.from(row.ratings).map(name => displayNames.of(name)).join("”, “")
+            texts.push(o.kind === "rename" ? fill(qsTr("“%1” has its new name, but its ratings are still in “%2”. Both are in %3."), [displayNames.of(row.photo), ratings, displayNames.of(row.folder)])
+                                           : fill(qsTr("“%1” was moved to %2, but its ratings are still in “%3”, in %4."), [displayNames.of(row.photo), displayNames.of(row.photoFolder), ratings, displayNames.of(row.folder)]))
         }
         for (const o of operations) more += o.apartNotListed || 0
         if (more > 0) texts.push(more === 1 ? qsTr("The same happened to 1 more photo.") : qsTr("The same happened to %1 more photos.").arg(number(more)))

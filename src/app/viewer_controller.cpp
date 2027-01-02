@@ -1434,7 +1434,7 @@ struct ViewerController::Private {
             const auto now=QCoreApplication::translate("Status","Downloading this photo: %1 of %2 MB. Press Esc to stop.").arg(QLocale().toString(bytes/mega),QLocale().toString(total/mega));
             if(status!=now){status=now;emit q->stateChanged();}
         },[this,token] {
-            fetched=token;status=QCoreApplication::translate("Status","Opening %1…").arg(QFileInfo(path).fileName());
+            fetched=token;status=QCoreApplication::translate("Status","Opening %1…").arg(glancelot::detail::displayName(QFileInfo(path).fileName()));
             emit q->viewCommand(QStringLiteral("fetch-ends"));
             if(token!=generation)return;
             emit q->stateChanged();
