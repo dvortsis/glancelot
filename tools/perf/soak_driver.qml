@@ -45,7 +45,7 @@ Timer {
         }, compared, () => { counts.compares++; countLostPanes() })
         for (let i = 0; i < 3; ++i)
             add("compare the next photo", 300, () => { if (viewer.compare.step(1)) counts.compareSteps++ }, compared, countLostPanes)
-        add("end comparing", 300, () => viewer.trigger("compare-close"), () => !viewer.compare.open)
+        add("end comparing", 300, () => viewer.trigger("compare-close"), () => !viewer.compare.open && win.gridMode) // back where it began
     }
     function countLostPanes() { if (paneStates().indexOf("failed") >= 0) counts.failed++, counts.recovered++ } // the next step reads another photo
     function addRest() {
