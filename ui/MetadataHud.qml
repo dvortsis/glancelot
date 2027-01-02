@@ -56,7 +56,7 @@ Rectangle {
     component PageIcon: UiIcon { // isn't drawn while it is scrolled out of sight: the software renderer doesn't cut off a shape that lies wholly outside the page
         id: glyph
         opacity: {
-            if (!page.overflows) return 1
+            if (!page.visible || !page.overflows) return 1
             let top = -page.contentY
             for (let at = glyph; at && at !== page.contentItem; at = at.parent) top += at.y
             return top + height > 0 && top < page.height ? 1 : 0
@@ -153,10 +153,8 @@ Rectangle {
             }
         }
 
-        Fact {
-            objectName: "metadataAbout"
-            text: root.about.length ? qsTr("Details of %1, which was open before you compared photos.").replace("%1", () => root.about) : ""
-        }
+        readonly property string aboutText: root.about.length ? qsTr("Details of %1, which was open before you compared photos.").replace("%1", () => root.about) : ""
+        Fact { text: root.showAll ? column.aboutText : "" } // in the overview it scrolls with the rest
 
         // META-01-FULL: the overview, or all details with the raw tags
         GridLayout {
@@ -247,6 +245,8 @@ Rectangle {
             width: page.width
             height: Math.max(page.height, implicitHeight)
             spacing: Theme.gapSm
+
+        Fact { objectName: "metadataAbout"; text: column.aboutText }
 
         // Fast Overview / Camera & Exposure Card
         Rectangle {

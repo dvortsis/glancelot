@@ -4,7 +4,7 @@
 | --- | --- |
 | Branch | `claude/f3-gps-handoff`, PR 24, base `lead/integrate-27` |
 | Exact base | `3d44b86c`, merged in `6b9fb498`. Nothing was rebased |
-| To see only this part | `git diff 3d44b86c HEAD`. What changed after the review of `0add5973`: `git show 60932f9c` |
+| To see only this part | `git diff 3d44b86c HEAD`. What changed after the review of `0add5973`: `git diff 0add5973 HEAD -- src include tests ui cmake`, which also has two merges of `lead/integrate-27`; the packet's own part is `60932f9c` and the commit "let the line about the photo scroll too" |
 | Requirement | F072, META-03 |
 | State | The findings of `docs/verification/F3-REVIEW.md` (`claude/review-f3`) are worked in. Not compiled and not run yet: the runs are queued, see "Tests" |
 
@@ -64,6 +64,7 @@ Gone: the address template of one's own with its checks and its settings page, `
 - The panel goes on showing degrees, minutes and seconds. The tip of "Copy coordinates" shows what is copied.
 - `MapLink` is a QML singleton like `AboutLinks`. Programs without it, such as most test programs, have no map and no switch.
 - The whole overview scrolls, not only its card: below the two view buttons about 140 px are left in the smallest window, and the lines, filters and search field under the card need more than that. Alternative: only the card, which would have had no height left.
+- During a comparison, the line that says which photo the details are of scrolls with the overview. Above it, it took most of the room in a small window of its own.
 - A control that gets the focus by a click isn't scrolled: it would move away under the pointer before the release.
 - While the next photo is read, the page is short and goes back to its beginning. Each photo starts with its camera and exposure.
 - The blocks inside the `Flickable` keep their indentation, as in the top bar in `ui/Main.qml`, so that the change stays small and PR 193 still merges.
@@ -94,7 +95,7 @@ These must be red:
 | | `persisted_format`: `everySettingIsInTheFile`, `thePreferencesAreRead`, `aResetTakesNearestAway` | The key in the file |
 | | `compare_panes_ui`: `everyCommandHasItsPlace` | The list in `CompareFlow.qml` |
 | | `translation_coverage_ui` | One translation |
-| `faults2` | `nothingIsCutOff`, the four rows with 200 percent at 560x400 and 540x360; `theKeysScrollTheOverview` | The panel as it was at `dc618a1b` (B1). The other rows are green |
+| `faults2` | `nothingIsCutOff`, the four rows with 200 percent at 560x400 and 540x360; `theKeysScrollTheOverview`; `thePanelsOwnWindowInAComparison` | The panel as it was at `dc618a1b` (B1). The other rows are green |
 | | `whileTheDetailsAreRead`, `aPhotoWhoseDetailsAreNotRead` | Only the two checks in `problem` of `ui/MapFlow.qml` |
 | | `theSwitch`, at its last line | The switch that goes back when it can't be saved |
 | | `theOpenerTakesOnlyHttps`, `aResetEndsTheAgreementThatWaits`, `aDoubleClickOpensOneTab`, `theTwoNumbersKeepTheirOrder` | Notes 1, 2, 3 and 5 |
@@ -106,7 +107,7 @@ Failure cases covered: a browser that doesn't open, settings that can't be writt
 
 - A real browser, on Windows and on Linux. In the container there may be none; the notice then says so.
 - How the panel and the question look. The run `shots` makes the pictures that the review asks for; nobody has looked at them yet.
-- The panel's own window at its smallest size (360x280) with 200 percent during a comparison: the line with the photo's name stands above the page and leaves it little room. There is a picture of it.
+- The panel's own window at its smallest size, 360x280, with 200 percent: by reckoning, the window's own title and buttons leave the page less height than one button has. That is the frame of every pane with its own window (`ui/DetachedPaneHost.qml`), not this packet's. At 360x400 the buttons are in sight, and the test looks at that. There are pictures of both.
 - A screen reader.
 
 ## Known conflicts

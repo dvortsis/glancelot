@@ -145,13 +145,24 @@ class MapLinkUiTests final : public QObject {
         return item(name)->hasActiveFocus();
     }
     bool inSight(const char* name) const { return QTest::qWaitFor([&] { return hiddenBy(item(name)).isEmpty(); }, kWait); }
-    // With the wheel over the panel, a notch at a time.
+    // With the wheel over the panel, half a notch at a time. Each one has come to rest before the next.
     bool wheelTo(const char* name) {
-        auto* const panel = item("metadataHud");
+        auto* const panel = item("metadataHud"); auto* const page = item("metadataPage");
         const QPoint at = panel->mapToScene(QPointF(panel->width() / 2, panel->height() - 30)).toPoint();
-        for (int turn = 0; turn < 20 && !hiddenBy(item(name)).isEmpty(); ++turn) {
-            sendWheel(*h, at, {}, {0, -120}, {});
-            if (!QTest::qWaitFor([&] { auto* const page = item("metadataPage"); return !page || !page->property("moving").toBool(); }, kWait)) return false;
+        QSignalSpy frames(h->window, &QQuickWindow::frameSwapped);
+        for (int turn = 0; turn < 60 && !hiddenBy(item(name)).isEmpty(); ++turn) {
+            if (!page || page->property("atYEnd").toBool()) return false;
+            const qreal before = page->property("contentY").toReal();
+            sendWheel(*h, at, {}, {0, -60}, {});
+            qreal last = before; int still = 0;
+            if (!QTest::qWaitFor([&] {
+                    if (frames.isEmpty()) { h->window->update(); return false; }
+                    frames.clear();
+                    const qreal now = page->property("contentY").toReal();
+                    still = now != before && now == last ? still + 1 : 0;
+                    last = now;
+                    return still >= 2;
+                }, kWait)) return false;
         }
         return hiddenBy(item(name)).isEmpty();
     }
@@ -405,6 +416,12 @@ private slots:
         const auto end = qScopeGuard([&] { QMetaObject::invokeMethod(h->viewer.property("compare").value<QObject*>(), "end"); });
         run("show-on-map"); QVERIFY(ask("routeBlockedReason", "show-on-map").contains("while you compare")); QVERIFY(!question()->property("visible").toBool());
         QTRY_VERIFY_WITH_TIMEOUT(named(infoWindow(), "metadataAbout")->property("text").toString().contains("a tower.jpg"), kWait);
+        // Also in a small window with large text, where the line with the name takes much room.
+        clearTexts(); h->viewer.setTextScale(2); infoWindow()->resize(360, 400); infoWindow()->requestActivate();
+        QTRY_VERIFY_WITH_TIMEOUT(infoWindow()->isActive() && QGuiApplication::focusWindow() == infoWindow(), kWait);
+        auto* const copy = named(infoWindow(), "metadataCopyCoordinates"); copy->forceActiveFocus(Qt::TabFocusReason);
+        QTRY_VERIFY2_WITH_TIMEOUT(hiddenBy(copy).isEmpty(), qPrintable(hiddenBy(copy)), kWait);
+        h->viewer.setTextScale(1); infoWindow()->resize(480, 640);
         QVERIFY(click(infoWindow(), "metadataCopyCoordinates")); QCOMPARE(QGuiApplication::clipboard()->text(), kTower);
         QVERIFY(click(infoWindow(), "metadataShowOnMap")); QVERIFY(asking(true)); QVERIFY(item("mapQuestionText")->property("text").toString().contains("a tower.jpg"));
         QVERIFY(click(h->window, "mapQuestionOpen")); QCOMPARE(opened, QStringList{kTowerMap});
