@@ -1508,7 +1508,8 @@ Rectangle {
         }
     }
     // Folder states: one message and, where it helps, one action.
-    readonly property real stateEnd: gridState.visible && gridState.stateName !== "loading" ? gridState.y + gridState.height : 0 // B9
+    // Where the lowest thing ends that a notice which can wait leaves free (B9): the message, or else the header with the filter's line.
+    readonly property real stateEnd: Math.max(grid.y, gridState.visible && gridState.stateName !== "loading" ? gridState.y + gridState.height : 0)
     ColumnLayout {
         id: gridState
         objectName: "gridState"

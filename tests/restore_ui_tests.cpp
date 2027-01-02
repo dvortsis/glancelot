@@ -5,6 +5,8 @@
 
 using recovery::TabLocation;
 
+namespace { const QString kLongName = QStringLiteral("Holiday in the mountains with everybody, second week, with the photos from the two cameras and the phone of my sister"); }
+
 class RestoreUiTests final : public QObject, private CullingWindow {
     Q_OBJECT
     std::unique_ptr<Photos> here, there;
@@ -46,7 +48,7 @@ class RestoreUiTests final : public QObject, private CullingWindow {
             if (part(button)->height() < 20) return QString("%1 is too small").arg(button);
         }
         for (const char* name : {"topBar", "cullingBar", "previewStateTitle", "previewStateDetail", "recoveryRetry", "recoverySkip", "recoveryFolder", "recoveryOpen", "lostFolderNotice",
-                                 "emptyStateReason", "emptyStateAction", "emptyStateOpen", "gridRetry", "gridState"}) {
+                                 "emptyStateReason", "emptyStateAction", "emptyStateOpen", "gridRetry", "gridState", "gridParent", "gridOpenFilterButton", "gridFilterBar", "gridTruncated"}) {
             if (!shown(name)) continue;
             const QRectF both = place(part(name)).intersected(box);
             if (both.width() > 1 && both.height() > 1) return QString("it lies over %1").arg(name);
@@ -65,6 +67,7 @@ private slots:
         offer->recovered({}); offer->settingsReset({}); h->viewer.setSafeMode(false);
         QMetaObject::invokeMethod(h->viewer.compare(), "end");
         while (h->viewer.tabs().size() > 1) QVERIFY(h->viewer.closeTab(0));
+        h->viewer.clearFilter(); h->fileGrid.clearFilter();
         QGuiApplication::setLayoutDirection(Qt::LeftToRight); h->viewer.setHighContrast(false); h->theme.setMode("light");
         h->viewer.trigger("view-preview"); look(kLarge, 1); if (QTest::currentTestFailed()) return;
         QVERIFY(openPhotos(*here)); clearNotices(); QCOMPARE(text(), QString());
@@ -174,6 +177,43 @@ private slots:
         h->viewer.navigateDirectory(other.filePath("empty")); QTRY_VERIFY_WITH_TIMEOUT(shown("emptyState") && !h->viewer.navigating(), kWait);
         check("empty", roomy); if (QTest::currentTestFailed()) return;
         h->viewer.trigger("view-grid"); QTRY_VERIFY_WITH_TIMEOUT(shown("gridState") && !h->fileGrid.loading(), kWait); check("grid", roomy);
+    }
+    // The filter has a line of its own in the grid's header. A long notice reaches up to it in a small window.
+    void itStaysOffTheHeaderAndTheFilter_data() {
+        QTest::addColumn<QSize>("size"); QTest::addColumn<qreal>("scale"); QTest::addColumn<bool>("hasToShow");
+        QTest::newRow("there is room") << kLarge << 1.0 << true;
+        QTest::newRow("there is none") << kSmall << 2.0 << false;
+    }
+    void itStaysOffTheHeaderAndTheFilter() {
+        QFETCH(QSize, size); QFETCH(qreal, scale); QFETCH(bool, hasToShow);
+        look(size, scale); if (QTest::currentTestFailed()) return;
+        recover({{other.filePath(kLongName), {}}}, 0); QTRY_VERIFY_WITH_TIMEOUT(shown("deleteNotice"), kWait);
+        h->viewer.trigger("view-grid"); QTRY_VERIFY_WITH_TIMEOUT(shown("photoGridView") && h->fileGrid.count() == 3 && !h->fileGrid.loading(), kWait);
+        h->fileGrid.setFilter("p", false); // every photo has it in its name, so the tiles stay
+        QTRY_VERIFY_WITH_TIMEOUT(shown("gridFilterBar") && !shown("gridState") && h->fileGrid.count() == 3, kWait);
+        h->window->grabWindow();
+        QTRY_VERIFY2_WITH_TIMEOUT(problem(hasToShow).isEmpty(), qPrintable(problem(hasToShow)), kWait);
+        h->viewer.trigger("view-preview"); QTRY_VERIFY2_WITH_TIMEOUT(problem(true).isEmpty(), qPrintable(problem(true)), kWait); // it has only waited
+    }
+    // With the photo below the grid, its pane says that the filter hides everything. That is lower than what the grid says.
+    void itStaysOffWhatThePreviewSaysOfTheFilter() {
+        look(kLarge, 2); if (QTest::currentTestFailed()) return;
+        recover({{other.filePath(kLongName), {}}}, 0); QTRY_VERIFY_WITH_TIMEOUT(shown("deleteNotice"), kWait);
+        h->viewer.trigger("view-grid"); QTRY_VERIFY_WITH_TIMEOUT(flag(*h, "gridScope") && part("photoGridView")->hasActiveFocus() && !h->fileGrid.loading() && h->fileGrid.pathAt(h->fileGrid.cursorRow()) == here->path(0), kWait);
+        press(Qt::Key_Right); QTRY_COMPARE_WITH_TIMEOUT(h->fileGrid.cursorRow(), 1, kWait); // so the pane goes with the cursor
+        h->viewer.trigger("view-combined"); QTRY_VERIFY_WITH_TIMEOUT(flag(*h, "combinedMode"), kWait);
+        const auto stacked = [&] { return h->layout.centerSplit().value("orientation").toString() == "vertical"; };
+        const bool before = stacked();
+        const auto back = qScopeGuard([&] { if (stacked() != before) h->viewer.trigger("combined-orientation"); });
+        if (!before) h->viewer.trigger("combined-orientation");
+        QTRY_VERIFY_WITH_TIMEOUT(stacked(), kWait);
+        h->fileGrid.setFilter("nothing has this name", false);
+        QTRY_VERIFY_WITH_TIMEOUT(shown("gridStateClearFilter") && shown("previewStateDetail"), kWait);
+        QCOMPARE(part("previewStateDetail")->property("text").toString(), QString("The filter hides everything in this folder."));
+        QVERIFY(place(part("previewStateDetail")).top() > place(part("gridState")).bottom());
+        h->window->grabWindow();
+        QTRY_VERIFY2_WITH_TIMEOUT(problem(false).isEmpty(), qPrintable(problem(false)), kWait);
+        h->fileGrid.clearFilter(); QTRY_VERIFY2_WITH_TIMEOUT(problem(true).isEmpty(), qPrintable(problem(true)), kWait); // it has only waited
     }
     // Where it would cover the buttons of a failed photo, it waits, and it lets go of the keyboard. What went wrong doesn't wait.
     void itWaitsUntilThereIsRoom() {

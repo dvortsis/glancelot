@@ -76,7 +76,7 @@ Item {
     property var failures: []
     property string noticeText: ""
     property real noticeBottom: Infinity // C2A: the top of what else is at the bottom of the photo
-    property real noticeTop: 0 // B9: where the buttons end that help when there is no photo. Only a notice that can wait makes room for them
+    property real noticeTop: 0 // B9: where what the panes say and the header of the grid end. Only a notice that can wait makes room for them
     // "info" (nothing happened, and why), "alert" (something went wrong), "warning" (it was done, with a word about it) or "success"
     property string noticeKind: "info"
     // A text that asks for something stays until it is closed. It gives way to a short one, and is there again afterwards.

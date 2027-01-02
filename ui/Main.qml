@@ -2556,7 +2556,9 @@ ApplicationWindow {
         onNoticeLeft: forward => { if (forward) app.focusAfterNotice(); else app.focusBeforeNotice() }
         anchors.fill: parent
         z: 25
-        noticeTop: Math.max(app.isDetached("preview") ? 0 : Math.max(recoveryState.end, emptyState.visible ? emptyState.y + emptyState.height * (1 + emptyState.scale) / 2 : 0),
+        // The preview's message too, such as the one that the filter hides everything. Not "Loading folder…", which would make the notice blink.
+        readonly property real previewSays: previewStatePanel.visible && previewStatePanel.stateName !== "loading-folder" ? recoveryState.messageEnd : 0
+        noticeTop: Math.max(app.isDetached("preview") ? 0 : Math.max(recoveryState.end, previewSays, emptyState.visible ? emptyState.y + emptyState.height * (1 + emptyState.scale) / 2 : 0),
                             photoGrid.visible && !app.isDetached("grid") ? photoGrid.y + photoGrid.stateEnd : 0) // B9
         noticeBottom: Math.min(cullingBar.detached ? Infinity : cullingBar.noticeFloor, statusToast.visible && statusToast.waiting ? statusToast.y : Infinity)
         onFlowClosed: Qt.callLater(() => { if (!app.modalOpen) app.focusContent() }) // the results of a paste may open now
