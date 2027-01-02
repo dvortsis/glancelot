@@ -27,6 +27,7 @@
 #include "capabilities.hpp"
 #include "decode_protocol.hpp"
 #include "picture_count.hpp"
+#include "picture_end.hpp"
 #include "picture_reader.hpp"
 #include "sidecar_server.hpp"
 #include "srgb_pixels.hpp"
@@ -240,7 +241,7 @@ QImage makeThumbnail(qint64 id, const QString& path, int edge, bool alone, qint6
         const double factor = (std::min)(1.0, double(edge) / (std::max)(stored.width(), stored.height()));
         if (factor < 1.0)
             reader.setScaledSize(QSize((std::max)(1, int(std::lround(stored.width() * factor))), (std::max)(1, int(std::lround(stored.height() * factor)))));
-        QImage image = reader.read();
+        QImage image = glancelot::detail::readPage(reader);
         if (image.isNull()) { error = "Preview decode failed: " + reader.errorString(); return {}; }
         if ((std::max)(image.width(), image.height()) > edge)
             image = image.scaled(edge, edge, Qt::KeepAspectRatio, Qt::SmoothTransformation);
@@ -411,15 +412,18 @@ int decodePhoto(const PhotoRequest& requested) {
     QImageReader::setAllocationLimit(256);
     QImageReader reader;
     reader.setAutoTransform(true);
-    const bool signature = glancelot::detail::hasSignature(source.peek(32));
+    const QByteArray first = source.peek(32);
+    const bool signature = glancelot::detail::hasSignature(first);
+    const auto cutShort = [&] { return !raw && glancelot::detail::fileEndsEarly(glancelot::detail::formatsByFirstBytes(first).value(0), source); };
+    const auto refuse = [&](const QString& why) { return failDecode(path, initialRevision, "Image decode failed: " + (cutShort() ? QString(glancelot::detail::kEndsEarly) : why)); };
     if (!glancelot::detail::selectFormat(reader, source)) {
         if (raw) return fail("Unsupported RAW preview format.");
-        if (signature) return failDecode(path, initialRevision, "Image decode failed: its header is damaged.");
+        if (signature) return refuse("its header is damaged.");
         // The pictures of an icon are looked at before this, and the file can be replaced meanwhile.
         return failDecode(path, initialRevision, "This alpha supports JPEG, PNG, GIF, WebP, TIFF, BMP, TGA, and ICO images.");
     }
     const QSize stored = reader.size();
-    if (stored.isEmpty()) return failDecode(path, initialRevision, raw ? "RAW preview has no valid size." : "Image decode failed: it has no valid size.");
+    if (stored.isEmpty()) return raw ? failDecode(path, initialRevision, "RAW preview has no valid size.") : refuse(glancelot::detail::kNoValidSize);
     if (stored.width() > kMaxPictureSide || stored.height() > kMaxPictureSide)
         return fail(raw ? "RAW preview exceeds 32768 pixels on one side." : "Image exceeds 32768 pixels on one side.");
     const bool scales = reader.format() == "jpeg";
@@ -468,12 +472,23 @@ int decodePhoto(const PhotoRequest& requested) {
     glancelot::detail::TransferSegment transfer(configuration.value("key").toString());
     if (!transfer.attach() || transfer.size() < capacity) return fail("Cannot attach admitted pixel transfer buffer.");
     if (target != stored) reader.setScaledSize(target); // in the stored orientation; the reader turns the result
-    bool plainInk = false;
-    QImage image = raw ? reader.read() : glancelot::detail::withPlainClearPixels(reader, glancelot::detail::readImage(reader, &plainInk));
+    using glancelot::detail::ColourNote;
+    auto note = ColourNote::None;
+    QImage image;
+    bool incomplete = false; // part of the picture isn't in the file
+    {
+        const glancelot::detail::CodecMessages messages;
+        image = raw ? glancelot::detail::readPage(reader, &note) : glancelot::detail::withPlainClearPixels(reader, glancelot::detail::readImage(reader, &note));
+        incomplete = !raw && messages.sayItEndsEarly(); // of a RAW file this is only the preview, and the photo itself can be whole
+    }
+    if (image.isNull()) {
+        if (raw) return failDecode(path, initialRevision, "RAW preview decode failed: " + reader.errorString());
+        return refuse(incomplete ? QString(glancelot::detail::kEndsEarly) : reader.errorString());
+    }
+    if (facts.format == "GIF" || facts.format == "BMP") incomplete = incomplete || cutShort(); // their readers say nothing
     source.close();
-    if (image.isNull()) return failDecode(path, initialRevision, (raw ? "RAW preview decode failed: " : "Image decode failed: ") + reader.errorString());
     if (!raw && (!initial.file || glancelot::detail::fileStamp(path) != initial)) return fail("File changed while decoding; retry when the writer finishes.");
-    const bool tagged = glancelot::detail::toSrgb(image);
+    const bool tagged = glancelot::detail::toSrgb(image) && note != ColourNote::AdobeRgb;
     if (image.isNull() || image.format() != QImage::Format_RGBA8888) return failDecode(path, initialRevision, "Cannot convert source pixels to the SDR working format.");
     if (scales && target != stored) {
         const QSizeF excess = scaledExcess(stored, target);
@@ -488,8 +503,9 @@ int decodePhoto(const PhotoRequest& requested) {
     if(initialRevision.known&&initialRevision!=finalRevision)
         return fail("Source revision changed while decoding; retry when the writer finishes.");
     const auto verifiedToken=initialRevision==finalRevision?initialToken:QString{};
-    reply(describe({{"phase", "decoded"}, {"stride", image.width()*4}, {"tagged", tagged},
-        {"color", tagged ? "Embedded profile converted to sRGB" : raw ? "RAW embedded preview sRGB" : plainInk ? glancelot::detail::kPlainInk : "Untagged source assumed sRGB"},
+    reply(describe({{"phase", "decoded"}, {"stride", image.width()*4}, {"tagged", tagged}, {"incomplete", incomplete},
+        {"color", tagged ? "Embedded profile converted to sRGB" : note == ColourNote::AdobeRgb ? glancelot::detail::kAdobeRgbByExif
+            : raw ? "RAW embedded preview sRGB" : note == ColourNote::PlainInk ? glancelot::detail::kPlainInk : "Untagged source assumed sRGB"},
         {"sourceToken",verifiedToken},
         {"seen",initialRevision==finalRevision?fs_watch::seenMessage(finalRevision):QJsonObject{}},
         {"fileStamp", QStringLiteral("%1:%2").arg(initial.size).arg(initial.modified.toMSecsSinceEpoch())}}, image.size()));
@@ -544,6 +560,9 @@ int readOpened(const QStringList& arguments) {
 }
 
 int main(int argc, char** argv) {
+#ifdef Q_OS_WIN
+    SetDllDirectoryW(L""); // libraries come from the app and from Windows, as in app/main.cpp
+#endif
     glancelot::detail::showOnlineOnlyFiles();
     const glancelot::diagnostics::Session diagnostics(glancelot::diagnostics::Process::Decoder);
     QCoreApplication app(argc, argv);

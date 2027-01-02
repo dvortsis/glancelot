@@ -402,6 +402,9 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/AboutPageTests.cmake) # ABOUT-PAGE
   include(cmake/BackdropKeepTests.cmake) # BACKGROUND-PRESET-KEEP
   include(cmake/HiddenItemsTests.cmake) # A7A
+  include(cmake/SidecarTilesTests.cmake) # SIDECARS
+  include(cmake/SidecarMoveTests.cmake) # SIDECARS; needs the helper of OperationJournalTests.cmake
+  include(cmake/SidecarDefaultTests.cmake) # SIDECARS; needs the helper of OperationJournalTests.cmake
   include(cmake/InputLayoutTests.cmake) # E5-REQ; also adds src/app/key_input.cpp to glancelot_platform
   include(cmake/OpenInFileManagerTests.cmake) # OPEN-IN-FILE-MANAGER
   include(cmake/ExportQuestionTests.cmake) # EXPORT-QUESTION-TIMING
@@ -417,6 +420,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/MenuTargetTests.cmake) # MENU-TARGET
   include(cmake/OpenFasterTests.cmake) # NO-NEEDLESS-RESTART, OPEN-BEFORE-THUMBNAILS, GRID-KEEPS-LIST, DECODER-AHEAD
   include(cmake/B9Tests.cmake) # B9 (F057)
+  include(cmake/KeptMarksTests.cmake) # MARKS-AT-FORCED-EXIT
   include(cmake/PersistedFormatTests.cmake) # F6
   include(cmake/ViewQualityTests.cmake) # VIEW-05-07
   include(cmake/RenderReuseTests.cmake) # D3
@@ -424,6 +428,13 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/Batch26JoinTests.cmake) # batch 26
   include(cmake/QmlMemoryStartTests.cmake) # QML-GC-CRASH
   include(cmake/WindowStartTests.cmake) # WINDOW-START-COST
+  include(cmake/Batch27JoinTests.cmake) # batch 27
+  include(cmake/KeysTests.cmake) # BUTTON-SPACE, BACK-STOPS-FOLDER-STEP, KEY-REPEAT-PAN
+  include(cmake/ClipboardUiTests.cmake) # CLIPBOARD-FIX; uses a function of the line above
+  include(cmake/AdobeRgbTests.cmake) # ADOBE-RGB-EXIF
+  include(cmake/IncompletePhotoTests.cmake) # INCOMPLETE-PHOTO
+  include(cmake/DisplayNamesTests.cmake) # CLEAN-TEXT; also adds src/app/display_names.hpp to glancelot_platform
+  include(cmake/UnreadablePresetsTests.cmake) # PRESETS-UNREADABLE
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   if(NOT GLANCELOT_FUZZ) # the fuzz target opens no images

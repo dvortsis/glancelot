@@ -34,6 +34,8 @@ public:
 
     void recovered(const recovery::ResumeState& previous); // what this window's place in the settings held before this start
     void settingsReset(const QString& movedTo);
+    void presetsAside(const QString& text); // PRESETS-UNREADABLE: what there is to say about them
+    Q_INVOKABLE QString takePresetsText();  // it is said once
     Q_INVOKABLE void restore();
 
     bool available() const { return available_; }
@@ -55,6 +57,6 @@ private:
     QList<recovery::TabLocation> tabs_;
     int active_{};
     bool available_{}, noRoom_{}, heard_{};
-    QString resetFile_;
+    QString resetFile_, presetsText_;
 };
 }

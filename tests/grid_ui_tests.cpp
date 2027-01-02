@@ -2261,7 +2261,7 @@ private slots:
         QCOMPARE(more->property("text").toString(), QString("and 2 more"));
         QQuickItem* scope = overlayItem(h, "deleteScope"); QVERIFY(scope);
         QCOMPARE(scope->property("text").toString(), QString("6 files and 1 folder (containing 3 files and 1 folder)"));
-        QVERIFY(overlayItem(h, "deleteNote")->property("text").toString().contains("sidecars"));
+        QVERIFY(overlayItem(h, "deleteNote")->property("text").toString().contains("share their names"));
         // Initial focus is on Cancel; Delete and a held (auto-repeating) Enter cannot confirm.
         QQuickItem* cancel = overlayItem(h, "deleteCancel"); QQuickItem* confirm = overlayItem(h, "deleteConfirm");
         QVERIFY(cancel && confirm);
@@ -2591,11 +2591,11 @@ private slots:
 
         // 1. Verify commands and default shortcuts in viewer.commands
         QVERIFY(map.contains("copy-path"));
-        QCOMPARE(map["copy-path"]["binding"].toString(), QStringLiteral("Ctrl+C"));
+        QCOMPARE(map["copy-path"]["binding"].toString(), QStringLiteral("Ctrl+Shift+C"));
         QCOMPARE(map["copy-path"]["label"].toString(), QStringLiteral("Copy file path"));
 
         QVERIFY(map.contains("copy-file"));
-        QCOMPARE(map["copy-file"]["binding"].toString(), QStringLiteral("Ctrl+Shift+C"));
+        QCOMPARE(map["copy-file"]["binding"].toString(), QStringLiteral("Ctrl+C"));
         QCOMPARE(map["copy-file"]["label"].toString(), QStringLiteral("Copy file"));
 
         QVERIFY(map.contains("copy-image"));

@@ -21,6 +21,8 @@ Only copies of the test pictures are used. First do "Prepare once" in the [READM
 | 9 | Delete `photo-04.jpg`, which you opened in step 5. | It is in the Recycle Bin of this PC. |
 | 10 | In the grid, select a photo that still has the cloud and press **Ctrl+X**. Open `C:\GlancelotTest` and press **Ctrl+V**. | The photo is there and opens. It is gone from the OneDrive folder. |
 
+**If you stop a download** with **Esc** or the button, Glancelot stops waiting at once and opens nothing. OneDrive may still finish that download by itself, because Windows doesn't promise to tell it. So a stopped photo that loses its cloud a little later isn't a failure.
+
 When you're done, delete the folder `GlancelotTest` in your OneDrive folder with Explorer.
 
 ## Result

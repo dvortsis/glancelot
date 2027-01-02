@@ -3,6 +3,7 @@
 // ui/Filmstrip.qml and ui/SettingsDialog.qml from source.
 #include "glancelot/theme_manager.hpp"
 #include "glancelot/viewer_controller.hpp"
+#include "display_names.hpp"
 #include "system_contrast.hpp"
 #include "theme_contrast.hpp"
 #include <QAccessible>
@@ -115,6 +116,7 @@ class HighContrastUiTests final : public QObject {
             auto imports=engine.importPathList(); imports.removeAll(QCoreApplication::applicationDirPath()); engine.setImportPathList(imports);
             engine.rootContext()->setContextProperty("viewer", &viewer);
             engine.rootContext()->setContextProperty("theme", &theme);
+            engine.rootContext()->setContextProperty("displayNames", new glancelot::DisplayNames(&engine));
             QQmlComponent component(&engine);
             component.setData(document, QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/E6PickerHarness.qml")));
             window.reset(qobject_cast<QQuickWindow*>(component.create()));

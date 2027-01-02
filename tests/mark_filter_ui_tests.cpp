@@ -271,7 +271,7 @@ private slots:
         QStringList reasons;
         for (auto* reason : namedAll(h->window, "deleteFailureReason")) reasons << reason->property("text").toString();
         QCOMPARE(reasons.size(), 2);
-        QVERIFY2(reasons.contains(QStringLiteral("It stays in place, because “p2.png” is still there and may need it.")), qPrintable(reasons.join(" | ")));
+        QVERIFY2(reasons.contains(QStringLiteral("It stays in place, because “p2.png” may need it.")), qPrintable(reasons.join(" | ")));
     }
     // The switch is pressed with the keyboard, which stays there while the list is made again, and the next press goes back.
     void theSwitchKeepsTheKeyboard() {
@@ -334,11 +334,12 @@ private slots:
         closeDialog("deleteConfirmation");
         QCOMPARE(bin->taken(), QStringList());
     }
-    // Another program takes the sidecar away while the folder shows. The tile and the filter follow what the photo itself says.
+    // Another program takes the sidecar away while the folder shows. The sidecar has no tile of its own, so nothing in the grid's list changes.
+    // The tile and the filter follow all the same what the photo itself says.
     void aSidecarThatGoesTakesItsRejectionAlong() {
         Photos media(3);
         QVERIFY(writeAll(media.dir.filePath("p2.xmp"), contentOf(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/tests/fuzz/corpus/xmp/darktable-list-handwritten.xmp"))));
-        QVERIFY(openGrid(media, 4));                   // the grid lists the sidecar as well
+        QVERIFY2(openGrid(media, 3), qPrintable(gridState()));
         QTRY_COMPARE_WITH_TIMEOUT(tileStars(media.path(1)), -1, kWait);
         const auto role = [&](int which) { return h->fileGrid.data(h->fileGrid.index(h->fileGrid.rowOf(media.path(1))), which); };
         QTRY_COMPARE_WITH_TIMEOUT(role(DirectoryEntryModel::RatingRole), QVariant(-1), kWait); // the row has it from the sidecar
@@ -348,6 +349,7 @@ private slots:
         QVERIFY(QFile::remove(media.dir.filePath("p2.xmp")));
         QTRY_COMPARE_WITH_TIMEOUT(showing(), QStringList(), kWait);
         QVERIFY(choose("all"));
+        QTRY_COMPARE_WITH_TIMEOUT(h->fileGrid.count(), 3, kWait);
         QTRY_VERIFY_WITH_TIMEOUT(tile(media.path(1)), kWait);
         QTRY_COMPARE_WITH_TIMEOUT(tileStars(media.path(1)), 0, kWait);
         QVERIFY(!spoken(tile(media.path(1))).contains("Rejected"));
@@ -456,10 +458,11 @@ private slots:
         mark(media.path(1), "flag-none"); if (QTest::currentTestFailed()) return;
         QVERIFY(allWritten(media));
         QTemporaryDir there; QVERIFY(there.isValid());
+        QVERIFY(writeAll(QDir(there.path()).filePath("p4.png"), "x"));
         QVERIFY(QMetaObject::invokeMethod(h->object("transferFlow"), "paste", Q_ARG(QVariant, there.path())));
-        QTRY_COMPARE_WITH_TIMEOUT(h->object("transferFlow")->property("phase").toString(), QString("confirm"), kWait); // for the sidecar
+        QTRY_COMPARE_WITH_TIMEOUT(h->object("transferFlow")->property("phase").toString(), QString("confirm"), kWait); // for the name that is taken
         const auto targets = plain(h->object("transferFlow")->property("summary")).toMap()["targets"].toList();
-        QCOMPARE(targets.size(), 1); QVERIFY(targets[0].toMap()["path"].toString().endsWith("p4.png"));
+        QCOMPARE(targets.size(), 2); QVERIFY(targets[1].toMap()["alongside"].toBool()); QVERIFY(targets[0].toMap()["path"].toString().endsWith("p4.png"));
         QVERIFY(canvasNotice().contains("left out"));
         QTRY_VERIFY_WITH_TIMEOUT(h->object("transferConfirmation")->property("visible").toBool(), kWait);
         closeDialog("transferConfirmation");
@@ -476,6 +479,7 @@ private slots:
         QFETCH(QString, command); QFETCH(QString, flow); QFETCH(QString, list); QFETCH(QString, dialog);
         Photos media(2); QVERIFY(openGrid(media, 2));
         QTemporaryDir there; QVERIFY(there.isValid());
+        QVERIFY(writeAll(QDir(there.path()).filePath(QFileInfo(media.path(0)).fileName()), "x")); // or the move would ask nothing
         QSemaphore gate;
         holdWrites(gate);
         const auto open = qScopeGuard([&gate] { gate.release(100); journal::detail::setHookForTesting({}); });

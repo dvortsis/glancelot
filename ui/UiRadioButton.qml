@@ -6,8 +6,10 @@ import Glancelot
 // The canonical choice between two or more explicit options in a dialog. The whole row is the hit target, the state is a shape
 // as well as a colour, and a long label wraps rather than clips. A group is one Tab stop, on its checked option, and the arrow
 // keys move and select within it (a held arrow moves once, so it can't churn through plans). Assign ButtonGroup.group.
+// Where nothing is chosen yet, one of them sets `tabStop`, or no key would reach the group.
 RadioButton {
     id: control
+    property bool tabStop: checked
     Layout.fillWidth: true
     implicitHeight: Math.max(Theme.controlHeight, labelText.implicitHeight + Theme.gapXs)
     // Inset like the rows of the lists beside it, so the circles line up with their text and the focus outline has room.
@@ -18,7 +20,7 @@ RadioButton {
     hoverEnabled: true
     font.pixelSize: Theme.textBody
     opacity: enabled ? 1 : Theme.disabledOpacity
-    focusPolicy: checked ? Qt.StrongFocus : Qt.ClickFocus
+    focusPolicy: tabStop ? Qt.StrongFocus : Qt.ClickFocus
     Accessible.name: text
     function step(delta) {
         const options = ButtonGroup.group ? ButtonGroup.group.buttons.filter(b => b.visible && b.enabled) : []

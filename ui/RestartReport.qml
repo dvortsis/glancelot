@@ -32,6 +32,8 @@ Item {
     property bool waiting: false        // the window is to open as soon as nothing else is going on
     property bool telling: false        // `found` is to be said as soon as somebody can see it
     property bool offered: false        // the notice about it is there
+    property real showingRatings: 0     // as `showing`, for the notice about photos without their ratings
+    property string ratingsName: ""
     readonly property bool calm: !!host && host.visible && host.visibility !== Window.Minimized && !host.modalOpen && !host.slideshowOn && !host.closingWorkspace
     readonly property bool inMenu: { // a menu has the keyboard while it is open
         for (let at = host ? host.activeFocusItem : null; at; at = at.parent) if (at === flow.Overlay.overlay) return true
@@ -79,11 +81,20 @@ Item {
     function tell() {
         if (!telling || !calm || !service) return
         telling = false
-        if (found.kept + found.unclear > 0) {
-            offered = true
+        const keeps = found.kept + found.unclear > 0
+        offered = keeps
+        const parted = apartRows()
+        if (parted.length > 0) { // it stays until it is closed: only this says where the ratings are
+            const name = displayNames.of(parted[0].ratings[0]), path = parted[0].path
+            offer({ id: "apart", text: keeps ? apartText(found.operations) : settledText() + " " + apartText(found.operations), kind: "warning",
+                    button: qsTr("Show"), spokenButton: fill(qsTr("Show “%1” in its folder"), [name]),
+                    chosen: () => { ratingsName = name; showingRatings = service.showInFolder(path) },
+                    closed: () => { if (offered) return; seen(); if (!dialog.visible) found = null } })
+        }
+        if (keeps) {
             offer({ id: "interrupted", text: keptText(), kind: "warning", button: qsTr("Show"), spokenButton: qsTr("Show files kept after an interruption"),
                     chosen: () => show(), closed: () => { offered = false; seen(); found = null } })
-        } else {
+        } else if (parted.length === 0) {
             const open = found.operations.some(o => o.failed + o.notStarted + o.unknown > 0)
             notice(settledText(), open ? "warning" : "info", false)
             seen()
@@ -104,12 +115,28 @@ Item {
         for (const o of found.operations) { done += o.done; open += o.failed + o.notStarted; unknown += o.unknown }
         if (found.operationsNotListed > 0) parts.push(qsTr("Several changes to your files were cut short."))
         else if (unknown > 0) parts.push(qsTr("A change to your files was cut short."))
+        else if (found.operations.length > 0 && found.operations.every(o => o.kind === "rename" && o.apart)) parts.push(qsTr("A change to your files was cut short.")) // the names say it better than numbers
         else if (found.operations.some(roughly)) parts.push(qsTr("A change to your files was cut short. Done: %1. Some of it may not have been done.").arg(number(done)))
         else if (open > 0) parts.push(fill(qsTr("A change to your files was cut short. Done: %1. Not done: %2."), [number(done), number(open)]))
         else if (found.operations.length > 0) parts.push(qsTr("A change to your files was cut short, but everything was done."))
-        if (restored === 1 && found.restored.length === 1) parts.push(fill(qsTr("“%1” has its own name again after an interruption."), [found.restored[0].name]))
+        if (restored === 1 && found.restored.length === 1) parts.push(fill(qsTr("“%1” has its own name again after an interruption."), [displayNames.of(found.restored[0].name)]))
         else if (restored > 0) parts.push(qsTr("Files that have their own names again after an interruption: %1.").arg(number(restored)))
         return parts.join(" ")
+    }
+    function apartRows() { return found.operations.reduce((all, o) => all.concat(Array.from(o.apart || [])), []) }
+    // A photo and its ratings that are no longer together: both names, and where each is.
+    function apartText(operations) {
+        const texts = []
+        let more = 0
+        for (const o of operations) for (const row of Array.from(o.apart || [])) {
+            if (texts.length > 0) { ++more; continue }
+            const ratings = Array.from(row.ratings).map(name => displayNames.of(name)).join("”, “")
+            texts.push(o.kind === "rename" ? fill(qsTr("“%1” has its new name, but its ratings are still in “%2”. Both are in %3."), [displayNames.of(row.photo), ratings, displayNames.of(row.folder)])
+                                           : fill(qsTr("“%1” was moved to %2, but its ratings are still in “%3”, in %4."), [displayNames.of(row.photo), displayNames.of(row.photoFolder), ratings, displayNames.of(row.folder)]))
+        }
+        for (const o of operations) more += o.apartNotListed || 0
+        if (more > 0) texts.push(more === 1 ? qsTr("The same happened to 1 more photo.") : qsTr("The same happened to %1 more photos.").arg(number(more)))
+        return texts.join(" ")
     }
     function showWaiting() { if (waiting && free) show() }
     function show() {
@@ -135,7 +162,7 @@ Item {
     // ---- What the list says ----
     function fill(pattern, values) { return host ? host.fillText(pattern, values) : pattern }
     function number(n) { return Number(n).toLocaleString(Qt.locale(), "f", 0) }
-    function nameOf(row) { return row.name.length > 0 ? row.name : row.type === "record" || row.type === "unclear" ? qsTr("A change without a file name") : qsTr("A file without a name") }
+    function nameOf(row) { return row.name.length > 0 ? displayNames.of(row.name) : row.type === "record" || row.type === "unclear" ? qsTr("A change without a file name") : qsTr("A file without a name") }
     function leaf(path) { return host ? host.leafName(path) : path }
     // One line for a closed row, and all of it for the open one.
     function shortText(row) {
@@ -188,11 +215,11 @@ Item {
     }
     // What the entry above the files of a folder says: the folder, and why some can't go or stayed.
     function groupTitle(group) {
-        const name = leaf(group.folder) || group.folder
+        const name = displayNames.of(leaf(group.folder) || group.folder)
         return group.rows.length === 1 ? fill(qsTr("1 earlier version in “%1”"), [name]) : fill(qsTr("%1 earlier versions in “%2”"), [number(group.rows.length), name])
     }
     function groupText(group) {
-        const lines = [group.folder], reasons = new Map()
+        const lines = [displayNames.of(group.folder)], reasons = new Map()
         if (group.blocked) return lines.concat(qsTr("The drive reported an error for this folder, so its files can't be moved together. Check the drive, then start Glancelot again.")).join("\n")
         for (const row of group.rows) if (stays[row.mark]) {
             const text = stayText(stays[row.mark])
@@ -201,7 +228,7 @@ Item {
         for (const [text, count] of reasons) lines.push(fill(qsTr("Not moved: %1. %2"), [number(count), text]))
         return lines.join("\n")
     }
-    function rowSpeech(row) { return [nameOf(row), longText(row), row.path].filter(part => part.length > 0).join(". ") }
+    function rowSpeech(row) { return [nameOf(row), longText(row), displayNames.of(row.path)].filter(part => part.length > 0).join(". ") }
     function kindText(kind) {
         return ({ trash: qsTr("Moving to the %1").arg(trashName), copy: qsTr("Copying"), move: qsTr("Moving"), rename: qsTr("Renaming"),
                   folder: qsTr("Creating a folder"), sidecar: qsTr("Saving photo details") })[kind] || qsTr("A change to files")
@@ -212,11 +239,12 @@ Item {
         if (o.failed > 0) counts.push(qsTr("%1 failed").arg(number(o.failed)))
         if (o.notStarted > 0 && !roughly(o)) counts.push(qsTr("%1 not started").arg(number(o.notStarted)))
         if (o.unknown > 0) counts.push(qsTr("%1 unknown").arg(number(o.unknown)))
-        const lines = o.folder.length > 0 ? [o.folder] : []
+        const lines = o.folder.length > 0 ? [displayNames.of(o.folder)] : []
         lines.push(o.done > 0 && counts.length === 1 && !roughly(o) ? qsTr("Everything was done. Only the end wasn't recorded.") : qsTr("Interrupted: %1").arg(counts.join(", ")))
         if (roughly(o)) lines.push(qsTr("Some of it may not have been done."))
+        if (o.apart) lines.push(apartText([o]))
         if (o.unreachable > 0) lines.push(qsTr("Can't be checked right now: %1").arg(number(o.unreachable)))
-        const names = Array.from(o.unknownPaths).slice(0, 5)
+        const names = Array.from(o.unknownPaths).slice(0, 5).map(path => displayNames.of(path))
         if (names.length > 0) lines.push(qsTr("Unknown:") + "\n" + names.join("\n"))
         if (o.unknown > names.length && names.length > 0) lines.push(qsTr("and %1 more").arg(number(o.unknown - names.length)))
         return lines.join("\n")
@@ -261,7 +289,7 @@ Item {
         if (service.filesNotListed > 0) note(qsTr("Not listed here, because there are too many: %1 more. They show up as you deal with these.").arg(number(service.filesNotListed)))
         if (found && found.restored.length > 0) {
             heading(qsTr("These have their own names again"))
-            found.restored.forEach((file, i) => all.push({ kind: "text", key: "r" + i, title: file.name, text: file.path }))
+            found.restored.forEach((file, i) => all.push({ kind: "text", key: "r" + i, title: displayNames.of(file.name), text: displayNames.of(file.path) }))
             if (found.restoredNotListed > 0) note(qsTr("and %1 more").arg(number(found.restoredNotListed)))
         } else if (found && found.restoredNotListed > 0) note(qsTr("Files that have their own names again after an interruption: %1.").arg(number(found.restoredNotListed)))
         if (found && found.operations.length > 0) {
@@ -400,7 +428,7 @@ Item {
         case "hide": begin(row, service.dontShowAgain(row.mark)); break
         case "show":
             statusText = ""
-            showingName = leaf(row.path)
+            showingName = displayNames.of(leaf(row.path))
             showing = service.showInFolder(row.path) // not the viewer's: it says what went wrong behind this window
             break
         case "save":
@@ -477,7 +505,7 @@ Item {
             stays = left
             const text = result.code === "unavailable" ? resultText(null, result) : movedText(result)
             if (dialog.visible) say(text, !result.ok)
-            else notice(fill(qsTr("“%1”: %2"), [leaf(all.folder) || all.folder, text]), result.ok ? "success" : "warning", !result.ok)
+            else notice(fill(qsTr("“%1”: %2"), [displayNames.of(leaf(all.folder) || all.folder), text]), result.ok ? "success" : "warning", !result.ok)
             return
         }
         if (result.action === "discard" && result.refused === "unreadable" && dialog.visible) {
@@ -508,7 +536,7 @@ Item {
             case "putBack": return fill(qsTr("“%1” has its own name again."), [name])
             case "trash": return fill(qsTr("“%1” was moved to the %2."), [name, trashName])
             case "saveCopy": return fill(result.verified ? qsTr("The copy was saved as “%1”.")
-                                                         : qsTr("A copy was saved as “%1”, but it couldn't be confirmed that it's complete. Look at it before you discard anything."), [result.path])
+                                                         : qsTr("A copy was saved as “%1”, but it couldn't be confirmed that it's complete. Look at it before you discard anything."), [displayNames.of(result.path)])
             case "dontShowAgain": return qsTr("This won't come up by itself while its place can't be checked. It stays in this list.")
             default: return qsTr("It was discarded.")
             }
@@ -550,7 +578,7 @@ Item {
                                            : row.openCopies === row.copies ? qsTr("They may be the last ones, so save a copy first if you aren't sure.")
                                                                            : qsTr("Some of them may be the last ones, so save a copy first if you aren't sure."))
         // The row says how many files of the change had a temporary name, and one of the names.
-        const name = row.temporaries > 0 ? leaf(row.temporary) : ""
+        const name = row.temporaries > 0 ? displayNames.of(leaf(row.temporary)) : ""
         if (row.temporaries === 1) parts.push(fill(qsTr("Glancelot forgets this change. If the file is still somewhere as “%1”, nothing will say any more which file it is, and Glancelot may remove an unfinished copy later."), [name]))
         else if (row.temporaries > 1) parts.push(fill(qsTr("Glancelot forgets this change. If files of this change are still somewhere under temporary names, such as “%1”, nothing will say any more which files they are, and Glancelot may remove unfinished copies later."), [name]))
         else if (row.temporaries < 0 && !discarding.unreadable) parts.push(qsTr("Glancelot forgets this change. If a file was left under another name, nothing will say any more where it is."))
@@ -562,7 +590,13 @@ Item {
         target: flow.service
         function onKeptChanged() { if (dialog.visible) flow.rebuild() }
         function onFinished(id, result) { if (id === flow.pending) flow.ended(result) }
-        function onShown(id, opened) { if (id === flow.showing) flow.shown(opened) }
+        function onShown(id, opened) {
+            if (id === flow.showing) flow.shown(opened)
+            else if (id === flow.showingRatings) {
+                flow.showingRatings = 0
+                if (!opened) flow.notice(flow.fill(qsTr("“%1” couldn't be shown. It may be gone, or its folder can't be opened."), [flow.ratingsName]), "warning", false)
+            }
+        }
     }
     Timer { interval: 400; running: dialog.visible && flow.busy && !flow.slow; onTriggered: flow.slow = true } // most answers come sooner
 
@@ -725,7 +759,7 @@ Item {
                                 Caption {
                                     objectName: "restartEntryPath"
                                     visible: entry.open && entry.modelData.row.path.length > 0
-                                    text: visible ? (entry.modelData.row.type === "unclear" ? qsTr("Temporary name: %1") : qsTr("Place: %1")).arg(entry.modelData.row.path) : ""
+                                    text: visible ? (entry.modelData.row.type === "unclear" ? qsTr("Temporary name: %1") : qsTr("Place: %1")).arg(displayNames.of(entry.modelData.row.path)) : ""
                                     Accessible.ignored: true
                                 }
                                 Caption {
@@ -893,7 +927,7 @@ Item {
         id: moveAllDialog
         objectName: "restartMoveAllDialog"
         title: flow.asking ? flow.fill(qsTr("Move %1 earlier versions to the %2?"), [flow.number(flow.asking.marks.length), flow.trashName]) : ""
-        message: flow.asking ? flow.fill(qsTr("They are earlier versions of files with photo details, such as ratings, in this folder: %1"), [flow.asking.folder]) + "\n"
+        message: flow.asking ? flow.fill(qsTr("They are earlier versions of files with photo details, such as ratings, in this folder: %1"), [displayNames.of(flow.asking.folder)]) + "\n"
                                + qsTr("The current files and your photos stay as they are. Each file is checked first, and what isn't certain stays in the list.") : ""
         preferredWidth: 440
         initialFocus: leaveButton

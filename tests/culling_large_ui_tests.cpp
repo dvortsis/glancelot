@@ -32,13 +32,13 @@ class CullingLargeUiTests : public QObject, private CullingWindow {
         }
         return longest;
     }
-    void showInGrid(Photos& photos, int count, int otherFiles = 0) {
+    void showInGrid(Photos& photos, int count) {
         photos.count = count;
         h->viewer.open(photos.path(0));
         QTRY_VERIFY_WITH_TIMEOUT(h->viewer.imageReady() && h->viewer.fileCount() == count && shownPath() == photos.path(0), kLong);
         if (!flag(*h, "gridScope")) h->viewer.trigger("grid");
         auto* grid = h->window->findChild<QQuickItem*>("photoGridView"); QVERIFY(grid);
-        QTRY_VERIFY_WITH_TIMEOUT(flag(*h, "gridScope") && !h->fileGrid.loading() && h->fileGrid.count() == count + otherFiles && grid->hasActiveFocus(), kLong);
+        QTRY_VERIFY_WITH_TIMEOUT(flag(*h, "gridScope") && !h->fileGrid.loading() && h->fileGrid.count() == count && grid->hasActiveFocus(), kLong);
     }
     void openTheLargeFolder() {
         if (media) return;
@@ -151,8 +151,8 @@ private slots:
         for (const qint64 time : {reject, unmark, pick, whileRejecting, whilePicking}) QVERIFY(time < kLimitMs);
         QVERIFY(pairs.untouched());
     }
-    // "Delete rejected photos" in a folder of nearly 100,000 files, which is all that the grid shows: of its photos every fourth is rejected,
-    // by a file beside it. From the command to the question, for which all marks and all files are read again.
+    // "Delete rejected photos" in a folder of nearly 100,000 files: of its photos every fourth is rejected, by a file beside it, which the
+    // grid doesn't show. From the command to the question, for which all marks and all files are read again.
     void theQuestionInALargeFolder() {
 #ifdef Q_OS_WIN
         constexpr int kPhotos = 16000;                         // files take much longer to make there
@@ -165,7 +165,7 @@ private slots:
         QVERIFY(rejection.contains("Rating"));
         for (int i = 1; i < kPhotos; ++i) if (!writeAll(folder.path(i), bytes)) QFAIL("can't create the photos");
         for (int i = 0; i < kPhotos; i += kEvery) if (!writeAll(folder.dir.filePath(QFileInfo(folder.path(i)).completeBaseName() + ".xmp"), rejection)) QFAIL("can't create the sidecars");
-        showInGrid(folder, kPhotos, kRejected); if (QTest::currentTestFailed()) return;
+        showInGrid(folder, kPhotos); if (QTest::currentTestFailed()) return;
         QObject* flow = h->object("deleteFlow");
         QObject* dialog = h->object("deleteConfirmation");
         // Until `done`, at most `limit`. How long the interface thread was held at once.

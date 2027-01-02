@@ -23,6 +23,7 @@
 #include "thumbnail_provider.hpp"
 #include "native_title_bar.hpp"
 #include "startup_intent.hpp"
+#include "own_parts.hpp"
 #include "startup_window_geometry.hpp"
 #include "startup_environment.hpp"
 #include "settings_maintenance.hpp"
@@ -58,6 +59,7 @@
 #include <array>
 #include <algorithm>
 #include <limits>
+#include <vector>
 #include <QTimer>
 #include <QLocale>
 #include <QTranslator>
@@ -180,8 +182,16 @@ void useOwnPluginsFirst(char* program) {
     }
     QCoreApplication::setLibraryPaths(paths);
 }
+// The modules that ship with the app, in Qt's own order (the last one added is searched first), and each module's plugin from its own folder.
+void useOwnModules(QQmlEngine& engine) {
+    engine.setImportPathList({});
+    for(const auto& path:{QLibraryInfo::path(QLibraryInfo::QmlImportsPath),QStringLiteral("qrc:/qt/qml"),QStringLiteral("qrc:/qt-project.org/imports"),QCoreApplication::applicationDirPath()})
+        engine.addImportPath(path);
+    engine.setPluginPathList({QStringLiteral(".")});
+}
 }
 int main(int argc,char** argv) {
+    glancelot::own_parts::ownLibrariesOnly();
     const auto perfStartupBegin=glancelot::perf::Recorder::nowNs();
     glancelot::detail::showOnlineOnlyFiles();
     const auto arguments=glancelot::startup::originalArguments(argc,argv);
@@ -217,7 +227,13 @@ int main(int argc,char** argv) {
     else if(router.handOver(intent.files,newWindow))return 0;
     glancelot::startup::showRunning();
     const glancelot::diagnostics::Session diagnostics(glancelot::diagnostics::Process::App,glancelot::settingsDirectory());
-    QGuiApplication app(argc,argv);
+    glancelot::own_parts::forTheRun().emplace({"QT_OPENGL_DLL","QT_VULKAN_LIB","QML_DISK_CACHE"}); // with the last one, Qt could compile our QML again
+    const glancelot::own_parts::LeftOut atTheStart{"QT_QPA_PLATFORM_PLUGIN_PATH","QT_LOAD_TESTABILITY"}; // Qt reads them once, in the next lines
+    auto qtTexts=glancelot::startup::argumentsForQt(parser);qtTexts.prepend(argv[0]);
+    std::vector<char*> qtArguments;for(auto& text:qtTexts)qtArguments.push_back(text.data());
+    int qtArgumentCount=int(qtArguments.size());qtArguments.push_back(nullptr);
+    QGuiApplication app(qtArgumentCount,qtArguments.data());
+    atTheStart.putBack();
     const auto settingsNamespace=intent.safeMode?safeEnvironment.context.directory:glancelot::startup::resolveOriginalConfig(originalConfig);
     // Input methods and themes from QT_PLUGIN_PATH are loaded by now; from here on, only the plugins that ship with the app.
     if(!qEnvironmentVariableIsEmpty("QT_PLUGIN_PATH"))QCoreApplication::setLibraryPaths({QLibraryInfo::path(QLibraryInfo::PluginsPath)});
@@ -261,6 +277,7 @@ int main(int argc,char** argv) {
     if(!intent.safeMode)viewer.keepDecoderReady(QDir(settingsNamespace).filePath("decoder-ahead.lock")); // DECODER-AHEAD
     if(!settingsMoved.isEmpty())qobject_cast<glancelot::RestoreOffer*>(viewer.workspaceRestore())->settingsReset(settingsMoved); // B9
     if(windowSlot)viewer.setWindowClaim(windowSlot->claimIdentity());
+    if(auto* culling=qobject_cast<glancelot::CullingController*>(viewer.culling()))culling->keepIn(glancelot::startup::resolveOriginalConfig(originalConfig)); // safe mode's own folder goes when it ends
     QObject::connect(&app,&QGuiApplication::aboutToQuit,&app,[&]{viewer.flushWindowPosition();});
     // If coordination was busy at startup, keep trying for a while instead of silently running without memory.
     QTimer slotRetry;slotRetry.setInterval(4000);int slotAttempts=0;
@@ -320,6 +337,7 @@ int main(int argc,char** argv) {
     glancelot::CapabilityService capabilities(viewer); // D2; before the engine, whose windows use it
     const auto qmlVariables=[]{return QString(qEnvironmentVariable("QV4_GC_TIMELIMIT","-")+' '+qEnvironmentVariable("QV4_FORCE_INTERPRETER","-"));};
     QQmlApplicationEngine engine;
+    useOwnModules(engine);
     const auto qmlMadeWith=qmlVariables(); // here, so that an end that comes too early shows in the report
     qmlSettings.reset(); // the engine has read them
     engine.rootContext()->setContextProperty("fileOpening",&fileOpening);engine.rootContext()->setContextProperty("fileAssociations",&fileAssociations);

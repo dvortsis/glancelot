@@ -29,6 +29,8 @@ Item {
     readonly property int target: (Theme.largeTargets ? Theme.controlHeight : Theme.controlHeight - Theme.gapXs) + glyphSize - Theme.iconSize
     readonly property bool saying: feedback.visible
     readonly property real noticeFloor: feedback.visible ? y + feedback.y : shown ? y : Infinity // where a notice has to end
+    // The same for what a person presses: it keeps clear of a bar that only waits for the pointer too, or it would move away under it.
+    readonly property real pressFloor: Math.min(noticeFloor, allowed && fits ? y : Infinity)
     signal noticeRequested(string text, string kind, bool keep, var group) // `group`: undefined, or as in DeleteFlow.joinNotice()
     signal noticeRestated(string group, var say) // as in DeleteFlow.restateNotice()
 
@@ -299,7 +301,7 @@ Item {
             width: Math.min(implicitWidth, parent.width - 2 * Theme.gapMd)
             textFormat: Text.PlainText
             elide: Text.ElideMiddle
-            text: feedback.elsewhere ? bar.host.fillText(qsTr("%1: %2"), [bar.host.leafName(feedback.path), feedback.text]) : feedback.text
+            text: feedback.elsewhere ? bar.host.fillText(qsTr("%1: %2"), [bar.host.shownName(feedback.path), feedback.text]) : feedback.text
             color: Theme.text
             font.pixelSize: Theme.textSmall
         }

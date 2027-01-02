@@ -149,17 +149,20 @@ Viewing never writes to your photos. Every change below happens only on an expli
 - **Asks only when there is something to decide:** paste runs at once if nothing stands in the way (`ui/TransferFlow.qml`). It asks first when:
   - a name is already taken in the folder; you choose Keep both or Skip. A copy pasted into its own folder doesn't ask and gets a numbered name;
   - a file has companions, such as a RAW original or an `.xmp` sidecar; you choose whether they go along;
-  - an item can't be copied or moved, the folder is gone, or not everything could be checked.
+  - a photo would share the ratings in an `.xmp` sidecar with one of the same name that is already there or comes from another folder; you choose whether they are the same photo;
+  - an item can't be copied or moved, the folder is gone, or not everything could be checked;
+  - files were cut before you opened the folder that is shown now. The question names the files and both folders.
+- **Cut and copied files follow the system's clipboard:** as soon as anything else is copied, here or in another program, the mark on cut files goes and Paste no longer uses them. Paste works only in the window in which the files were cut or copied. Files that were cut aren't offered to other programs, and files copied in another program can't be pasted in Glancelot (`src/app/file_clipboard.cpp`, `tests/clipboard_ui_tests.cpp`).
 
 | Operation | Default key | Windows | Native Linux | Docker | Evidence |
 | --- | --- | --- | --- | --- | --- |
 | Delete to Recycle Bin / Trash (selection, current photo, current folder) | **Delete**, **Ctrl+Delete**, **Ctrl+Shift+Delete** | Recycle Bin through the Windows shell; an item that would be deleted permanently is refused | freedesktop.org Trash (`QFile::moveToTrash`) | `/photos` is mounted read-only, so deletion is refused there (inferred, not observed) | `src/app/platform_trash.hpp`; `docs/verification/DELETE-01.md`, `DELETE-KEYS-01.md` |
 | Rename file or folder; new folder | **F2**; **Ctrl+Shift+N** | Yes | Yes (tests run in Docker) | Read-only mount: not possible in `/photos` (inferred, not observed) | `docs/verification/RENAME-01.md` |
-| Copy, cut, paste files in a background queue with pause, resume and cancel | **Ctrl+X**, **Ctrl+V** (copy has no default key) | Yes | Yes (tests run in Docker) | Only into a writable mount | On a name clash, Keep both gives the new file a numbered name and Skip leaves it out. The existing file is untouched either way; there is no Overwrite (`CopyMoveService::confirmTransfer` refuses it, `src/app/copy_move_service.cpp`). Cross-volume moves copy, check the size, then remove the source; the check compares sizes only, not content. `docs/verification/COPY-MOVE-01.md` |
-| Copy file path, copy file, copy image to the clipboard | **Ctrl+C**, **Ctrl+Shift+C**, **Ctrl+Alt+C** | Yes | Yes | Inside the remote desktop only | `docs/verification/CLIPBOARD-OPS-01.md` |
+| Copy, cut, paste files in a background queue with pause, resume and cancel | **Ctrl+X**, **Ctrl+C**, **Ctrl+V** | Yes | Yes (tests run in Docker) | Only into a writable mount | On a name clash, Keep both gives the new file a numbered name and Skip leaves it out. The existing file is untouched either way; there is no Overwrite (`CopyMoveService::confirmTransfer` refuses it, `src/app/copy_move_service.cpp`). Cross-volume moves copy, check the size, then remove the source; the check compares sizes only, not content. `docs/verification/COPY-MOVE-01.md` |
+| Copy file path, copy file, copy image to the clipboard | **Ctrl+Shift+C**, **Ctrl+C**, **Ctrl+Alt+C** | Yes | Yes | Inside the remote desktop only | `docs/verification/CLIPBOARD-OPS-01.md` |
 | Reveal in file manager; open terminal here | **Ctrl+Alt+R**; **Ctrl+Alt+T** | Explorer; Windows Terminal or PowerShell | `xdg-open`; `$TERMINAL` or a known emulator | No file manager or terminal is installed in the image | `docs/verification/PLATFORM-OPS-01.md`, `PLATFORM-TEST-ENV-01.md` |
 
-A photo's companions (the RAW or JPEG of a pair, and sidecars) can be copied, moved and deleted with it. Files are renamed one at a time: a set renamed together is previewed and then refused (`ui/RenameFlow.qml`). Overwrite and renaming a pair together are planned for 1.1 ([decision](decisions/2026-12-22-overwrite-and-pair-rename-1.1.md)).
+A photo's companions (the RAW or JPEG of a pair, and sidecars) can be copied, moved and deleted with it. Files are renamed one at a time, and the photo's own `.xmp` files get the new name with it: a RAW and JPEG pair renamed together is previewed and then refused (`ui/RenameFlow.qml`). Overwrite and renaming a pair together are planned for 1.1 ([decision](decisions/2026-12-22-overwrite-and-pair-rename-1.1.md)).
 
 Not delivered yet: undo, batch rename, drag and drop of files between folders, and a record of unfinished operations that is checked after a crash (the journal exists in the code, but no operation uses it yet). On a read-write Docker mount, where the Trash ends up is **unverified**.
 
@@ -182,6 +185,7 @@ Physical accuracy of all of the above (real monitors, calibration, hotplug) is *
 | Settings backup, preview and restore | `--settings-backup <new-dir>`, `--settings-diff <package>`, `--settings-restore <package> --settings-preview <sf1 fingerprint>`, optionally limited by `--settings-scope` and `--settings-slot` | `app/startup_intent.cpp`; SAFE-MODE-01, state `done` |
 | Atomic settings writes with a last-good copy | Automatic | SYS-03; `docs/verification/SAFE-MODE-01.md` |
 | Crash recovery of each window's tabs, with their folders and photos | Automatic on next start. If that start opens a photo or a folder instead, a notice offers to bring the tabs back beside it. Until you close the window, the command "Restore tabs after an interruption" does the same. | SAFE-MODE-01 recovery engine; `src/app/restore_offer.hpp`; tests `restore_offer` and `restore_ui` |
+| Marks (ratings, flags, labels) that couldn't be saved when the app had to close | Kept in the settings folder, up to 100,000. The next start offers to save them; the last mark of a photo wins, so a sidecar that was changed since keeps what it says. Where Glancelot can't tell, as when the photo itself was changed or another window has an unsaved mark, it writes nothing and keeps the mark. Until they are saved or discarded, the command "Marks that weren't saved" asks again. | `src/app/kept_marks.hpp`; tests `kept_marks` and `kept_marks_ui` |
 
 Hardware power-loss and sanitizer runs for recovery are **unverified**.
 

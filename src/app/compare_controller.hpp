@@ -30,9 +30,9 @@ class CompareController final : public QObject {
     Q_PROPERTY(int photoCount READ photoCount NOTIFY changed)        // panes with a photo, shown or not
     Q_PROPERTY(int activePane READ activePane WRITE setActivePane NOTIFY changed)
     Q_PROPERTY(bool linked READ linked WRITE setLinked NOTIFY changed)
-    // CompareSession::candidates with "scaled": the picture has fewer pixels than the photo; and "opens": false for a photo that
-    // Glancelot can't open on its own either. CLOUD-FILES: "fetching": its content is being downloaded; "offered": it is only online, and
-    // retry() downloads it.
+    // CompareSession::candidates with "scaled": the picture has fewer pixels than the photo; "incomplete": a part of its picture data is
+    // missing; and "opens": false for a photo that Glancelot can't open on its own either. CLOUD-FILES: "fetching": its content is being
+    // downloaded; "offered": it is only online, and retry() downloads it.
     Q_PROPERTY(QVariantList candidates READ candidates NOTIFY changed)
     // The file that a command acts on while comparing: the photo that the active pane shows. Empty while it shows none, so that
     // nothing is ever done to a file whose picture isn't there.
@@ -55,6 +55,7 @@ public:
         std::function<void(bool)> working;
         std::function<detail::DecodeFacts(const detail::DecodeClient::Result&)> facts;
         std::function<SeenFile()> seen;                               // which file the picture of `photo` was read from
+        std::function<bool()> incomplete;                             // `photo` lacks a part of its picture data
         // What names the contents of a file across two decodes; the second for a picture from the cache.
         std::function<QString(const QString& file, const detail::DecodeClient::Result&)> contents;
         std::function<QString(const QString& file, const QString& sourceToken)> cachedContents;
@@ -126,6 +127,7 @@ private:
         SeenFile seen;                           // and which file that was read from; unknown if nobody could say
         quint64 revision{1};
         bool shown{};                            // the first picture is there
+        bool incomplete{};                       // it lacks a part of its picture data
         bool over{};                             // it can't be had; only a new request tries again
         bool whole{};                            // its scaled decode failed: try the whole photo
         bool probed{};                           // the cache has been asked
@@ -143,7 +145,7 @@ private:
     void pump();                                 // starts the next decode, if none runs
     bool takeFromViewer(quint64 generation);
     void decode(quint64 generation);
-    void give(quint64 generation, const QImage& pixels, const QSize& source, DecodeTier tier, const QString& contents, const SeenFile& seen);
+    void give(quint64 generation, const QImage& pixels, const QSize& source, DecodeTier tier, const QString& contents, const SeenFile& seen, bool incomplete);
     void failed(quint64 generation, detail::DecodeFailure failure, const QString& detail);
     void refuse(quint64 generation, PaneState state, const QString& message);
     void ask(int pane, const QString& path, const fs_watch::Revision& file = {}, bool readAgain = false);   // reads the pane's photo anew

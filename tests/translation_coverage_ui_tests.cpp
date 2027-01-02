@@ -29,6 +29,8 @@
 #include "glancelot/directory_entry_model.hpp"
 #include "glancelot/file_operation_service.hpp"
 #include "canvas_backdrop.hpp"
+#include "display_names.hpp"
+#include "file_clipboard.hpp"
 #include "file_grid_wiring.hpp"
 #include "image_canvas.hpp"
 
@@ -140,6 +142,8 @@ class TranslationCoverageUiTests:public QObject {
             context->setContextProperty("filmstrip",&filmstrip);context->setContextProperty("folderTree",&tree);
             context->setContextProperty("fileGrid",&grid);context->setContextProperty("fileOperations",&operations);
             context->setContextProperty("canvasBackdrop",new glancelot::CanvasBackdrop(viewer));
+            context->setContextProperty("displayNames",new glancelot::DisplayNames(context));
+            context->setContextProperty("fileClipboard",new glancelot::FileClipboard(context));
             engine.load(QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/Main.qml")));
             if(!engine.rootObjects().isEmpty())window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());
             monitor.setControllerWindow(window);
@@ -320,7 +324,7 @@ class TranslationCoverageUiTests:public QObject {
         for(const auto& [key,value]:std::initializer_list<std::pair<const char*,QVariant>>{{"active",true},{"isAnimated",true},{"playing",false},{"currentFrame",2},{"frameCount",12},{"speed",1.5},{"loop",true},{"frameLabel","Frame 3 / 12"}})animation.insert(key,value);
         viewer.insert("animationController",QVariant::fromValue<QObject*>(&animation));
         for(const auto& [key,value]:std::initializer_list<std::pair<const char*,QVariant>>{{"active",true},{"paused",false},{"progress",0.4},{"completedItems",4},{"totalItems",10},{"transferredBytes",4.5*1024*1024},{"totalBytes",11.0*1024*1024},{"statusMessage","Copying 10 items"}})service.insert(key,value);
-        engine.rootContext()->setContextProperty("viewer",&viewer);
+        engine.rootContext()->setContextProperty("viewer",&viewer);engine.rootContext()->setContextProperty("displayNames",new glancelot::DisplayNames(&engine));
         QQuickWindow window;window.resize(560,224);window.setColor(QColor("#101418"));window.show();QTRY_VERIFY(window.isExposed());
         // The surfaces sit under mirroring set the way Main.qml sets it for the whole interface: the layout direction
         // alone mirrors nothing.

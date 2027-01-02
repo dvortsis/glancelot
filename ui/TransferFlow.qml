@@ -5,8 +5,8 @@ import Glancelot
 
 // ASSET-GROUP (F022): what stands behind Paste. CopyMoveService owns the work; this file presents one captured plan, so nothing
 // that changes behind the dialog can change what is confirmed. Plain files with nothing to decide run straight through, with no
-// dialog, as Paste always has. Anything else (a companion, a collision, an exclusion, a check that couldn't finish) waits for
-// Copy or Move to be pressed, and a held key can't press it. This file also remembers what was cut or copied, because the
+// dialog, as Paste always has. So do photos of which only .xmp files are companions: these go along (SIDECARS). Anything else (another
+// companion, a collision, an exclusion, a check that couldn't finish) waits for Copy or Move to be pressed, and a held key can't press it. This file also remembers what was cut or copied, because the
 // service's clipboard list isn't readable from QML. It owns the cut, copy and paste commands (EN-07), so nothing reaches the
 // service's pasteTo from the UI without going through this plan.
 Item {
@@ -23,12 +23,26 @@ Item {
     property real planId: 0
     property bool replanning: false
     property var summary: null
-    property string scope: "file"
+    property string scope: "sidecars"   // as in DeleteFlow, and so are these two
+    property bool onlyRatings: false
+    property bool takesRatings: false
     property bool keepBoth: true
+    // Two files with the same name would read one .xmp file. Only the person knows whether they are the same photo, so
+    // nothing is chosen at first, and the button waits for it.
+    property bool shareRatings: false
+    property bool answered: false
+    readonly property bool mayShare: collisions.some(c => c.sharedWith !== undefined)
+    readonly property bool sharing: mayShare && shareRatings
+    readonly property bool unanswered: phase === "confirm" && mayShare && !answered
+    function answer(both, share) { keepBoth = both; shareRatings = share; answered = true }
     property var clipboardPaths: []
     property var clipboardSeen          // the files that were shown under them when they were cut or copied (SeenFiles)
     property string clipboardFilter: "" // C2B: the filter by marks that showed them, if it was a command for all of those
-    property var request: null // {paths, destination, move, seen, filter}
+    property int clipboardVisit: 0      // CLIPBOARD-FIX: during which visit to a folder they were cut
+    property int visit: 0
+    readonly property string folderShown: viewer.directory
+    onFolderShownChanged: ++visit
+    property var request: null // {paths, destination, move, seen, filter, old}
     property int settleId: 0            // C2B: the marks of these files are still being saved or read
     // The outcome of the batch this flow started, kept until the user closes its summary (F-008).
     property var failures: []          // [{name, path, destination, error}]: not copied or moved
@@ -65,12 +79,21 @@ Item {
     readonly property var namedTargets: {
         const listed = {}
         for (const row of (summary && summary.companions ? summary.companions : [])) if (row.included) listed[row.path] = true
-        return targets.filter(t => !listed[t.path])
+        return targets.filter(t => !listed[t.path] && !t.alongside)
     }
+    function along(plan) { return plan ? plan.targets.filter(t => t.alongside).length : 0 } // .xmp files that nobody selected
+    readonly property int items: targets.length - along(summary)
+    // Of the plan that runs: its rows, which of these have ended (path -> whether it worked), and whether it ran without a question.
+    property var batchRows: []
+    property var ended: ({})
+    property bool noQuestion: false
     // path -> the name it would take under keep-both, shown beside it before anything runs.
     readonly property var renamed: {
         const names = {}
-        if (keepBoth) for (const t of targets) if (t.renamedTo && t.renamedTo.length) names[t.path] = t.renamedTo
+        if (keepBoth && !unanswered) for (const t of targets) {
+            const name = sharing ? t.renamedIfShared : t.renamedTo
+            if (name) names[t.path] = name
+        }
         return names
     }
     readonly property int shownNames: compactHeight ? 3 : 5
@@ -90,28 +113,62 @@ Item {
 
     function markCut(paths) { markCutSeen(paths, undefined) }
     function markCopy(paths) { markCopySeen(paths, undefined) }
-    function markCutSeen(paths, seen, filter) { clipboardPaths = paths; clipboardSeen = seen; clipboardFilter = filter || ""; service.markCut(paths) }
-    function markCopySeen(paths, seen, filter) { clipboardPaths = paths; clipboardSeen = seen; clipboardFilter = filter || ""; service.markCopy(paths) }
+    // CLIPBOARD-FIX: the system's clipboard gets each list too, and the list counts only for as long as it is there. False: it isn't, and that is said.
+    function markCutSeen(paths, seen, filter) { return mark(true, paths, seen, filter) }
+    function markCopySeen(paths, seen, filter) { return mark(false, paths, seen, filter) }
+    function mark(cut, paths, seen, filter) {
+        if (paths.length === 0) return false
+        if (!fileClipboard.put(paths, cut)) {
+            letGo()
+            noticeRequested(cut ? qsTr("Nothing was cut, because another program is using the clipboard. Try again.") : qsTr("Nothing was copied, because another program is using the clipboard. Try again."))
+            return false
+        }
+        remember(cut, paths, seen, filter)
+        return true
+    }
+    function copied(paths, seen) { fileClipboard.adopt(); remember(false, paths, seen, "") } // the viewer has written them already
+    function remember(cut, paths, seen, filter) {
+        clipboardPaths = paths
+        clipboardSeen = seen
+        clipboardFilter = filter || ""
+        clipboardVisit = visit
+        if (cut) service.markCut(paths); else service.markCopy(paths)
+    }
+    function letGo() { service.clearClipboard(); clipboardPaths = []; clipboardSeen = undefined; clipboardFilter = "" }
+    function cutAgain() { // what a paste has used up and didn't move. Whatever was copied meanwhile stays
+        if (service.hasClipboardTargets || !fileClipboard.vacant()) return
+        if (markCutSeen(request.paths, request.seen, request.filter)) clipboardVisit = request.visit
+    }
+    Connections { target: fileClipboard; function onLost() { flow.letGo() } }
     function paste(destination) {
+        if (!fileClipboard.ours()) {
+            letGo()
+            if (fileClipboard.otherWindows()) noticeRequested(qsTr("Paste in the window where you cut or copied the files."))
+            else if (fileClipboard.othersFiles()) noticeRequested(qsTr("Glancelot can paste only what was cut or copied in Glancelot."))
+        }
         if (!service.hasClipboardTargets || clipboardPaths.length === 0) return
         if (service.active) { noticeRequested(qsTr("Wait for the current copy or move to finish.")); return }
         summary = null
         held = false
         confirmWaits = false
-        scope = "file" // never remembered: every operation starts file-only
+        scope = "sidecars" // never remembered: every operation starts with this
+        onlyRatings = false
+        takesRatings = false
         keepBoth = true
+        shareRatings = answered = false
         replanning = false
-        request = { paths: clipboardPaths, destination: destination, move: service.clipboardMode === "cut", seen: clipboardSeen, filter: clipboardFilter }
+        request = { paths: clipboardPaths, destination: destination, move: service.clipboardMode === "cut", seen: clipboardSeen, filter: clipboardFilter, visit: clipboardVisit,
+                    old: service.clipboardMode === "cut" && clipboardVisit !== visit }
         phase = "planning"
         plan()
         progressDelayTimer.interval = progressDelay
         progressDelayTimer.restart()
     }
-    // Nothing to show and nothing to choose. File-only is the default, so no companion can be carried along by this.
+    // Nothing to show and nothing to choose. The only companions that this carries along are .xmp files of the files themselves.
     function nothingToDecide(plan) { return plan.collisions.length === 0 && nothingElseToDecide(plan) }
     function nothingElseToDecide(plan) {
         return plan.targets.length > 0 && plan.rejected.length === 0
-            && plan.companions.length === 0 && !plan.companionsNotListed && !plan.companionsIncomplete && !plan.error
+            && plan.companions.length + (plan.companionsNotListed || 0) === along(plan) && !plan.companionsIncomplete && !plan.error
     }
     // A copy pasted into its own folder collides only with itself, so keep both is the only useful answer: it duplicates with
     // no dialog, as a file manager's duplicate does, and files of one group share one (n). Any other collision, a companion,
@@ -140,7 +197,7 @@ Item {
             if (id !== flow.settleId) return
             flow.settleId = 0
             const gone = flow.request.paths.length - now.paths.length
-            if (gone > 0 && flow.scope === "file")
+            if (gone > 0 && flow.scope === "sidecars")
                 flow.noticeRequested(gone === 1 ? qsTr("1 photo was left out, because its marks don't match the filter any more, can't be read or weren't saved.")
                                                 : qsTr("%1 photos were left out, because their marks don't match the filter any more, can't be read or weren't saved.").arg(gone.toLocaleString(Qt.locale(), "f", 0)))
             if (now.paths.length > 0) { flow.planFor(now.paths); return }
@@ -156,14 +213,14 @@ Item {
         plan()
     }
     function confirmPlan(unasked) { // true when nobody pressed the button: then the notice is still to be shown
-        if (!canConfirm || summary.id !== planId) return
+        if (!canConfirm || unanswered || summary.id !== planId) return
         const wasMove = isMove
         const pasted = request.paths
         const id = planId
         const reason = summary.unrecorded ? summary.unrecordedReason : ""
         const unseen = reason.length > 0 && unasked === true && (wasMove || reason !== toldCopyReason) ? summary.unrecordedText : ""
-        // Collision policies: 0 skip, 2 keep both. Overwrite arrives with the operation journal.
-        if (!service.confirmTransfer(planId, keepBoth ? 2 : 0)) {
+        // Collision policies: 0 skip, 2 keep both, 3 keep the names and share the ratings. Overwrite arrives with the operation journal.
+        if (!service.confirmTransfer(planId, sharing ? 3 : keepBoth ? 2 : 0)) {
             noticeRequested(service.active ? qsTr("Wait for the current copy or move to finish.") : qsTr("That list is out of date. Paste again."))
             discardPlan() // with no dialog open (a paste that ran straight through), nothing else would let the plan go
             confirmDialog.close()
@@ -178,10 +235,13 @@ Item {
         failures = []
         warnings = []
         // Skip leaves out every item of an asset with a name taken here, and those are the ones the plan numbered.
-        const running = {}
+        const going = {}
         let total = 0
-        for (const t of targets) if (keepBoth || !t.renamedTo) { running[t.path] = true; ++total }
-        batchItems = running
+        batchRows = targets.filter(t => keepBoth || !t.renamedTo)
+        ended = {}
+        noQuestion = unasked === true
+        for (const t of batchRows) if (!t.alongside) { going[t.path] = true; ++total }
+        batchItems = going
         batchTotal = total
         transferredCount = 0
         someIncomplete = false
@@ -191,7 +251,7 @@ Item {
         awaitingBatch = true // the next batch to finish is this one: confirmTransfer refuses while another runs
         // A cut is spent once pasted, but only that cut: a newer Ctrl+X while this plan was checked keeps its own mark.
         cutSpent = wasMove && sameList(clipboardPaths, pasted)
-        if (cutSpent) { service.clearClipboard(); clipboardPaths = []; clipboardSeen = undefined; clipboardFilter = "" }
+        if (cutSpent) letGo()
         phase = ""
         confirmDialog.close()
         if (unseen.length > 0) trashFlow.showNotice(unseen, "warning")
@@ -200,7 +260,7 @@ Item {
     function offerAgain(id, plan) {
         confirmedId = 0
         awaitingBatch = false
-        if (cutSpent && !service.hasClipboardTargets) markCutSeen(request.paths, request.seen, request.filter) // still there to paste
+        if (cutSpent) cutAgain() // still there to paste
         cutSpent = false
         held = true
         summary = plan
@@ -236,7 +296,8 @@ Item {
         confirmWaits = false
         if (!awaitingBatch) viewer.culling.reserve("transfer", []) // else it is moving them
     }
-    function rejectionText(reason, path) {
+    function rejectionText(reason, path, neededBy) {
+        if (reason === "needed") return qsTr("It stays, because “%1” may need it.").arg(displayNames.of(neededBy))
         const notShown = reason === "anotherFile" || reason === "anotherFolder" || reason === "changedSinceSeen"
         if (notShown && path && fileGrid.ticksBehind && fileGrid.standsForEarlier(path))
             return qsTr("It was replaced or changed after you selected it. Check it, select it again, then copy or cut it again.")
@@ -255,11 +316,11 @@ Item {
     }
     function failureText(error, destination) {
         if (error.startsWith("NotRecorded: ")) return error.substring(13) // a whole sentence, translated by the service
-        const folder = folderOf(destination || "")
+        const folder = displayNames.of(folderOf(destination || ""))
         // An unfinished copy has a temporary name, which nobody would look for in the folder.
         const unfinished = error.match(/\.~gl[0-9a-f]{8}\.tmp/)
         const place = unfinished ? folder + (/[\\/]$/.test(folder) ? "" : folder.includes("\\") ? "\\" : "/") + unfinished[0]
-            : Qt.platform.os === "windows" ? (destination || "").replace(/\//g, "\\") : destination || "" // with its name, which can have a number
+            : displayNames.of(Qt.platform.os === "windows" ? (destination || "").replace(/\//g, "\\") : destination || "") // with its name, which can have a number
         if (error.startsWith("SourceUnknown"))
             return qsTr("The original couldn't be checked after copying. The copy is “%1”. Check the original before you delete anything.").arg(place)
         if (error.startsWith("CopyUnconfirmed") && unfinished)
@@ -297,9 +358,19 @@ Item {
         if (error.startsWith("Changed")) return resultIsMove ? qsTr("It changed after you confirmed, so it was left in place.") : qsTr("It changed after you confirmed, so it wasn't copied.")
         if (error.startsWith("UnsupportedPath")) return rejectionText("unsupportedPath")
         if (error.startsWith("TargetTooLong")) return rejectionText("targetTooLong")
+        if (error.startsWith("SidecarKept: "))
+            return error.length > 13 ? qsTr("It stays, because “%1” may need it.").arg(displayNames.of(error.substring(13))) : qsTr("It stays, because none of its photos was moved.")
+        if (error.startsWith("SidecarCopied: "))
+            return error.length > 15 ? qsTr("It was copied and also stays, because “%1” may need it.").arg(displayNames.of(error.substring(15))) : qsTr("It was copied and also stays, because its folder couldn't be read again.")
         if (error.startsWith("TargetInsideTooLong")) return qsTr("The path of something in it would be too long there. Shorten a folder name in it, or choose a folder with a shorter path, then try again.")
         if (error.startsWith("Missing")) return qsTr("It no longer exists.")
         if (error.startsWith("DestinationChanged")) return qsTr("Skipped because the destination changed after you confirmed.")
+        if (error.startsWith("DestinationShares: ") && error.toLowerCase().endsWith(".xmp"))
+            return (resultIsMove ? qsTr("Skipped, because “%1” came into the folder after you confirmed, and the file would show those ratings. Cut it and paste again to choose.")
+                                 : qsTr("Skipped, because “%1” came into the folder after you confirmed, and the file would show those ratings. Paste again to choose.")).arg(displayNames.of(error.substring(19)))
+        if (error.startsWith("DestinationShares: "))
+            return (resultIsMove ? qsTr("Skipped, because “%1” came into the folder after you confirmed, and the two would share their ratings. Cut it and paste again to choose.")
+                                 : qsTr("Skipped, because “%1” came into the folder after you confirmed, and the two would share their ratings. Paste again to choose.")).arg(displayNames.of(error.substring(19)))
         if (error.startsWith("InsideItself")) return qsTr("A folder can't be copied or moved into itself.")
         if (error.startsWith("BrokenLink")) return qsTr("It's a link to something that no longer exists, so it was skipped.")
         if (error.startsWith("LinkKept: a link inside a copied folder")) return qsTr("It's a link to a folder, so it wasn't copied.")
@@ -332,7 +403,7 @@ Item {
         if (error.startsWith("CannotConfirm")) return qsTr("It wasn't moved, because this drive can't confirm that files are saved. You can copy it there instead.")
         if (error.startsWith("NotConfirmed")) return qsTr("It wasn't moved, because Glancelot couldn't check whether the copy was saved. You can try again, or copy it there instead.")
         if (error.startsWith("Copy verification failed")) return qsTr("The copy didn't match the original, so it was removed. The original is unchanged.")
-        return error
+        return displayNames.of(error)
     }
     // Whether a move stopped partway because the folder isn't known to be the same one any more.
     function stoppedAtFolder(error) { return /^Incomplete: (Missing|Unreadable|Changed|LinkKept|LinkUnknown)/.test(error) }
@@ -467,8 +538,9 @@ Item {
             if (id === "cut-selection" || id === "copy-selection") {
                 const targets = flow.host.actionTarget().paths
                 if (targets.length === 0) { flow.host.nothingToTake(); return }
-                if (id === "cut-selection") flow.markCutSeen(targets, flow.host.actionSeen())
-                else flow.markCopySeen(targets, flow.host.actionSeen())
+                if (id === "copy-selection") flow.markCopySeen(targets, flow.host.actionSeen())
+                else if (flow.markCutSeen(targets, flow.host.actionSeen()) && !(flow.host.paneAvailable("grid") && targets.some(path => fileGrid.rowOf(path) >= 0))) // no tile shows it
+                    flow.noticeRequested(qsTr("Cut. Open another folder and paste to move it there."))
             } else if (id === "paste") {
                 let dest = viewer.directory.length > 0 ? viewer.directory : fileGrid.directory
                 const treeFolder = flow.treePane.currentSelectedFolder()
@@ -480,6 +552,7 @@ Item {
 
     Connections {
         target: flow.service
+        function onClipboardChanged() { if (!flow.service.hasClipboardTargets) fileClipboard.forget() } // the cut is spent: no other program finds it either
         function onActiveChanged() { // a paste that was still being checked has started, so there is something to stop now
             if (!flow.service.active || !(flow.closePhase === "waiting" || (flow.closePhase === "asking" && flow.closeWhenDone))) return
             flow.closeWhenDone = false
@@ -492,6 +565,7 @@ Item {
             progressDelayTimer.stop()
             const first = flow.phase === "planning"
             flow.summary = plan
+            if (plan.scope === "sidecars") { flow.onlyRatings = !plan.otherCompanions; flow.takesRatings = flow.along(plan) > 0 }
             flow.phase = "confirm"
             flow.replanning = false
             if (flow.closePhase === "stopping") return // nothing starts any more
@@ -503,11 +577,11 @@ Item {
             }
             if (first && (flow.nothingToDecide(plan) || flow.onlyDuplicatesHere(plan))) {
                 flow.keepBoth = true
-                if (!flow.needsAgreement) { flow.confirmPlan(true); return }
+                if (!flow.needsAgreement && !flow.request.old) { flow.confirmPlan(true); return }
             }
             if (!confirmDialog.visible || closeDialog.visible) { flow.openConfirm(); return }
             // Not destructive, so the action holds the focus once it can act; a scope change leaves focus on the choice.
-            if (first && flow.canConfirm && !flow.needsAgreement) confirmAction.forceActiveFocus(Qt.TabFocusReason)
+            if (first && flow.canConfirm && !flow.needsAgreement && !flow.unanswered) confirmAction.forceActiveFocus(Qt.TabFocusReason)
         }
         function onItemFinished(source, destination, success, error) {
             if (!flow.awaitingBatch) return
@@ -518,6 +592,7 @@ Item {
                 error = ""
             }
             const pasted = !!flow.batchItems[source]
+            flow.ended[source] = success
             const incomplete = error.startsWith("Incomplete")
             if (pasted) {
                 if (success) ++flow.transferredCount
@@ -535,10 +610,21 @@ Item {
             flow.awaitingBatch = false
             flow.confirmedId = 0
             // Cancelled before it began: what was cut stays cut.
-            if (flow.cutSpent && flow.batchTotal > 0 && flow.transferredCount + flow.results.length === 0 && !flow.service.hasClipboardTargets) flow.markCutSeen(flow.request.paths, flow.request.seen, flow.request.filter)
+            if (flow.cutSpent && flow.batchTotal > 0 && flow.transferredCount + flow.results.length === 0) flow.cutAgain()
             flow.cutSpent = false
+            const rows = flow.batchRows.filter(t => t.alongside)
+            flow.batchRows = []
+            // Stopped between a photo and its .xmp file: nobody sees that the two are apart, so it is said.
+            const apart = rows.filter(t => flow.ended[t.path] === undefined && flow.ended[t.requestedBy])
+            flow.failures = flow.failures.concat(apart.map(t => ({ name: t.name, path: t.path, destination: "", error: "Cancelled", warning: false, incomplete: false })))
+            // What the question would have said, if there had been one.
+            const copied = flow.noQuestion ? rows.filter(t => t.copied && flow.ended[t.path]) : []
+            if (flow.results.length > 0 || flow.unconfirmed) flow.warnings = flow.warnings.concat(copied.map(t => ({ name: t.name, path: t.path, destination: "", error: "SidecarCopied: " + t.neededBy, warning: true, incomplete: false })))
             if (flow.results.length > 0) flow.openResults() // a clean batch needs no word beyond the progress it showed
             else if (flow.unconfirmed) flow.noticeRequested(flow.unconfirmedText) // the dialog has a line for it, which stays
+            else if (copied.length > 0)
+                flow.trashFlow.showNotice(copied.length === 1 ? qsTr("“%1” was copied and also stays, because another file may need it.").arg(displayNames.of(copied[0].name))
+                    : qsTr("%1 .xmp files were copied and also stay, because other files may need them.").arg(copied.length.toLocaleString(Qt.locale(), "f", 0)), "warning")
         }
     }
 
@@ -560,10 +646,10 @@ Item {
         id: confirmDialog
         objectName: "transferConfirmation"
         // Copying and moving replace nothing, so the button that the user came for is first when it can be pressed.
-        initialFocus: flow.canConfirm && !flow.needsAgreement ? confirmAction : cancelAction
-        message: flow.phase === "confirm" ? (transferUnrecorded.said + " " + transferDestination.text).trim() : ""
+        initialFocus: flow.canConfirm && !flow.needsAgreement && !flow.unanswered ? confirmAction : cancelAction
+        message: flow.phase === "confirm" ? [transferUnrecorded.said, transferOrigin.text, transferDestination.text, flow.mayShare ? collisionText.text : ""].filter(text => text.length > 0).join(" ") : ""
         title: {
-            const n = flow.targets.length
+            const n = flow.items || flow.targets.length
             if (flow.phase === "confirm" && (n === 0 || flow.destinationMissing)) return flow.isMove ? qsTr("Nothing can be moved") : qsTr("Nothing can be copied")
             if (flow.isMove) return n === 1 ? qsTr("Move this item here?") : flow.phase === "confirm" ? qsTr("Move %L1 items here?").arg(n) : qsTr("Move these items here?")
             return n === 1 ? qsTr("Copy this item here?") : flow.phase === "confirm" ? qsTr("Copy %L1 items here?").arg(n) : qsTr("Copy these items here?")
@@ -576,7 +662,7 @@ Item {
             id: transferSubject
             objectName: "transferSubject"
             readonly property var first: flow.namedTargets.length > 0 ? flow.namedTargets[0] : null
-            readonly property int others: flow.targets.length - 1
+            readonly property int others: flow.items - 1
             // Everything there is to say about the item is said here.
             readonly property bool complete: visible && !cut && others === 0 && !!first && !flow.renamed[first.path]
             visible: flow.compactHeight && transferUnrecorded.text.length > 0
@@ -628,7 +714,7 @@ Item {
                             UiIcon { name: modelData.link ? "link" : (modelData.kind === "folder" ? "folder" : "file"); color: Theme.muted }
                             Label {
                                 textFormat: Text.PlainText
-                                text: modelData.name
+                                text: displayNames.of(modelData.name)
                                 elide: Text.ElideMiddle
                                 color: Theme.text
                                 font.pixelSize: Theme.textBody
@@ -638,7 +724,7 @@ Item {
                                 textFormat: Text.PlainText
                                 objectName: "transferRenamedTo"
                                 visible: text.length > 0
-                                text: flow.renamed[modelData.path] ? qsTr("as %1").arg(flow.renamed[modelData.path]) : ""
+                                text: [flow.renamed[modelData.path] ? qsTr("as %1").arg(displayNames.of(flow.renamed[modelData.path])) : "", modelData.copied ? qsTr("a copy, it also stays") : ""].filter(part => part).join(", ")
                                 elide: Text.ElideMiddle
                                 color: Theme.muted
                                 font.pixelSize: Theme.textCaption
@@ -658,18 +744,28 @@ Item {
                     }
                 }
             }
+            Caption { // a cut from before this visit: the person may have forgotten where from
+                id: transferOrigin
+                objectName: "transferOrigin"
+                visible: flow.phase === "confirm" && text.length > 0
+                text: flow.request && flow.request.old ? qsTr("From %1").arg(displayNames.of(flow.folderOf(flow.request.paths[0]))) : ""
+                wrapMode: Text.WrapAnywhere
+            }
             Caption {
                 id: transferDestination
                 objectName: "transferDestination"
                 visible: flow.phase === "confirm" && !transferSubject.complete
-                text: flow.destinationMissing ? qsTr("This folder no longer exists: %1").arg(flow.summary.destination)
-                                              : qsTr("To %1").arg(flow.summary ? flow.summary.destination : "")
+                text: flow.destinationMissing ? qsTr("This folder no longer exists: %1").arg(displayNames.of(flow.summary.destination))
+                                              : qsTr("To %1").arg(flow.summary ? displayNames.of(flow.summary.destination) : "")
                 wrapMode: Text.WrapAnywhere
             }
             AssetCompanions {
                 id: companions
                 summary: flow.summary
                 scope: flow.scope
+                fileScope: flow.onlyRatings ? "file" : "sidecars"
+                assetScope: flow.onlyRatings ? "sidecars" : "asset"
+                fileLabel: flow.takesRatings && !flow.onlyRatings ? qsTr("Only the selected files, with their ratings") : qsTr("Only the selected files")
                 replanning: flow.replanning
                 previews: flow.renamed
                 visibleRows: flow.compactHeight ? 3 : 5
@@ -683,8 +779,17 @@ Item {
                 spacing: 0
                 Layout.fillWidth: true
                 Label {
+                    id: collisionText
+                    objectName: "transferCollisionText"
                     textFormat: Text.PlainText
-                    text: flow.collisions.length === 1 ? qsTr("“%1” is already in this folder.").arg(flow.collisions[0].name)
+                    readonly property var first: flow.collisions.find(c => c.sharedWith !== undefined) // the one that the answer is about
+                    readonly property string other: first ? first.sharedWith[0] || first.ratings : "" // what it would share them with
+                    readonly property bool more: flow.collisions.length > 1
+                    text: first && first.arriving ? flow.host.fillText(more ? qsTr("Files from different folders have the same name, such as “%1” and “%2”.")
+                                                                            : qsTr("“%1” and “%2” are from different folders and have the same name."), [displayNames.of(other), displayNames.of(first.arriving)])
+                        : first && more ? qsTr("Files with the same name are already in this folder, such as “%1”.").arg(displayNames.of(other))
+                        : first && first.ratings && other !== first.ratings ? flow.host.fillText(qsTr("“%1”, the ratings of “%2”, is already in this folder."), [displayNames.of(first.ratings), displayNames.of(other)])
+                        : !more && flow.collisions.length > 0 ? qsTr("“%1” is already in this folder.").arg(displayNames.of(first ? other : flow.collisions[0].name))
                                                        : qsTr("%L1 of these names are already in this folder.").arg(flow.collisions.length)
                     color: Theme.text
                     font.pixelSize: Theme.textSmall
@@ -695,18 +800,29 @@ Item {
                 }
                 ButtonGroup { id: collisionGroup }
                 UiRadioButton {
-                    objectName: "transferKeepBoth"
-                    text: flow.scope === "asset" ? qsTr("Keep both, renaming what's copied so each set stays together") : qsTr("Keep both, renaming what's copied")
+                    objectName: "transferShare"
+                    visible: flow.mayShare
+                    text: qsTr("Same photo: share the ratings")
                     ButtonGroup.group: collisionGroup
-                    checked: flow.keepBoth
-                    onClicked: flow.keepBoth = true
+                    checked: flow.sharing && flow.answered
+                    tabStop: checked || flow.unanswered
+                    onClicked: flow.answer(true, true)
+                    Keys.onReturnPressed: event => event.accepted = true // on some desktops Enter presses a button; this one takes a decision
+                    Keys.onEnterPressed: event => event.accepted = true
+                }
+                UiRadioButton {
+                    objectName: "transferKeepBoth"
+                    text: flow.mayShare ? qsTr("Different photos: give new names") : flow.scope === "asset" || flow.items < flow.targets.length ? qsTr("Keep both, renaming what's copied so each set stays together") : qsTr("Keep both, renaming what's copied")
+                    ButtonGroup.group: collisionGroup
+                    checked: flow.keepBoth && !flow.sharing && !flow.unanswered
+                    onClicked: flow.answer(true, false)
                 }
                 UiRadioButton {
                     objectName: "transferSkip"
-                    text: flow.scope === "asset" ? qsTr("Skip each set with a name already here") : qsTr("Skip these files")
+                    text: flow.mayShare ? qsTr("Skip") : flow.scope === "asset" || flow.items < flow.targets.length ? qsTr("Skip each set with a name already here") : qsTr("Skip these files")
                     ButtonGroup.group: collisionGroup
-                    checked: !flow.keepBoth
-                    onClicked: flow.keepBoth = false
+                    checked: !flow.keepBoth && !flow.unanswered
+                    onClicked: flow.answer(false, false)
                 }
             }
             ColumnLayout { // items that will not run, each with its reason
@@ -727,8 +843,8 @@ Item {
                         required property var modelData
                         spacing: 0
                         Layout.fillWidth: true
-                        Label { textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
-                        Caption { text: flow.rejectionText(modelData.reason, modelData.path) + (modelData.sidecars ? " " + qsTr("Its edits stay with it: %1.").arg(modelData.sidecars) : "") }
+                        Label { textFormat: Text.PlainText; text: displayNames.of(modelData.name); elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
+                        Caption { text: flow.rejectionText(modelData.reason, modelData.path, modelData.neededBy) + (modelData.sidecars ? " " + qsTr("Its ratings stay with it: %1.").arg(displayNames.of(modelData.sidecars)) : "") }
                     }
                 }
                 Caption { visible: flow.rejected.length > flow.shownNames; text: qsTr("and %L1 more").arg(flow.rejected.length - flow.shownNames) }
@@ -749,7 +865,7 @@ Item {
                 visible: !(flow.phase === "confirm" && !flow.canConfirm && !flow.replanning)
                 variant: "primary"
                 text: flow.needsAgreement ? qsTr("Move anyway") : flow.isMove ? qsTr("Move here") : qsTr("Copy here")
-                enabled: flow.canConfirm
+                enabled: flow.canConfirm && !flow.unanswered
                 Layout.maximumWidth: implicitWidth
                 onClicked: flow.confirmPlan()
             }
@@ -890,7 +1006,7 @@ Item {
                     spacing: Theme.gapSm
                     Layout.fillWidth: true
                     UiIcon { name: modelData.warning ? "info" : "alert"; color: modelData.warning ? Theme.text : Theme.danger }
-                    Label { textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; font.weight: Font.Medium; Layout.fillWidth: true }
+                    Label { textFormat: Text.PlainText; text: displayNames.of(modelData.name); elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; font.weight: Font.Medium; Layout.fillWidth: true }
                     Label { // the state as a word, not only an icon colour
                         textFormat: Text.PlainText
                         objectName: "transferResultState"

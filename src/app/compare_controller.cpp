@@ -2,6 +2,7 @@
 #include "compare_messages.hpp"
 #include "decode_ladder.hpp"
 #include "io_job_lease.hpp"
+#include "../worker/decode_protocol.hpp"
 #include "glancelot/io_scheduler.hpp"
 #include "glancelot/raw_preview.hpp"
 #include "../worker/decode_protocol.hpp"
@@ -49,6 +50,10 @@ QString reason(DecodeFailure failure, const QString& detail) {
             return QCoreApplication::translate("Compare", "This photo changed while it was opening. Try again when the other program has finished saving.");
         if (has("RAW preview"))
             return QCoreApplication::translate("Compare", "This RAW file has no preview that Glancelot can show, or it is damaged.");
+        if (has(detail::kEndsEarly))
+            return QCoreApplication::translate("Compare", "This photo can't be shown, because its file ends too early. Try another copy of it.");
+        if (has(detail::kNoValidSize))
+            return QCoreApplication::translate("Compare", "This photo can't be shown, because its size can't be read. The file is damaged.");
         if (has("alpha supports") || has("decode failed"))
             return QCoreApplication::translate("Compare", "This photo is damaged, or it isn't a photo that Glancelot can read.");
     }
@@ -217,6 +222,7 @@ QVariantList CompareController::candidates() const {
         row["path"] = job->path;   // as it is called now
         row["name"] = QFileInfo(job->path).fileName();
         row["scaled"] = job->shown && job->photo.isScaled();
+        row["incomplete"] = job->shown && job->incomplete;
         row["opens"] = !job->hopeless;
         row["fetching"] = job->online;
         row["offered"] = job->offered;
@@ -424,10 +430,10 @@ bool CompareController::takeFromViewer(quint64 generation) {
     if (photo.isNull() || photo.sizeInBytes() > m_surface.share()) return false;
     if (job.shown && (photo.sourceToken.isEmpty() || photo.sourceToken != job.photo.sourceToken || photo.pixels.width() <= job.photo.pixels.width())) return false;
     job.path = job.readAs = m_viewer.path();   // one spelling, or the same contents would have two names
-    give(generation, photo.pixels, photo.size(), photo.tier, photo.sourceToken, m_viewer.seen ? m_viewer.seen() : SeenFile{});
+    give(generation, photo.pixels, photo.size(), photo.tier, photo.sourceToken, m_viewer.seen ? m_viewer.seen() : SeenFile{}, m_viewer.incomplete && m_viewer.incomplete());
     return true;
 }
-void CompareController::give(quint64 generation, const QImage& pixels, const QSize& source, DecodeTier tier, const QString& contents, const SeenFile& seen) {
+void CompareController::give(quint64 generation, const QImage& pixels, const QSize& source, DecodeTier tier, const QString& contents, const SeenFile& seen, bool incomplete) {
     auto job = m_jobs.find(generation);
     if (job == m_jobs.end()) return;
     const auto before = job->photo;
@@ -440,6 +446,7 @@ void CompareController::give(quint64 generation, const QImage& pixels, const QSi
     job->online = false;
     if (m_fetching == generation) { m_fetchRest.stop(); m_fetch.cancel(); m_fetching = 0; fetchNext(); }
     job->seen = seen;
+    const bool incompleteBefore = std::exchange(job->incomplete, incomplete);
     const bool had = std::exchange(job->shown, true);
     job->file = compare_follow::fileRead(contents, job->file);
     job->wantsDetail = false;
@@ -452,6 +459,7 @@ void CompareController::give(quint64 generation, const QImage& pixels, const QSi
     // The ledger had no room. What was there before may still be.
     job->photo = before;
     job->seen = seenBefore;
+    job->incomplete = incompleteBefore;
     if (had && !m_surface.photo(pane).isNull()) {
         const int now = tierRank(before.tier), next = tierRank(tier);
         if (next > now || (next == now && pixels.width() > before.pixels.width())) laterDetail(*job); else job->noDetail = true;
@@ -633,7 +641,7 @@ void CompareController::decode(quint64 generation) {
         // A cached photo can be larger than a pane may hold. Then it is decoded for the pane.
         const auto contents = m_viewer.cachedContents(file, sourceToken);
         if (cached.sizeInBytes() > m_surface.share() || (job->shown && contents != job->photo.sourceToken)) return;
-        give(generation, cached, about.sourceSize, hit.tier, contents, about.seen);
+        give(generation, cached, about.sourceSize, hit.tier, contents, about.seen, about.file.incomplete);
     };
     handlers.decoded = [this, generation, source = key.source](DecodeClient::Result result) {
         if (result.pixels.isNull()) { failed(generation, DecodeFailure::TransferBuffer, {}); return; }
@@ -652,7 +660,7 @@ void CompareController::decode(quint64 generation) {
         }
         m_client.acknowledge();
         m_delivered = true;   // whoever asks for more detail from here on waits until this worker has gone
-        give(generation, result.pixels, result.sourceSize, result.tier, contents, about.seen);
+        give(generation, result.pixels, result.sourceSize, result.tier, contents, about.seen, about.file.incomplete);
     };
     m_client.start(std::move(request), std::move(handlers));
 }

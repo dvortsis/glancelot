@@ -324,7 +324,6 @@ private slots:
         const QJsonValue one = QJsonObject{{"Trip", preset(100)}}, list = QJsonArray{1, 2};
         QTest::newRow("presets of the file unreadable") << one << list << false << unusable;
         QTest::newRow("far too many") << one << QJsonValue(many) << false << unusable;
-        QTest::newRow("presets here unreadable") << list << one << false << QString("The layout presets on this computer can't be read, so nothing was imported.");
         QTest::newRow("too large together") << big("Trip") << big("Home") << false << unsaved;
         QTest::newRow("settings in use") << one << one << true << unsaved;
     }

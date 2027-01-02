@@ -13,7 +13,7 @@ ApplicationWindow {
     minimumWidth: 540
     minimumHeight: 360
     visible: true
-    title: comparing ? qsTr("%1 — Glancelot").arg(qsTr("Comparing photos")) : viewer.fileName ? qsTr("%1 — Glancelot").arg(viewer.fileName) : "Glancelot" // the product name stays as is
+    title: comparing ? qsTr("%1 — Glancelot").arg(qsTr("Comparing photos")) : viewer.fileName ? qsTr("%1 — Glancelot").arg(displayNames.of(viewer.fileName)) : "Glancelot" // the product name stays as is
     color: Theme.background
     // F054: layouts mirror when the application layout direction is right-to-left (Arabic, Hebrew, Persian, Urdu locales).
     readonly property bool rtl: Qt.application.layoutDirection === Qt.RightToLeft
@@ -115,8 +115,10 @@ ApplicationWindow {
             if (id === "open-failed") {
                 if (canvas.zoomLock && viewer.imageWidth > 0 && canvas.fitMode === "") app.keptZoom = canvas.zoom
                 app.noteFailure()
-            } else if (id === "fetch-begins") { app.failurePath = ""; app.fetchPath = viewer.filePath }
-            else if (id === "fetch-ends") app.fetchPath = ""
+            } else if (id === "fetch-begins") {
+                app.failurePath = ""; app.fetchPath = viewer.filePath
+                if (!app.focusMode && !app.slideshowOn) app.wakeHud() // now, so that the Stop button doesn't move for them later
+            } else if (id === "fetch-ends") app.fetchPath = ""
             else if (id === "reload-failed") { app.changedStatus = viewer.status; app.changedPath = viewer.filePath }
         }
         function onStateChanged() {
@@ -127,9 +129,15 @@ ApplicationWindow {
     // The message belongs to that photo. In the Both view the preview may show another item, or none. A re-read of the photo
     // ("loading") keeps the message, so it does not blink.
     readonly property bool changedShown: changedUnread && paneAvailable("preview") && (previewState === "" || (previewState === "loading" && pathKey(previewSubject) === pathKey(changedPath)))
+    // INCOMPLETE-PHOTO: what is missing of the photo on screen. It goes and comes with that photo, and with the bars while a
+    // slideshow runs or only the photo is shown. The two messages that ask for something have the place first.
+    readonly property bool incompleteShown: viewer.recovery.incomplete && !changedUnread && !viewer.recovery.folderLost && !gridMode && !comparing
+        && paneAvailable("preview") && (hudVisible || !(slideshowOn || focusMode))
+        && (previewState === "" || (previewState === "loading" && pathKey(previewSubject) === pathKey(viewer.filePath)))
     readonly property string previewSubject: combinedMode && previewFollowsCursor && paneAvailable("grid") && fileGrid.cursorRow >= 0 && !cursorWaits() ? fileGrid.pathAt(fileGrid.cursorRow) : viewer.filePath
     function pathKey(path) { const p = String(path).replace(/\\/g, "/"); return Qt.platform.os === "windows" ? p.toLowerCase() : p }
     function leafName(path) { const p = String(path).replace(/\\/g, "/").replace(/\/+$/, ""); return p.slice(p.lastIndexOf("/") + 1) }
+    function shownName(path) { return displayNames.of(leafName(path)) } // for a text; what works with the name takes leafName()
     // What a file command acts on when the preview is the target: the item the preview shows or names, never the photo opened
     // before it. Empty while the preview shows no item. It is built from what the preview panel itself draws from.
     readonly property string previewItem: comparing ? viewer.compare.activePath : ["loading-folder", "no-folder", "inaccessible", "empty", "none"].indexOf(previewState) >= 0 ? "" : previewSubject
@@ -550,7 +558,7 @@ ApplicationWindow {
         Qt.callLater(() => { viewportSyncQueued=false; if(app.monitor)app.monitor.syncControllerViewport(canvas.viewState(),app.monitorGeneration) })
     }
     // E4: a folder that takes its time. The view stays as it is, and so it does after Escape.
-    function waitingText() { const folder = viewer.recovery.waitingFolder; return fillText(qsTr("Opening %1… Press Esc to cancel."), [leafName(folder) || folder]) }
+    function waitingText() { const folder = viewer.recovery.waitingFolder; return fillText(qsTr("Opening %1… Press Esc to cancel."), [shownName(folder) || displayNames.of(folder)]) }
     function stopWaiting() {
         if (!viewer.recovery.waitingFolder.length) return false
         viewer.cancelDirectoryNavigation()
@@ -594,7 +602,7 @@ ApplicationWindow {
     function paneState(id) { return workspace._state[id] }
 
     readonly property bool editingText: inputFocusItem !== null && typeof inputFocusItem.selectAll === "function" && typeof inputFocusItem.text === "string"
-    property bool modalOpen: monitorSettings.opened || monitorSettings.visible || settingsDialog.opened || settingsDialog.visible || settingsDialog.asking || openDialog.visible || deleteFlow.modal || shortcutsCheatSheet.opened || shortcutsCheatSheet.visible || (renameFlow && renameFlow.modal) || (exportFlow.status === Loader.Ready && exportFlow.item.modal) || transferFlow.modal || savingMarks.modal || treePanel.modal || (restartReport.status === Loader.Ready && restartReport.item.modal)
+    property bool modalOpen: monitorSettings.opened || monitorSettings.visible || settingsDialog.opened || settingsDialog.visible || settingsDialog.asking || openDialog.visible || deleteFlow.modal || shortcutsCheatSheet.opened || shortcutsCheatSheet.visible || (renameFlow && renameFlow.modal) || (exportFlow.status === Loader.Ready && exportFlow.item.modal) || transferFlow.modal || savingMarks.modal || keptMarks.modal || treePanel.modal || (restartReport.status === Loader.Ready && restartReport.item.modal)
     readonly property bool closesAfterSaving: savingMarks.waiting // C2A: from the click on close on, so a second before its dialog opens. The keys go on working. OpenRequests reads it.
     property real pointerX: width / 2
     property real pointerY: height / 2
@@ -688,6 +696,7 @@ ApplicationWindow {
         if (id === "kept-files") { const kept = viewer.restartReport; return !kept || (kept.state === "ready" && kept.empty) ? qsTr("There are no kept files.") : "" }
         if (id === "workspace-restore") return viewer.workspaceRestore().available ? "" : qsTr("There are no tabs to restore.")
         if (holdsBack(id)) return heldBackText // D3
+        if (id === "kept-marks") return viewer.culling.keptOffered ? "" : qsTr("There are no marks that wait to be saved.")
         if (id !== "delete-selection") return ""
         if (fileOperations.busy) return qsTr("Wait for the current move to the %1 to finish.").arg(deleteFlow.trashName)
         if (focusRegion === "tree" && treePanel.cursorIsRoot()) return qsTr("Drives can't be moved to the %1.").arg(deleteFlow.trashName)
@@ -728,6 +737,11 @@ ApplicationWindow {
     function seenIn(pane) { return pane === "tree" ? undefined : pane === "grid" ? gridSeen() : previewSeen() }
     function previewSeen() { return viewer.seenFiles(fileGrid.seenFiles()) }
     function gridSeen() { return combinedMode ? previewSeen() : fileGrid.seenFiles() }
+    function namedSeen() { return photoGrid.menuChoice ? photoGrid.menuChoice.seen : seenIn(namingPane()) }
+    function copyFiles(paths, seen) { // for Paste here, and for other programs
+        if (viewer.copyFileUrls(paths)) transferFlow.copied(paths, seen)
+        else if (!fileClipboard.ours()) transferFlow.letGo() // the list before it is gone too, and with it the marks of a cut
+    }
     function nothingToTake() { deleteFlow.showNotice(qsTr("Select a file first.")) }
     // Whether the focused pane lets a command's key act. This one predicate gates shortcuts and context-menu rows.
     function scopeAllows(id) { return !commandBlockedReason(id).length && scopeFits(id) }
@@ -845,8 +859,9 @@ ApplicationWindow {
         if (viewer.culling.isLeftover()) return // the rest of a key that was held with Ctrl or Shift, or that held the view
         chordCancel()
         const info = commandInfo[id]
-        if (info && info.hold) startHold(info); else invoke(id)
+        if (info && info.hold) startHold(info); else { heldStep.begin(id); invoke(id) }
     }
+    HeldStep { id: heldStep; objectName: "heldStep"; host: app }
     function startHold(info) {
         if (!routeAllows(info.id)) return
         if (info.id === "hold-actual") { if (comparing) compareFlow.hold(info.steps[0]); else canvas.beginHold(pointerX, pointerY, info.steps[0]); wakeHud() }
@@ -859,14 +874,20 @@ ApplicationWindow {
         if (modifiers & Qt.AltModifier) return "alt"
         return "none"
     }
+    // How far a wheel or a trackpad moves a photo, each way for itself. With Alt the system turns a wheel's movement sideways, and here back.
+    function wheelPan(wheel, sideways) {
+        const pixels = wheel.pixelDelta.x !== 0 || wheel.pixelDelta.y !== 0
+        const across = pixels ? wheel.pixelDelta.x : wheel.angleDelta.x / 3, down = pixels ? wheel.pixelDelta.y : wheel.angleDelta.y / 3
+        const x = wheel.modifiers & Qt.AltModifier ? down : across, y = wheel.modifiers & Qt.AltModifier ? across : down
+        return sideways ? Qt.point(Math.abs(x) > Math.abs(y) ? x : y, 0) : Qt.point(x, y)
+    }
     function handleWheel(wheel) {
         const action = viewer.wheelModifiers[wheelModifierName(wheel.modifiers)] || "navigate"
         const delta = wheel.angleDelta.y || wheel.angleDelta.x
         const pixel = wheel.pixelDelta.y || wheel.pixelDelta.x
         if (action !== "navigate") wheelRemainder = 0
         if (action === "zoom") canvas.zoomAt(Math.pow(1.0015, pixel !== 0 ? pixel * 3 : delta), wheel.x, wheel.y)
-        else if (action === "pan-horizontal") canvas.panBy(pixel !== 0 ? pixel : delta / 3, 0)
-        else if (action === "pan") canvas.panBy(wheel.pixelDelta.x, pixel !== 0 ? pixel : delta / 3)
+        else if (action === "pan-horizontal" || action === "pan") { const by = wheelPan(wheel, action === "pan-horizontal"); canvas.panBy(by.x, by.y) }
         else {
             wheelIdle.restart()
             const step = pixel !== 0 ? pixel * 2 : delta
@@ -1136,10 +1157,12 @@ ApplicationWindow {
     }
     Timer {
         id: hideHud
+        objectName: "hideHud"
         interval: 2400
         running: true
         onTriggered: {
-            if (!app.layoutEditing && !app.gridMode && !app.combinedMode && !app.comparing && viewer.fileCount > 0 && !app.modalOpen && !app.chordPending && !topBar.hovered && !bottomHover.hovered && !app.focusWithin(topPanel) && !app.focusWithin(bottomPanel) && !filmstripPanel.keepOpen && !treePanel.keepOpen && !cullingBar.inUse)
+            if (!app.layoutEditing && !app.gridMode && !app.combinedMode && !app.comparing && viewer.fileCount > 0 && !app.modalOpen && !app.chordPending && !topBar.hovered && !bottomHover.hovered && !app.focusWithin(topPanel) && !app.focusWithin(bottomPanel) && !filmstripPanel.keepOpen && !treePanel.keepOpen && !cullingBar.inUse
+                && (!progressBox.downloading || app.focusMode || app.slideshowOn)) // else the Stop button would move when the pointer brings them back
                 app.hudVisible = false
             else restart()
         }
@@ -1246,7 +1269,7 @@ ApplicationWindow {
             Keys.onPressed: event => {
                 if (app.combinedMode && event.key === Qt.Key_F6) { app.focusPane("grid"); event.accepted = true; return }
                 else if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) { app.openCanvasMenu(app.pointerX, app.pointerY); event.accepted = true; return }
-                if (viewer.animationController && viewer.animationController.active) {
+                if (!event.isAutoRepeat && viewer.animationController && viewer.animationController.active) {
                     if (event.key === Qt.Key_Space && viewer.animationController.isAnimated) {
                         viewer.animationController.togglePlayPause()
                         event.accepted = true
@@ -1277,7 +1300,7 @@ ApplicationWindow {
             // A handler for one key takes it unless it says otherwise; without the strip Tab goes on.
             Keys.onTabPressed: event => event.accepted = leftOutPhoto.focusButton(Qt.TabFocusReason) || app.focusAfterLeftOut()
             Accessible.name: qsTr("Photo canvas")
-            Accessible.description: app.openFailed ? app.fillText(qsTr("%1. %2"), [viewer.fileName, app.failureReason]) : viewer.fileName.length ? app.fillText(qsTr("%1, %2 by %3 pixels"), [viewer.fileName, viewer.imageWidth, viewer.imageHeight]) : qsTr("Open or drop a photo to begin")
+            Accessible.description: app.openFailed ? app.fillText(qsTr("%1. %2"), [displayNames.of(viewer.fileName), app.failureReason]) : viewer.fileName.length ? app.fillText(qsTr("%1, %2 by %3 pixels"), [displayNames.of(viewer.fileName), viewer.imageWidth, viewer.imageHeight]) : qsTr("Open or drop a photo to begin")
         }
         Binding {
             target: viewer.animationController
@@ -1411,7 +1434,8 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
                     elide: Text.ElideMiddle
-                    text: ({ folder: previewStatePanel.subjectName, unsupported: previewStatePanel.subjectName, failed: previewStatePanel.subjectName,
+                    readonly property string subject: displayNames.of(previewStatePanel.subjectName)
+                    text: ({ folder: subject, unsupported: subject, failed: subject,
                              none: qsTr("Nothing selected"), empty: qsTr("Nothing to preview"), inaccessible: qsTr("Nothing to preview"),
                              "loading-folder": qsTr("Loading folder…"), "no-folder": qsTr("Nothing to preview") })[previewStatePanel.stateName] || ""
                     color: previewStatePanel.stateName === "no-folder" ? Theme.muted : Theme.text
@@ -1466,14 +1490,17 @@ ApplicationWindow {
                 readonly property var area: app.combinedMode || app.isDetached("preview") ? app.paneRect("preview") : app.workspace._clear
                 visible: app.combinedMode || downloading
                 // Beside the button a narrow preview or large text leaves the sentence only a few letters. Then the button goes below it.
+                // The numbers come later and grow. Their room is there from the start, so that the button keeps its place.
+                readonly property real sentence: downloading ? Math.max(loadingText.implicitWidth, Math.ceil(longestSentence.implicitWidth)) : loadingText.implicitWidth
+                readonly property real room: downloading ? Math.max(loadingText.implicitHeight, longestSentence.implicitHeight) : loadingText.implicitHeight // with large text they can need one more line
                 readonly property real beside: area.width - 3 * Theme.gapMd - Theme.gapXs - Theme.iconSize - 2 * Theme.gapSm - stopDownloadButton.implicitWidth
-                readonly property bool stacked: downloading && beside < Math.min(loadingText.implicitWidth, 14 * Theme.textSmall)
+                readonly property bool stacked: downloading && beside < Math.min(sentence, 14 * Theme.textSmall)
                 readonly property int lines: Math.max(1, Math.floor((area.height - 2 * Theme.gapXs - 2 * Theme.gapMd - (stacked ? stopDownloadButton.implicitHeight + Theme.gapSm : 0)) / (1.5 * Theme.textSmall)))
                 // In the window: above the progress of a copy, if that is in the same place, and above the marks and what a key did there.
                 // In a low window there is no room above a high marks bar. That one goes meanwhile.
                 readonly property real boxX: area.x + (area.width - width) / 2
                 readonly property bool needsBarsPlace: downloading && cullingBar.y - Theme.gapSm - height < area.y + Theme.gapXs
-                readonly property real lowest: Math.min(area.y + area.height - Theme.gapLg, downloading ? Math.max(area.y + Theme.gapXs + height, cullingBar.noticeFloor - Theme.gapSm) : Infinity) - height
+                readonly property real lowest: Math.min(area.y + area.height - Theme.gapLg, downloading ? Math.max(area.y + Theme.gapXs + height, cullingBar.pressFloor - Theme.gapSm) : Infinity) - height
                 readonly property bool overCopy: downloading && transferHud.visible && !app.isDetached("preview")
                     && boxX < transferHud.x + transferHud.width && boxX + width > transferHud.x && lowest < transferHud.y + transferHud.height && lowest + height > transferHud.y - Theme.gapSm
                 readonly property real boxY: overCopy ? Math.max(area.y + Theme.gapXs, transferHud.y - Theme.gapSm - height) : lowest
@@ -1482,11 +1509,21 @@ ApplicationWindow {
                 readonly property int end: downloading && !stacked ? Theme.gapXs : Theme.gapMd // beside the text, the button's own edge is the margin
                 width: Math.min(area.width - 2 * Theme.gapMd, Math.ceil(loadingRow.implicitWidth) + 1 + Theme.gapMd + end) // the spare pixel keeps a whole line from wrapping
                 height: !downloading ? Theme.controlHeight : stacked ? loadingRow.implicitHeight + 2 * Theme.gapMd
-                    : Math.max(stopDownloadButton.implicitHeight + 2 * Theme.gapXs, loadingText.implicitHeight + 2 * Theme.gapSm)
+                    : Math.max(stopDownloadButton.implicitHeight + 2 * Theme.gapXs, room + 2 * Theme.gapSm)
                 radius: downloading ? Theme.radiusCard : Theme.radiusControl // the button's corners are inside these
                 color: Theme.surface
                 border.width: Theme.borderWidth
                 border.color: Theme.border
+                Text { // never drawn, it only measures
+                    id: longestSentence
+                    visible: false
+                    textFormat: Text.PlainText
+                    width: loadingText.width
+                    font: loadingText.font
+                    wrapMode: loadingText.wrapMode
+                    maximumLineCount: loadingText.maximumLineCount
+                    text: qsTranslate("Status", "Downloading this photo: %1 of %2 MB. Press Esc to stop.").arg("888").arg("888")
+                }
                 GridLayout {
                     id: loadingRow
                     columns: progressBox.stacked ? 2 : 3
@@ -1501,7 +1538,11 @@ ApplicationWindow {
                         objectName: "previewProgressText"
                         textFormat: Text.PlainText
                         Layout.fillWidth: true
-                        text: previewLoadingPanel.downloading ? viewer.status : qsTr("Loading %1…").arg(app.leafName(app.previewSubject))
+                        Layout.preferredWidth: progressBox.sentence
+                        Layout.preferredHeight: progressBox.room
+                        verticalAlignment: Text.AlignVCenter
+                        horizontalAlignment: Text.AlignLeft // beside the icon, and mirrored with it
+                        text: previewLoadingPanel.downloading ? viewer.status : qsTr("Loading %1…").arg(app.shownName(app.previewSubject))
                         wrapMode: progressBox.downloading ? Text.Wrap : Text.NoWrap
                         maximumLineCount: progressBox.downloading ? progressBox.lines : 1
                         elide: progressBox.downloading ? Text.ElideNone : Text.ElideMiddle
@@ -1552,8 +1593,9 @@ ApplicationWindow {
             z: 2
             availableWidth: area.width - 2 * Theme.gapMd
             availableHeight: area.height - 2 * y0
-            text: app.plainStatus(app.changedStatus)
-            visible: app.changedShown && !app.comparing
+            calm: !app.changedUnread
+            text: calm ? qsTr("This photo is incomplete: part of its picture data is missing. Look for another copy of the file.") : app.plainStatus(app.changedStatus)
+            visible: (app.changedShown && !app.comparing) || app.incompleteShown
             ownTabOrder: app.combinedMode
             onKeyboardLeft: forward => { if (forward) app.focusAfterPreview(); else app.focusBackToPhoto() }
         }
@@ -1627,8 +1669,8 @@ ApplicationWindow {
                 visible: emptyState.named
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
-                readonly property string folderName: app.leafName(emptyState.folderPath) || emptyState.folderPath // a drive has no name
-                text: emptyState.unavailable ? qsTr("%1 is unavailable").arg(emptyState.unavailableTab.title) : emptyState.mode === "waiting" ? qsTr("Opening %1…").arg(folderName) : emptyState.named ? folderName : ""
+                readonly property string folderName: app.shownName(emptyState.folderPath) || displayNames.of(emptyState.folderPath) // a drive has no name
+                text: emptyState.unavailable ? qsTr("%1 is unavailable").arg(displayNames.of(emptyState.unavailableTab.title)) : emptyState.mode === "waiting" ? qsTr("Opening %1…").arg(folderName) : emptyState.named ? folderName : ""
                 color: Theme.text
                 font.pixelSize: emptyState.compactContent ? Theme.textTitle : Theme.textHeading
                 font.weight: Font.Medium
@@ -1644,7 +1686,7 @@ ApplicationWindow {
                 visible: emptyState.unavailable && !emptyState.compactContent
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
-                text: emptyState.unavailable ? emptyState.unavailableTab.folder.replace(/\//g, Qt.platform.os === "windows" ? "\\" : "/") : ""
+                text: emptyState.unavailable ? displayNames.of(emptyState.unavailableTab.folder.replace(/\//g, Qt.platform.os === "windows" ? "\\" : "/")) : ""
                 color: Theme.muted
                 font.pixelSize: Theme.textSmall
                 elide: Text.ElideMiddle
@@ -1918,7 +1960,7 @@ ApplicationWindow {
             const wanted = ["grid-open", "rename", "reveal-in-file-manager"].indexOf(id) >= 0 ? [path] : targets
             const here = wanted.filter(path => fileGrid.rowOf(path) >= 0), gone = here.length < wanted.length
             if (here.length === 0) {
-                deleteFlow.showNotice(wanted.length === 1 ? app.fillText(qsTr("“%1” isn't in this folder any more."), [app.leafName(wanted[0])])
+                deleteFlow.showNotice(wanted.length === 1 ? app.fillText(qsTr("“%1” isn't in this folder any more."), [app.shownName(wanted[0])])
                                                           : qsTr("These items aren't in this folder any more."))
                 return
             }
@@ -2228,14 +2270,14 @@ ApplicationWindow {
         }
         readonly property var shownItem: {
             const changes = [fileGrid.selectedCount, fileGrid.cursorRow, fileGrid.count, fileGrid.epoch, fileGrid.directory, treeChanges]
-            const shown = { name: app.combinedMode ? app.leafName(app.previewItem) : app.comparing ? compareFlow.selectedName : viewer.fileName, folder: app.combinedMode && app.previewState === "folder" }
+            const shown = { name: app.combinedMode ? app.shownName(app.previewItem) : displayNames.of(app.comparing ? compareFlow.selectedName : viewer.fileName), folder: app.combinedMode && app.previewState === "folder" }
             const ticked = fileGrid.selectedCount
             // A huge selection is counted, never listed, so that selecting stays quick.
             if (ticked > 500 && app.focusRegion !== "tree" && app.gridScope && app.paneAvailable("grid")) return { folder: false, name: qsTr("%Ln items selected", "", ticked) }
             ++targetReads.count
             const target = app.actionTarget(), paths = target.paths
             if (paths.length === 0) return shown
-            if (paths.length === 1) return { name: app.leafName(paths[0]), folder: target.origin === "tree" || (app.gridScope ? fileGrid.kindAt(fileGrid.rowOf(paths[0])) === "folder" : shown.folder) }
+            if (paths.length === 1) return { name: app.shownName(paths[0]), folder: target.origin === "tree" || (app.gridScope ? fileGrid.kindAt(fileGrid.rowOf(paths[0])) === "folder" : shown.folder) }
             const photos = paths.every(path => fileGrid.kindAt(fileGrid.rowOf(path)) === "image")
             return { folder: false, name: photos ? qsTr("%Ln photos selected", "", paths.length) : qsTr("%Ln items selected", "", paths.length) } // always two or more
         }
@@ -2492,7 +2534,8 @@ ApplicationWindow {
                                 id: tabButton
                                 objectName: "tab-" + index
                                 readonly property bool namesFile: topPanel.nameInTab && !tabStrip.nameAway && modelData.active && (topPanel.shownFile.length > 0 || topPanel.nameComing)
-                                text: modelData.title
+                                readonly property string title: displayNames.of(modelData.title)
+                                text: title
                                 width: namesFile ? tabStrip.tabCap : Math.min(implicitWidth, !topPanel.nameInTab ? tabStrip.tabCap : tabStrip.nameAway ? Math.min(Theme.controlHeight * 3, tabStrip.width - tabStrip.closeRoom) : Math.max(Theme.controlHeight * 2, Math.min(Theme.controlHeight * 3, tabStrip.otherCap)))
                                 // The label elides inside the capped width (a layout would not shrink it); the natural width
                                 // still comes from the text, so a short name keeps a short tab.
@@ -2513,10 +2556,10 @@ ApplicationWindow {
                                 }
                                 selected: modelData.active
                                 Rectangle { z: -1; anchors.fill: parent; visible: pinned !== 0; color: Theme.surface } // over the tabs behind it
-                                tip: namesFile ? topPanel.shownFile + "\n" + modelData.folder : modelData.folder
+                                tip: namesFile ? topPanel.shownFile + "\n" + displayNames.of(modelData.folder) : displayNames.of(modelData.folder)
                                 Accessible.description: !namesFile ? "" : topPanel.shownFolder ? qsTr("Folder %1").arg(topPanel.shownFile) : topPanel.shownFile
                                 Accessible.role: Accessible.PageTab
-                                Accessible.name: modelData.active ? qsTr("%1, selected").arg(modelData.title) : modelData.title
+                                Accessible.name: modelData.active ? qsTr("%1, selected").arg(title) : title
                                 onClicked: viewer.activateTab(index)
                                 onVisualFocusChanged: tabStrip.noteFocus(index, visualFocus, parent) // keys only: a strip that moves under a press loses the click
                             }
@@ -2525,7 +2568,7 @@ ApplicationWindow {
                                 visible: topPanel.yieldLevel < 2
                                 iconName: "close"
                                 iconOnly: true
-                                text: qsTr("Close tab %1").arg(modelData.title)
+                                text: qsTr("Close tab %1").arg(displayNames.of(modelData.title))
                                 Rectangle { z: -1; anchors.fill: parent; visible: pinned !== 0; color: Theme.surface } // over the tabs behind it
                                 onClicked: viewer.closeTab(index)
                                 onVisualFocusChanged: tabStrip.noteFocus(index, visualFocus, parent) // keys only: a strip that moves under a press loses the click
@@ -2652,7 +2695,7 @@ ApplicationWindow {
         visible: width > 0 && height > 0
         model: viewer.metadataModel
         capabilities: app.capabilityModel
-        about: app.comparing ? viewer.fileName : ""
+        about: app.comparing ? displayNames.of(viewer.fileName) : ""
         onCloseRequested: app.closeInspector()
     }
     DeleteFlow { // DELETE-01 confirmation, progress, notice and results
@@ -2702,6 +2745,7 @@ ApplicationWindow {
         }
     }
     WorkspaceRestore { host: app; notices: deleteFlow } // B9 (F057)
+    KeptMarks { id: keptMarks; host: app; notices: deleteFlow; anchors.fill: parent; onClosed: if (!app.modalOpen) Qt.callLater(app.focusContent) } // MARKS-AT-FORCED-EXIT
     SavingMarks { // C2A: the window waits for marks that are being written
         id: savingMarks
         host: app
@@ -2926,7 +2970,7 @@ ApplicationWindow {
         function graphicsAnew() { referenceMaker.renew() }
         width: 720; height: 520; minimumWidth: 320; minimumHeight: 240
         visible: viewer.referenceName.length > 0
-        title: qsTr("Reference — %1").arg(viewer.referenceName)
+        title: qsTr("Reference — %1").arg(displayNames.of(viewer.referenceName))
         color: Theme.background
     // F054: layouts mirror when the application layout direction is right-to-left (Arabic, Hebrew, Persian, Urdu locales).
     readonly property bool rtl: Qt.application.layoutDirection === Qt.RightToLeft
@@ -2949,7 +2993,7 @@ ApplicationWindow {
         Connections {
             target: viewer.displayManager
             function onReferenceShed(path) {
-                deleteFlow.showNotice(qsTr("Reference window closed to free image memory. To reopen it, open %1 and pin it again.").arg(path.split(/[\\/]/).pop()), "info")
+                deleteFlow.showNotice(qsTr("Reference window closed to free image memory. To reopen it, open %1 and pin it again.").arg(app.shownName(path)), "info")
             }
         }
         ImageCanvas {
@@ -2963,7 +3007,7 @@ ApplicationWindow {
             background: "#191919"
             nearest: viewer.exactPixels
             focus: true
-            Accessible.name: qsTr("Reference photo %1").arg(viewer.referenceName)
+            Accessible.name: qsTr("Reference photo %1").arg(displayNames.of(viewer.referenceName))
             // The main window's keys work here too. These are for the reference, and a mark would go to a photo that isn't this one.
             Keys.onShortcutOverride: event => {
                 const ids = app.keyTable.firsts[viewer.keyStep(event.key, event.modifiers)] || []

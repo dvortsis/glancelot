@@ -34,4 +34,16 @@ inline bool isExportInProgress(NameView name) {
     };
     return take(".glancelot_export_") && number() && take("_") && number() && take(".tmp") && name.empty();
 }
+// A file that keeps the ratings and edits of a photo: "IMG.xmp" and "IMG.CR2.xmp". The grid treats it as a hidden item, also without
+// its photo. Everything that takes care of these files reads the folder itself.
+inline bool isSidecarName(NameView name) {
+    constexpr std::string_view ending = ".xmp";
+    if (name.size() < ending.size()) return false;
+    name.remove_prefix(name.size() - ending.size());
+    for (std::size_t i = 0; i < ending.size(); ++i) {
+        const auto c = name[i] >= 'A' && name[i] <= 'Z' ? name[i] + ('a' - 'A') : name[i];
+        if (c != ending[i]) return false;
+    }
+    return true;
+}
 }

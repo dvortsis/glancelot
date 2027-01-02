@@ -1,4 +1,5 @@
 #include "restore_offer.hpp"
+#include "display_text.hpp"
 #include "fs_revision.hpp"
 #include "glancelot/viewer_controller.hpp"
 #include <QDir>
@@ -27,6 +28,12 @@ void RestoreOffer::settingsReset(const QString& movedTo) {
     resetFile_ = QFileInfo(movedTo).fileName();
     emit changed();
 }
+
+void RestoreOffer::presetsAside(const QString& text) {
+    presetsText_ = text;
+    emit changed();
+}
+QString RestoreOffer::takePresetsText() { return std::exchange(presetsText_, {}); }
 
 // The question comes once the person has arrived where they wanted to go, never while that is still being opened.
 void RestoreOffer::look() {
@@ -65,6 +72,6 @@ void RestoreOffer::restore() {
 QString RestoreOffer::name() const {
     if (tabs_.isEmpty()) return {};
     const QString folder = tabs_.at(active_).folder, leaf = QFileInfo(folder).fileName();
-    return leaf.isEmpty() ? QDir::toNativeSeparators(folder) : leaf; // a drive has no name
+    return glancelot::detail::displayName(leaf.isEmpty() ? QDir::toNativeSeparators(folder) : leaf); // a drive has no name
 }
 }

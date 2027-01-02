@@ -35,19 +35,29 @@ Item {
     property bool renameHeld: false          // a press has brought up the notice, or didn't count because of it: nothing was renamed
     readonly property string renameNotice: renamePlan && renamePlan.unrecorded ? renamePlan.unrecordedText : ""
     property var strandedReports: []         // [{path, folder, text}]: renames that stopped halfway after their dialog had closed
-    // ASSET-GROUP: what the rename leaves behind, from a worker, and the choice. File-only every time, never remembered.
-    property string renameScope: "file"
+    // ASSET-GROUP: what the rename leaves behind, from a worker, and the choice. It starts the same every time, as a delete, a copy and a
+    // move do: the file with its own .xmp files, which the grid doesn't show. Never remembered.
+    property string renameScope: "sidecars"
+    property bool onlyRatings: false         // nothing but these .xmp files belongs to it. As the last plan of that scope said
+    property bool takesRatings: false
     property var renamePlan: null
     property var renameSeen
     property real renamePlanId: 0
     readonly property var renamePreviews: {
         const names = {}
-        if (renameScope === "asset" && renamePlan) for (const row of renamePlan.renames) names[row.from] = row.to.split("/").pop()
+        if (renameScope !== "file" && renamePlan) for (const row of renamePlan.renames) names[row.from] = row.to.split("/").pop()
         return names
     }
     readonly property bool renameRefused: renameScope === "asset" && !!renamePlan && renamePlan.refused
     readonly property bool renamePlanCurrent: !!renamePlan && renamePlan.id === renamePlanId
+    // The name for an .xmp file is taken or too long. Said before the rename, as it is for the file's own name.
+    readonly property string renameBlocked: renamePlanCurrent && !previewDelay.running && renamePlan.sidecarProblem ? renamePlan.sidecarProblem : ""
+    // Whose ratings are shared under the new name. Nothing is asked: it may be what the person wants.
+    readonly property string renameSharing: renamePlanCurrent && !renameStranded && renameValidation.valid && renamePlan.newName === renameField.text && renamePlan.sharing ? renamePlan.sharing : ""
+    onRenameSharingChanged: if (renameSharing.length > 0 && !renameWaiting) renameSharingLabel.Accessible.announce(renameSharing)
+    onRenameBlockedChanged: if (renameBlocked.length > 0 && !renameWaiting) renameErrorLabel.Accessible.announce(renameBlocked)
     readonly property bool renameAllowed: renameValidation.valid && renameField.text !== renameInitialName && !(renameScope === "asset") && !renameStranded
+                                          && renameBlocked.length === 0
 
     // State for New Folder Dialog
     property string newFolderParentDir: ""
@@ -69,10 +79,10 @@ Item {
     // For the question before the window closes: what is running or waits for its turn, by name, and whether something since then
     // didn't end well.
     readonly property bool running: renameRunning !== 0 || folderRunning !== 0 || renameWaiting || folderWaiting
-    readonly property string runningItem: renameRunning !== 0 ? leaf(renameRunningPath) : ""
-    readonly property string runningFolder: folderRunning !== 0 ? folderRunningName : ""
-    readonly property string waitingItem: renameWaiting ? leaf(renameTargetPath) : ""
-    readonly property string waitingFolder: folderWaiting ? newFolderField.text : ""
+    readonly property string runningItem: renameRunning !== 0 ? displayNames.of(leaf(renameRunningPath)) : ""
+    readonly property string runningFolder: folderRunning !== 0 ? displayNames.of(folderRunningName) : ""
+    readonly property string waitingItem: renameWaiting ? displayNames.of(leaf(renameTargetPath)) : ""
+    readonly property string waitingFolder: folderWaiting ? displayNames.of(newFolderField.text) : ""
     property bool endedBadly: false
     // What still has to be read, and waits for the open dialog to close.
     readonly property string waitingText: strandedReports.map(r => r.text).concat(laterNotices.filter(n => n.keep).map(n => n.text)).join("\n")
@@ -133,7 +143,8 @@ Item {
         const fileName = cleanPath.substring(lastSlash + 1)
         renameInitialName = fileName
 
-        renameScope = "file"
+        renameScope = "sidecars"
+        onlyRatings = takesRatings = false
         renamePlan = null
         renameStranded = false
         renameHeld = false
@@ -196,6 +207,7 @@ Item {
     function setRenameScope(next) {
         if (next === renameScope || renameBusy) return
         renameScope = next
+        if (!renameStranded) renameFailure = "" // it was about the other choice
         planPreview()
     }
 
@@ -315,12 +327,12 @@ Item {
     function tellLater(text, keep, group) { laterNotices = laterNotices.concat([{ text: text, keep: keep, group: group }]); showLater() }
     // For a notice, where whole long names would push its button out of a small window.
     function brief(name) {
-        const letters = Array.from(name) // not UTF-16 units, which would cut some letters in two
-        return letters.length <= 40 ? name : letters.slice(0, 20).join("") + "…" + letters.slice(-19).join("")
+        const shown = displayNames.of(name), letters = Array.from(shown) // not UTF-16 units, which would cut some letters in two
+        return letters.length <= 40 ? shown : letters.slice(0, 20).join("") + "…" + letters.slice(-19).join("")
     }
     // `whole`: as a screen reader says it, with the whole names.
     function foldersUnconfirmed(names, whole) {
-        const said = whole ? names : names.map(brief)
+        const said = whole ? names.map(name => displayNames.of(name)) : names.map(brief)
         if (names.length === 1)
             return host.fillText(qsTr("The folder “%1” was created, but Glancelot couldn't confirm that it is saved, because the drive reported an error earlier. Free some space if the drive is full, then restart Glancelot."), said)
         const more = names.length - 3
@@ -419,6 +431,10 @@ Item {
         function onRenamePlanReady(id, plan) {
             if (root.renameRunning !== 0 && plan.replaces === root.renameRunning) { root.renameOffered(id, plan); return }
             if (id !== root.renamePlanId) return
+            if (plan.scope === "sidecars") {
+                root.takesRatings = plan.companions.some(row => row.role === "sidecar" && row.included)
+                root.onlyRatings = !plan.otherCompanions
+            }
             root.renamePlan = plan
             root.carryOnRename()
         }
@@ -492,7 +508,7 @@ Item {
             Label {
                 id: subjectName
                 textFormat: Text.PlainText
-                text: subject.name
+                text: displayNames.of(subject.name)
                 elide: Text.ElideMiddle
                 color: Theme.text
                 font.pixelSize: Theme.textBody
@@ -504,7 +520,7 @@ Item {
             id: subjectPlace
             textFormat: Text.PlainText
             visible: text.length > 0
-            text: subject.place
+            text: displayNames.of(subject.place)
             elide: Text.ElideMiddle
             color: Theme.muted
             font.pixelSize: Theme.textSmall
@@ -594,9 +610,22 @@ Item {
                 visible: text.length > 0
                 Accessible.role: Accessible.AlertMessage
                 Accessible.name: text
-                text: root.renameFailure.length > 0 ? root.renameFailure : root.renameValidation.valid ? "" : root.renameValidation.error
+                text: root.renameFailure.length > 0 ? root.renameFailure : root.renameValidation.valid ? root.renameBlocked : root.renameValidation.error
                 color: Theme.danger
                 font.pixelSize: Theme.textCaption
+                font.family: Theme.fontFamily
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
+            Label {
+                id: renameSharingLabel
+                textFormat: Text.PlainText
+                objectName: "renameSharing"
+                visible: text.length > 0
+                text: root.renameSharing
+                color: Theme.text
+                font.pixelSize: Theme.textSmall
                 font.family: Theme.fontFamily
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
@@ -620,9 +649,11 @@ Item {
                 enabled: !root.renameBusy
                 summary: root.renamePlan
                 scope: root.renameScope
+                fileScope: root.onlyRatings ? "file" : "sidecars"
+                assetScope: root.onlyRatings ? "sidecars" : "asset"
                 replanning: root.renamePlanId !== 0 && !root.renamePlanCurrent // after a failure no new list is on its way
-                fileLabel: qsTr("Rename only this file")
-                assetLabel: qsTr("Rename every file in the set")
+                fileLabel: root.takesRatings && !root.onlyRatings ? qsTr("Rename only this file, with its ratings") : qsTr("Rename only this file")
+                assetLabel: root.onlyRatings ? qsTr("Rename this file, with its ratings") : qsTr("Rename every file in the set")
                 excludedLabel: qsTr("Keeps its name")
                 previews: root.renamePreviews
                 visibleRows: root.host && root.host.height < 480 ? 2 : 4

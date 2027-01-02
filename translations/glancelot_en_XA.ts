@@ -284,6 +284,14 @@
         <translation>[Ît stàýs, béçàûsé “%1” màý ñééd ît.]</translation>
     </message>
     <message>
+        <source>A copy of it goes along. It also stays, because “%1” may need it.</source>
+        <translation>[À çõpý õf ît gõés àlõñg. Ît àlsõ stàýs, béçàûsé “%1” màý ñééd ît.]</translation>
+    </message>
+    <message>
+        <source>It stays, because “%1” is no longer there.</source>
+        <translation>[Ît stàýs, béçàûsé “%1” îs ñõ lõñgér théré.]</translation>
+    </message>
+    <message>
         <source>It stays, because its folder couldn&apos;t be read.</source>
         <translation>[Ît stàýs, béçàûsé îts fõldér çõûldñ&apos;t bé réàd.]</translation>
     </message>
@@ -327,8 +335,8 @@
         <translation>[ýõû dõñ&apos;t hàvé pérmîssîõñ tõ çhàñgé îts fõldér]</translation>
     </message>
     <message>
-        <source>It stays in place, because “%1” is still there and may need it.</source>
-        <translation>[Ît stàýs îñ plàçé, béçàûsé “%1” îs stîll théré àñd màý ñééd ît.]</translation>
+        <source>It stays in place, because “%1” may need it.</source>
+        <translation>[Ît stàýs îñ plàçé, béçàûsé “%1” màý ñééd ît.]</translation>
     </message>
     <message>
         <source>It stays in place, because its folder couldn&apos;t be read again.</source>
@@ -446,8 +454,8 @@
         <translation>[Ît wàs réplàçéd õr çhàñgéd àftér ýõû séléçtéd ît, sõ ît stàýs îñ plàçé. Çhéçk ît, séléçt ît àgàîñ, théñ trý àgàîñ.]</translation>
     </message>
     <message>
-        <source>Its edits stay with it: %1.</source>
-        <translation>[Îts édîts stàý wîth ît: %1.]</translation>
+        <source>Its ratings stay with it: %1.</source>
+        <translation>[Îts ràtîñgs stàý wîth ît: %1.]</translation>
     </message>
     <message>
         <source>1 photo stays, because its marks can&apos;t be read or contradict each other.</source>
@@ -562,8 +570,12 @@
         <translation>[Mõvé %1 réjéçtéd phõtõs îñ “%2” tõ thé %3?]</translation>
     </message>
     <message>
-        <source>The photos and their .xmp files</source>
-        <translation>[Thé phõtõs àñd théîr .xmp fîlés]</translation>
+        <source>The photos, with their ratings</source>
+        <translation>[Thé phõtõs, wîth théîr ràtîñgs]</translation>
+    </message>
+    <message>
+        <source>Only the selected files, with their ratings</source>
+        <translation>[Õñlý thé séléçtéd fîlés, wîth théîr ràtîñgs]</translation>
     </message>
     <message>
         <source>Only the selected files</source>
@@ -590,6 +602,14 @@
         <translation>[Ît stàýs îñ plàçé, béçàûsé “%1” màý ñééd ît.]</translation>
     </message>
     <message>
+        <source>It&apos;s already in this list.</source>
+        <translation>[Ît&apos;s àlréàdý îñ thîs lîst.]</translation>
+    </message>
+    <message>
+        <source>It&apos;s another name of a file in this list, so it stays in place.</source>
+        <translation>[Ît&apos;s àñõthér ñàmé õf à fîlé îñ thîs lîst, sõ ît stàýs îñ plàçé.]</translation>
+    </message>
+    <message>
         <source>It stays in place, because its folder couldn&apos;t be read.</source>
         <translation>[Ît stàýs îñ plàçé, béçàûsé îts fõldér çõûldñ&apos;t bé réàd.]</translation>
     </message>
@@ -602,8 +622,12 @@
         <translation>[%1 .xmp fîlés stàý, béçàûsé õthér fîlés màý ñééd thém.]</translation>
     </message>
     <message>
-        <source>Its edits stay in the folder: %1.</source>
-        <translation>[Îts édîts stàý îñ thé fõldér: %1.]</translation>
+        <source>1 .xmp file stays, because another file may need it.</source>
+        <translation>[1 .xmp fîlé stàýs, béçàûsé àñõthér fîlé màý ñééd ît.]</translation>
+    </message>
+    <message>
+        <source>Its ratings stay in the folder: %1.</source>
+        <translation>[Îts ràtîñgs stàý îñ thé fõldér: %1.]</translation>
     </message>
     <message>
         <source>Each .xmp file goes with its photo, unless another file needs it too.</source>
@@ -1193,16 +1217,16 @@
         <translation>[À ñéwér vérsîõñ õf Glàñçélõt sàvéd à prését wîth thàt ñàmé. Çhõõsé àñõthér ñàmé.]</translation>
     </message>
     <message>
-        <source>Saved layout presets are unreadable and were preserved; reset settings to save new presets.</source>
-        <translation>[Sàvéd làýõût préséts àré ûñréàdàblé àñd wéré présérvéd; rését séttîñgs tõ sàvé ñéw préséts.]</translation>
-    </message>
-    <message>
         <source>A display workspace preset already uses that name. Choose another name.</source>
         <translation>[À dîsplàý wõrkspàçé prését àlréàdý ûsés thàt ñàmé. Çhõõsé àñõthér ñàmé.]</translation>
     </message>
     <message>
         <source>A newer version of Glancelot saved that preset; it was preserved and not applied.</source>
         <translation>[À ñéwér vérsîõñ õf Glàñçélõt sàvéd thàt prését; ît wàs présérvéd àñd ñõt àpplîéd.]</translation>
+    </message>
+    <message>
+        <source>The preset wasn&apos;t saved: the presets from before can&apos;t be read, and there is no room to keep them elsewhere. Check “%1”, then try again.</source>
+        <translation>[Thé prését wàsñ&apos;t sàvéd: thé préséts frõm béfõré çàñ&apos;t bé réàd, àñd théré îs ñõ rõõm tõ kéép thém élséwhéré. Çhéçk “%1”, théñ trý àgàîñ.]</translation>
     </message>
 </context>
 <context>
@@ -1878,6 +1902,10 @@
         <translation>[Théré àré ñõ tàbs tõ réstõré.]</translation>
     </message>
     <message>
+        <source>There are no marks that wait to be saved.</source>
+        <translation>[Théré àré ñõ màrks thàt wàît tõ bé sàvéd.]</translation>
+    </message>
+    <message>
         <source>Comparing photos</source>
         <translation>[Çõmpàrîñg phõtõs]</translation>
     </message>
@@ -1984,6 +2012,10 @@
     <message>
         <source>Stop the download</source>
         <translation>[Stõp thé dõwñlõàd]</translation>
+    </message>
+    <message>
+        <source>This photo is incomplete: part of its picture data is missing. Look for another copy of the file.</source>
+        <translation>[Thîs phõtõ îs îñçõmplété: pàrt õf îts pîçtûré dàtà îs mîssîñg. Lõõk fõr àñõthér çõpý õf thé fîlé.]</translation>
     </message>
 </context>
 <context>
@@ -2657,6 +2689,10 @@
         <translation>[Vîéwîñg]</translation>
     </message>
     <message>
+        <source>Cut</source>
+        <translation>[Çût]</translation>
+    </message>
+    <message>
         <source>No folders here</source>
         <translation>[Ñõ fõldérs héré]</translation>
     </message>
@@ -2715,6 +2751,10 @@
     <message>
         <source>Arrow keys move. Shift extends, Ctrl+Space toggles, Ctrl+A selects all. Enter opens a folder or photo. Backspace goes up. Escape clears the selection, then returns to the photo. Ctrl+Shift+F moves to the type filters.</source>
         <translation>[Àrrõw kéýs mõvé. Shîft éxtéñds, Çtrl+Spàçé tõgglés, Çtrl+À séléçts àll. Éñtér õpéñs à fõldér õr phõtõ. Bàçkspàçé gõés ûp. Ésçàpé çléàrs thé séléçtîõñ, théñ rétûrñs tõ thé phõtõ. Çtrl+Shîft+F mõvés tõ thé týpé fîltérs.]</translation>
+    </message>
+    <message>
+        <source>cut</source>
+        <translation>[çût]</translation>
     </message>
     <message>
         <source>Rejected</source>
@@ -2828,6 +2868,38 @@
         <translation>[Réñàmîñg à whõlé sét õf fîlés tõgéthér îsñ&apos;t àvàîlàblé ýét. Îf õñé fîlé fàîléd pàrtwàý, thé õthérs çõûldñ&apos;t bé pût bàçk àûtõmàtîçàllý.]</translation>
     </message>
     <message>
+        <source>The ratings in “%1” also belong to another file, so this one needs a copy of them, and “%1” is only online. Download it, then try again.</source>
+        <translation>[Thé ràtîñgs îñ “%1” àlsõ bélõñg tõ àñõthér fîlé, sõ thîs õñé ñééds à çõpý õf thém, àñd “%1” îs õñlý õñlîñé. Dõwñlõàd ît, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>The .xmp file with the ratings would be called “%1”, and that name is taken. Choose another name.</source>
+        <translation>[Thé .xmp fîlé wîth thé ràtîñgs wõûld bé çàlléd “%1”, àñd thàt ñàmé îs tàkéñ. Çhõõsé àñõthér ñàmé.]</translation>
+    </message>
+    <message>
+        <source>“%1” will share these ratings.</source>
+        <translation>[“%1” wîll shàré thésé ràtîñgs.]</translation>
+    </message>
+    <message>
+        <source>“%1” and other files with this name will share these ratings.</source>
+        <translation>[“%1” àñd õthér fîlés wîth thîs ñàmé wîll shàré thésé ràtîñgs.]</translation>
+    </message>
+    <message>
+        <source>“%1” will show the ratings of “%2”.</source>
+        <translation>[“%1” wîll shõw thé ràtîñgs õf “%2”.]</translation>
+    </message>
+    <message>
+        <source>It wasn&apos;t renamed, because “%1” has come into this folder and would share these ratings. Press Rename again if that is right.</source>
+        <translation>[Ît wàsñ&apos;t réñàméd, béçàûsé “%1” hàs çõmé îñtõ thîs fõldér àñd wõûld shàré thésé ràtîñgs. Préss Réñàmé àgàîñ îf thàt îs rîght.]</translation>
+    </message>
+    <message>
+        <source>It wasn&apos;t renamed, because “%1” has come into this folder and it would show those ratings. Press Rename again if that is right.</source>
+        <translation>[Ît wàsñ&apos;t réñàméd, béçàûsé “%1” hàs çõmé îñtõ thîs fõldér àñd ît wõûld shõw thõsé ràtîñgs. Préss Réñàmé àgàîñ îf thàt îs rîght.]</translation>
+    </message>
+    <message>
+        <source>This name is too long for the .xmp file with the ratings. Choose a shorter one.</source>
+        <translation>[Thîs ñàmé îs tõõ lõñg fõr thé .xmp fîlé wîth thé ràtîñgs. Çhõõsé à shõrtér õñé.]</translation>
+    </message>
+    <message>
         <source>This name makes the path too long. Choose a shorter one.</source>
         <translation>[Thîs ñàmé màkés thé pàth tõõ lõñg. Çhõõsé à shõrtér õñé.]</translation>
     </message>
@@ -2852,8 +2924,24 @@
         <translation>[Ît çõûldñ&apos;t bé réñàméd: %1]</translation>
     </message>
     <message>
+        <source>It couldn&apos;t be copied. Check that there is free space on the drive, then try again.</source>
+        <translation>[Ît çõûldñ&apos;t bé çõpîéd. Çhéçk thàt théré îs fréé spàçé õñ thé drîvé, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>The file keeps its name, because its .xmp file “%1” couldn&apos;t be renamed with it. %2</source>
+        <translation>[Thé fîlé kééps îts ñàmé, béçàûsé îts .xmp fîlé “%1” çõûldñ&apos;t bé réñàméd wîth ît. %2]</translation>
+    </message>
+    <message>
+        <source>The copy “%1” couldn&apos;t be removed from this folder. Delete it if you don&apos;t need it.</source>
+        <translation>[Thé çõpý “%1” çõûldñ&apos;t bé rémõvéd frõm thîs fõldér. Délété ît îf ýõû dõñ&apos;t ñééd ît.]</translation>
+    </message>
+    <message>
         <source>The rename stopped halfway, and the old name couldn&apos;t be put back. The item is now called “%1”, in “%2”. Nothing in it was changed.</source>
         <translation>[Thé réñàmé stõppéd hàlfwàý, àñd thé õld ñàmé çõûldñ&apos;t bé pût bàçk. Thé îtém îs ñõw çàlléd “%1”, îñ “%2”. Ñõthîñg îñ ît wàs çhàñgéd.]</translation>
+    </message>
+    <message>
+        <source>The rename stopped halfway, and not every old name could be put back. The file is now called “%1”, and its ratings are in “%2”. Nothing in them was changed.</source>
+        <translation>[Thé réñàmé stõppéd hàlfwàý, àñd ñõt évérý õld ñàmé çõûld bé pût bàçk. Thé fîlé îs ñõw çàlléd “%1”, àñd îts ràtîñgs àré îñ “%2”. Ñõthîñg îñ thém wàs çhàñgéd.]</translation>
     </message>
     <message>
         <source>It changed after it was shown here, so it wasn&apos;t renamed. Cancel, check it, then try again.</source>
@@ -2953,6 +3041,14 @@
     <message>
         <source>Rename only this file</source>
         <translation>[Réñàmé õñlý thîs fîlé]</translation>
+    </message>
+    <message>
+        <source>Rename only this file, with its ratings</source>
+        <translation>[Réñàmé õñlý thîs fîlé, wîth îts ràtîñgs]</translation>
+    </message>
+    <message>
+        <source>Rename this file, with its ratings</source>
+        <translation>[Réñàmé thîs fîlé, wîth îts ràtîñgs]</translation>
     </message>
     <message>
         <source>Rename every file in the set</source>
@@ -3225,8 +3321,8 @@
         <translation>[Shõw hîddéñ fîlés àñd fõldérs]</translation>
     </message>
     <message>
-        <source>Includes items whose name begins with a dot and, on Windows, items marked as hidden.</source>
-        <translation>[Îñçlûdés îtéms whõsé ñàmé bégîñs wîth à dõt àñd, õñ Wîñdõws, îtéms màrkéd às hîddéñ.]</translation>
+        <source>Includes items whose name begins with a dot, the .xmp files with ratings and edits and, on Windows, items marked as hidden.</source>
+        <translation>[Îñçlûdés îtéms whõsé ñàmé bégîñs wîth à dõt, thé .xmp fîlés wîth ràtîñgs àñd édîts àñd, õñ Wîñdõws, îtéms màrkéd às hîddéñ.]</translation>
     </message>
     <message>
         <source>Opening photos</source>
@@ -3985,6 +4081,10 @@
         <translation>[Çõpîéd %1 pàths tõ çlîpbõàrd.]</translation>
     </message>
     <message>
+        <source>Nothing was copied, because another program is using the clipboard. Try again.</source>
+        <translation>[Ñõthîñg wàs çõpîéd, béçàûsé àñõthér prõgràm îs ûsîñg thé çlîpbõàrd. Trý àgàîñ.]</translation>
+    </message>
+    <message>
         <source>Copied file to clipboard.</source>
         <translation>[Çõpîéd fîlé tõ çlîpbõàrd.]</translation>
     </message>
@@ -4252,6 +4352,18 @@
         <source>This photo is only online and couldn&apos;t be downloaded. Check your internet connection and the program that syncs its folder, then try again.</source>
         <translation>[Thîs phõtõ îs õñlý õñlîñé àñd çõûldñ&apos;t bé dõwñlõàdéd. Çhéçk ýõûr îñtérñét çõññéçtîõñ àñd thé prõgràm thàt sýñçs îts fõldér, théñ trý àgàîñ.]</translation>
     </message>
+    <message>
+        <source>Your saved layout presets couldn&apos;t be read, so the list starts again without them. They are kept in “%1”.</source>
+        <translation>[Ýõûr sàvéd làýõût préséts çõûldñ&apos;t bé réàd, sõ thé lîst stàrts àgàîñ wîthõût thém. Théý àré képt îñ “%1”.]</translation>
+    </message>
+    <message>
+        <source>This photo can&apos;t be shown, because its file ends too early. Copy or download it again, or try another copy.</source>
+        <translation>[Thîs phõtõ çàñ&apos;t bé shõwñ, béçàûsé îts fîlé éñds tõõ éàrlý. Çõpý õr dõwñlõàd ît àgàîñ, õr trý àñõthér çõpý.]</translation>
+    </message>
+    <message>
+        <source>This photo can&apos;t be shown, because its size can&apos;t be read. The file is damaged. Try another copy of it.</source>
+        <translation>[Thîs phõtõ çàñ&apos;t bé shõwñ, béçàûsé îts sîzé çàñ&apos;t bé réàd. Thé fîlé îs dàmàgéd. Trý àñõthér çõpý õf ît.]</translation>
+    </message>
 </context>
 <context>
     <name>Theme</name>
@@ -4410,8 +4522,16 @@
         <translation>[às %1]</translation>
     </message>
     <message>
+        <source>a copy, it also stays</source>
+        <translation>[à çõpý, ît àlsõ stàýs]</translation>
+    </message>
+    <message>
         <source>and %L1 more</source>
         <translation>[àñd %L1 mõré]</translation>
+    </message>
+    <message>
+        <source>From %1</source>
+        <translation>[Frõm %1]</translation>
     </message>
     <message>
         <source>This folder no longer exists: %1</source>
@@ -4422,12 +4542,48 @@
         <translation>[Tõ %1]</translation>
     </message>
     <message>
+        <source>Only the selected files, with their ratings</source>
+        <translation>[Õñlý thé séléçtéd fîlés, wîth théîr ràtîñgs]</translation>
+    </message>
+    <message>
+        <source>Only the selected files</source>
+        <translation>[Õñlý thé séléçtéd fîlés]</translation>
+    </message>
+    <message>
         <source>“%1” is already in this folder.</source>
         <translation>[“%1” îs àlréàdý îñ thîs fõldér.]</translation>
     </message>
     <message>
+        <source>Files with the same name are already in this folder, such as “%1”.</source>
+        <translation>[Fîlés wîth thé sàmé ñàmé àré àlréàdý îñ thîs fõldér, sûçh às “%1”.]</translation>
+    </message>
+    <message>
+        <source>“%1”, the ratings of “%2”, is already in this folder.</source>
+        <translation>[“%1”, thé ràtîñgs õf “%2”, îs àlréàdý îñ thîs fõldér.]</translation>
+    </message>
+    <message>
+        <source>“%1” and “%2” are from different folders and have the same name.</source>
+        <translation>[“%1” àñd “%2” àré frõm dîfféréñt fõldérs àñd hàvé thé sàmé ñàmé.]</translation>
+    </message>
+    <message>
+        <source>Files from different folders have the same name, such as “%1” and “%2”.</source>
+        <translation>[Fîlés frõm dîfféréñt fõldérs hàvé thé sàmé ñàmé, sûçh às “%1” àñd “%2”.]</translation>
+    </message>
+    <message>
         <source>%L1 of these names are already in this folder.</source>
         <translation>[%L1 õf thésé ñàmés àré àlréàdý îñ thîs fõldér.]</translation>
+    </message>
+    <message>
+        <source>Same photo: share the ratings</source>
+        <translation>[Sàmé phõtõ: shàré thé ràtîñgs]</translation>
+    </message>
+    <message>
+        <source>Different photos: give new names</source>
+        <translation>[Dîfféréñt phõtõs: gîvé ñéw ñàmés]</translation>
+    </message>
+    <message>
+        <source>Skip</source>
+        <translation>[Skîp]</translation>
     </message>
     <message>
         <source>Keep both, renaming what&apos;s copied so each set stays together</source>
@@ -4478,12 +4634,52 @@
         <translation>[Thésé îtéms àré àlréàdý îñ thîs fõldér.]</translation>
     </message>
     <message>
+        <source>“%1” was copied and also stays, because another file may need it.</source>
+        <translation>[“%1” wàs çõpîéd àñd àlsõ stàýs, béçàûsé àñõthér fîlé màý ñééd ît.]</translation>
+    </message>
+    <message>
+        <source>%1 .xmp files were copied and also stay, because other files may need them.</source>
+        <translation>[%1 .xmp fîlés wéré çõpîéd àñd àlsõ stàý, béçàûsé õthér fîlés màý ñééd thém.]</translation>
+    </message>
+    <message>
         <source>No numbered name is free for it here.</source>
         <translation>[Ñõ ñûmbéréd ñàmé îs fréé fõr ît héré.]</translation>
     </message>
     <message>
         <source>Skipped because the destination changed after you confirmed.</source>
         <translation>[Skîppéd béçàûsé thé déstîñàtîõñ çhàñgéd àftér ýõû çõñfîrméd.]</translation>
+    </message>
+    <message>
+        <source>Skipped, because “%1” came into the folder after you confirmed, and the two would share their ratings. Paste again to choose.</source>
+        <translation>[Skîppéd, béçàûsé “%1” çàmé îñtõ thé fõldér àftér ýõû çõñfîrméd, àñd thé twõ wõûld shàré théîr ràtîñgs. Pàsté àgàîñ tõ çhõõsé.]</translation>
+    </message>
+    <message>
+        <source>Skipped, because “%1” came into the folder after you confirmed, and the two would share their ratings. Cut it and paste again to choose.</source>
+        <translation>[Skîppéd, béçàûsé “%1” çàmé îñtõ thé fõldér àftér ýõû çõñfîrméd, àñd thé twõ wõûld shàré théîr ràtîñgs. Çût ît àñd pàsté àgàîñ tõ çhõõsé.]</translation>
+    </message>
+    <message>
+        <source>Skipped, because “%1” came into the folder after you confirmed, and the file would show those ratings. Paste again to choose.</source>
+        <translation>[Skîppéd, béçàûsé “%1” çàmé îñtõ thé fõldér àftér ýõû çõñfîrméd, àñd thé fîlé wõûld shõw thõsé ràtîñgs. Pàsté àgàîñ tõ çhõõsé.]</translation>
+    </message>
+    <message>
+        <source>Skipped, because “%1” came into the folder after you confirmed, and the file would show those ratings. Cut it and paste again to choose.</source>
+        <translation>[Skîppéd, béçàûsé “%1” çàmé îñtõ thé fõldér àftér ýõû çõñfîrméd, àñd thé fîlé wõûld shõw thõsé ràtîñgs. Çût ît àñd pàsté àgàîñ tõ çhõõsé.]</translation>
+    </message>
+    <message>
+        <source>It stays, because “%1” may need it.</source>
+        <translation>[Ît stàýs, béçàûsé “%1” màý ñééd ît.]</translation>
+    </message>
+    <message>
+        <source>It stays, because none of its photos was moved.</source>
+        <translation>[Ît stàýs, béçàûsé ñõñé õf îts phõtõs wàs mõvéd.]</translation>
+    </message>
+    <message>
+        <source>It was copied and also stays, because “%1” may need it.</source>
+        <translation>[Ît wàs çõpîéd àñd àlsõ stàýs, béçàûsé “%1” màý ñééd ît.]</translation>
+    </message>
+    <message>
+        <source>It was copied and also stays, because its folder couldn&apos;t be read again.</source>
+        <translation>[Ît wàs çõpîéd àñd àlsõ stàýs, béçàûsé îts fõldér çõûldñ&apos;t bé réàd àgàîñ.]</translation>
     </message>
     <message>
         <source>It was copied, but the original couldn&apos;t be removed, so it&apos;s now in both folders.</source>
@@ -4678,6 +4874,22 @@
         <translation>[Çõpîéd, bût Glàñçélõt çõûldñ&apos;t çõñfîrm thàt évérý fîlé îs sàvéd. Çhéçk thé çõpîés béfõré ýõû délété thé õrîgîñàls.]</translation>
     </message>
     <message>
+        <source>Nothing was cut, because another program is using the clipboard. Try again.</source>
+        <translation>[Ñõthîñg wàs çût, béçàûsé àñõthér prõgràm îs ûsîñg thé çlîpbõàrd. Trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>Nothing was copied, because another program is using the clipboard. Try again.</source>
+        <translation>[Ñõthîñg wàs çõpîéd, béçàûsé àñõthér prõgràm îs ûsîñg thé çlîpbõàrd. Trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>Paste in the window where you cut or copied the files.</source>
+        <translation>[Pàsté îñ thé wîñdõw whéré ýõû çût õr çõpîéd thé fîlés.]</translation>
+    </message>
+    <message>
+        <source>Glancelot can paste only what was cut or copied in Glancelot.</source>
+        <translation>[Glàñçélõt çàñ pàsté õñlý whàt wàs çût õr çõpîéd îñ Glàñçélõt.]</translation>
+    </message>
+    <message>
         <source>It leads back to a folder it&apos;s in, so it was skipped.</source>
         <translation>[Ît léàds bàçk tõ à fõldér ît&apos;s îñ, sõ ît wàs skîppéd.]</translation>
     </message>
@@ -4822,6 +5034,10 @@
         <translation>[Îtéms àré stîll béîñg mõvéd tõ thé %1. Îf ýõû stõp, thé õñés àlréàdý théré stàý théré, àñd thé rést stàý whéré théý àré.]</translation>
     </message>
     <message>
+        <source>Cut. Open another folder and paste to move it there.</source>
+        <translation>[Çût. Õpéñ àñõthér fõldér àñd pàsté tõ mõvé ît théré.]</translation>
+    </message>
+    <message>
         <source>Keep running</source>
         <translation>[Kéép rûññîñg]</translation>
     </message>
@@ -4902,8 +5118,8 @@
         <translation>[Ît wàs réplàçéd õr çhàñgéd àftér ýõû séléçtéd ît. Çhéçk ît, séléçt ît àgàîñ, théñ çõpý õr çût ît àgàîñ.]</translation>
     </message>
     <message>
-        <source>Its edits stay with it: %1.</source>
-        <translation>[Îts édîts stàý wîth ît: %1.]</translation>
+        <source>Its ratings stay with it: %1.</source>
+        <translation>[Îts ràtîñgs stàý wîth ît: %1.]</translation>
     </message>
     <message>
         <source>1 photo was left out, because its marks don&apos;t match the filter any more, can&apos;t be read or weren&apos;t saved.</source>
@@ -4990,6 +5206,10 @@
         <translation>[Shõw fîlés képt àftér àñ îñtérrûptîõñ]</translation>
     </message>
     <message>
+        <source>Show “%1” in its folder</source>
+        <translation>[Shõw “%1” îñ îts fõldér]</translation>
+    </message>
+    <message>
         <source>An interruption left something that needs a look.</source>
         <translation>[Añ îñtérrûptîõñ léft sõméthîñg thàt ñééds à lõõk.]</translation>
     </message>
@@ -5008,6 +5228,22 @@
     <message>
         <source>Several changes to your files were cut short.</source>
         <translation>[Sévéràl çhàñgés tõ ýõûr fîlés wéré çût shõrt.]</translation>
+    </message>
+    <message>
+        <source>“%1” has its new name, but its ratings are still in “%2”. Both are in %3.</source>
+        <translation>[“%1” hàs îts ñéw ñàmé, bût îts ràtîñgs àré stîll îñ “%2”. Bõth àré îñ %3.]</translation>
+    </message>
+    <message>
+        <source>“%1” was moved to %2, but its ratings are still in “%3”, in %4.</source>
+        <translation>[“%1” wàs mõvéd tõ %2, bût îts ràtîñgs àré stîll îñ “%3”, îñ %4.]</translation>
+    </message>
+    <message>
+        <source>The same happened to 1 more photo.</source>
+        <translation>[Thé sàmé hàppéñéd tõ 1 mõré phõtõ.]</translation>
+    </message>
+    <message>
+        <source>The same happened to %1 more photos.</source>
+        <translation>[Thé sàmé hàppéñéd tõ %1 mõré phõtõs.]</translation>
     </message>
     <message>
         <source>A change to your files was cut short.</source>
@@ -6091,6 +6327,10 @@
         <translation>[Ýõûr màrks fõr %1 àñd %2 õthér phõtõs àré sàvéd. Glàñçélõt çõûldñ&apos;t çhéçk thé éàrlîér sîdéçàr fîlés fõr çhàñgés õf àñõthér prõgràm, sõ théý àré képt bésîdé thé ñéw õñés: %3.]</translation>
     </message>
     <message>
+        <source>Checking the photos…</source>
+        <translation>[Çhéçkîñg thé phõtõs…]</translation>
+    </message>
+    <message>
         <source>Too many changes are waiting to be saved. Try again in a moment.</source>
         <translation>[Tõõ màñý çhàñgés àré wàîtîñg tõ bé sàvéd. Trý àgàîñ îñ à mõméñt.]</translation>
     </message>
@@ -6101,6 +6341,102 @@
     <message>
         <source>Some ratings couldn&apos;t be saved</source>
         <translation>[Sõmé ràtîñgs çõûldñ&apos;t bé sàvéd]</translation>
+    </message>
+    <message>
+        <source>The mark for %1 in “%2” wasn&apos;t saved when Glancelot closed.</source>
+        <translation>[Thé màrk fõr %1 îñ “%2” wàsñ&apos;t sàvéd whéñ Glàñçélõt çlõséd.]</translation>
+    </message>
+    <message>
+        <source>The marks for %1 in “%2” weren&apos;t saved when Glancelot closed.</source>
+        <translation>[Thé màrks fõr %1 îñ “%2” wéréñ&apos;t sàvéd whéñ Glàñçélõt çlõséd.]</translation>
+    </message>
+    <message>
+        <source>The marks for %1 photos in “%2” weren&apos;t saved when Glancelot closed.</source>
+        <translation>[Thé màrks fõr %1 phõtõs îñ “%2” wéréñ&apos;t sàvéd whéñ Glàñçélõt çlõséd.]</translation>
+    </message>
+    <message>
+        <source>The marks for %1 photos in “%2” and other folders weren&apos;t saved when Glancelot closed.</source>
+        <translation>[Thé màrks fõr %1 phõtõs îñ “%2” àñd õthér fõldérs wéréñ&apos;t sàvéd whéñ Glàñçélõt çlõséd.]</translation>
+    </message>
+    <message>
+        <source>It is from %1.</source>
+        <translation>[Ît îs frõm %1.]</translation>
+    </message>
+    <message>
+        <source>They are from %1.</source>
+        <translation>[Théý àré frõm %1.]</translation>
+    </message>
+    <message>
+        <source>There was no room for 1 older mark.</source>
+        <translation>[Théré wàs ñõ rõõm fõr 1 õldér màrk.]</translation>
+    </message>
+    <message>
+        <source>There was no room for %L1 older marks.</source>
+        <translation>[Théré wàs ñõ rõõm fõr %L1 õldér màrks.]</translation>
+    </message>
+    <message>
+        <source>The sidecar file of %1 has been changed since, so the photo keeps the marks that it has now.</source>
+        <translation>[Thé sîdéçàr fîlé õf %1 hàs bééñ çhàñgéd sîñçé, sõ thé phõtõ kééps thé màrks thàt ît hàs ñõw.]</translation>
+    </message>
+    <message>
+        <source>The sidecar files of these photos have been changed since, so they keep the marks that they have now: %1.</source>
+        <translation>[Thé sîdéçàr fîlés õf thésé phõtõs hàvé bééñ çhàñgéd sîñçé, sõ théý kéép thé màrks thàt théý hàvé ñõw: %1.]</translation>
+    </message>
+    <message>
+        <source>Glancelot can&apos;t tell whether %1 has been marked again since. Mark the photo again to decide.</source>
+        <translation>[Glàñçélõt çàñ&apos;t téll whéthér %1 hàs bééñ màrkéd àgàîñ sîñçé. Màrk thé phõtõ àgàîñ tõ déçîdé.]</translation>
+    </message>
+    <message>
+        <source>Glancelot can&apos;t tell whether these photos have been marked again since: %1. Mark them again to decide.</source>
+        <translation>[Glàñçélõt çàñ&apos;t téll whéthér thésé phõtõs hàvé bééñ màrkéd àgàîñ sîñçé: %1. Màrk thém àgàîñ tõ déçîdé.]</translation>
+    </message>
+    <message>
+        <source>%1 isn&apos;t in its folder any more.</source>
+        <translation>[%1 îsñ&apos;t îñ îts fõldér àñý mõré.]</translation>
+    </message>
+    <message>
+        <source>These photos aren&apos;t in their folders any more: %1.</source>
+        <translation>[Thésé phõtõs àréñ&apos;t îñ théîr fõldérs àñý mõré: %1.]</translation>
+    </message>
+    <message>
+        <source>%1 has changed since and may be another photo.</source>
+        <translation>[%1 hàs çhàñgéd sîñçé àñd màý bé àñõthér phõtõ.]</translation>
+    </message>
+    <message>
+        <source>These photos have changed since and may be other ones: %1.</source>
+        <translation>[Thésé phõtõs hàvé çhàñgéd sîñçé àñd màý bé õthér õñés: %1.]</translation>
+    </message>
+    <message>
+        <source>%1 can&apos;t be read now.</source>
+        <translation>[%1 çàñ&apos;t bé réàd ñõw.]</translation>
+    </message>
+    <message>
+        <source>These photos can&apos;t be read now: %1.</source>
+        <translation>[Thésé phõtõs çàñ&apos;t bé réàd ñõw: %1.]</translation>
+    </message>
+    <message>
+        <source>Glancelot keeps the mark that it couldn&apos;t save and asks again at the next start.</source>
+        <translation>[Glàñçélõt kééps thé màrk thàt ît çõûldñ&apos;t sàvé àñd àsks àgàîñ àt thé ñéxt stàrt.]</translation>
+    </message>
+    <message>
+        <source>Glancelot keeps the marks that it couldn&apos;t save and asks again at the next start.</source>
+        <translation>[Glàñçélõt kééps thé màrks thàt ît çõûldñ&apos;t sàvé àñd àsks àgàîñ àt thé ñéxt stàrt.]</translation>
+    </message>
+    <message>
+        <source>These marks are saved already.</source>
+        <translation>[Thésé màrks àré sàvéd àlréàdý.]</translation>
+    </message>
+    <message>
+        <source>The mark for %1 is being saved.</source>
+        <translation>[Thé màrk fõr %1 îs béîñg sàvéd.]</translation>
+    </message>
+    <message>
+        <source>The marks for %1 photos are being saved.</source>
+        <translation>[Thé màrks fõr %1 phõtõs àré béîñg sàvéd.]</translation>
+    </message>
+    <message>
+        <source>This mark is saved already.</source>
+        <translation>[Thîs màrk îs sàvéd àlréàdý.]</translation>
     </message>
     <message>
         <source>The session didn&apos;t end, because some ratings couldn&apos;t be saved. Close the notice about them, then end it again.</source>
@@ -6170,12 +6506,20 @@
         <translation>[Thé màrks õf %1 phõtõs àréñ&apos;t sàvéd ýét.]</translation>
     </message>
     <message>
+        <source>The drive is very slow or isn&apos;t answering. If you close Glancelot now, it offers to save them at the next start.</source>
+        <translation>[Thé drîvé îs vérý slõw õr îsñ&apos;t àñswérîñg. Îf ýõû çlõsé Glàñçélõt ñõw, ît õfférs tõ sàvé thém àt thé ñéxt stàrt.]</translation>
+    </message>
+    <message>
         <source>Glancelot closes by itself as soon as they are. If you close it now, they may be lost.</source>
         <translation>[Glàñçélõt çlõsés bý îtsélf às sõõñ às théý àré. Îf ýõû çlõsé ît ñõw, théý màý bé lõst.]</translation>
     </message>
     <message>
         <source>The drive is very slow or isn&apos;t answering. If you close Glancelot now, they may be lost.</source>
         <translation>[Thé drîvé îs vérý slõw õr îsñ&apos;t àñswérîñg. Îf ýõû çlõsé Glàñçélõt ñõw, théý màý bé lõst.]</translation>
+    </message>
+    <message>
+        <source>Glancelot closes by itself as soon as they are. If you close it now, it offers to save them at the next start.</source>
+        <translation>[Glàñçélõt çlõsés bý îtsélf às sõõñ às théý àré. Îf ýõû çlõsé ît ñõw, ît õfférs tõ sàvé thém àt thé ñéxt stàrt.]</translation>
     </message>
 </context>
 <context>
@@ -6507,6 +6851,10 @@
     <message>
         <source>Only uncompressed colour files of version 2.</source>
         <translation>[Õñlý ûñçõmprésséd çõlõûr fîlés õf vérsîõñ 2.]</translation>
+    </message>
+    <message>
+        <source>Converted from Adobe RGB, which the photo&apos;s details name</source>
+        <translation>[Çõñvértéd frõm Àdõbé RGB, whîçh thé phõtõ&apos;s détàîls ñàmé]</translation>
     </message>
 </context>
 <context>
@@ -7043,6 +7391,14 @@
         <source>This photo is only online.</source>
         <translation>[Thîs phõtõ îs õñlý õñlîñé.]</translation>
     </message>
+    <message>
+        <source>This photo can&apos;t be shown, because its file ends too early. Try another copy of it.</source>
+        <translation>[Thîs phõtõ çàñ&apos;t bé shõwñ, béçàûsé îts fîlé éñds tõõ éàrlý. Trý àñõthér çõpý õf ît.]</translation>
+    </message>
+    <message>
+        <source>This photo can&apos;t be shown, because its size can&apos;t be read. The file is damaged.</source>
+        <translation>[Thîs phõtõ çàñ&apos;t bé shõwñ, béçàûsé îts sîzé çàñ&apos;t bé réàd. Thé fîlé îs dàmàgéd.]</translation>
+    </message>
 </context>
 <context>
     <name>CompareFlow</name>
@@ -7248,12 +7604,75 @@
         <source>Download this photo (Enter)</source>
         <translation>[Dõwñlõàd thîs phõtõ (Éñtér)]</translation>
     </message>
+    <message>
+        <source>Incomplete: part of its picture data is missing</source>
+        <translation>[Îñçõmplété: pàrt õf îts pîçtûré dàtà îs mîssîñg]</translation>
+    </message>
+    <message>
+        <source>Incomplete</source>
+        <translation>[Îñçõmplété]</translation>
+    </message>
+    <message>
+        <source>Part of the picture data is missing. Look for another copy of the file.</source>
+        <translation>[Pàrt õf thé pîçtûré dàtà îs mîssîñg. Lõõk fõr àñõthér çõpý õf thé fîlé.]</translation>
+    </message>
 </context>
 <context>
     <name>Filmstrip</name>
     <message>
         <source>, selected to compare</source>
         <translation>[, séléçtéd tõ çõmpàré]</translation>
+    </message>
+</context>
+<context>
+    <name>KeptMarks</name>
+    <message>
+        <source>A file with marks that weren&apos;t saved is damaged, so Glancelot can&apos;t use it. It is still in the settings folder, as “%1”.</source>
+        <translation>[À fîlé wîth màrks thàt wéréñ&apos;t sàvéd îs dàmàgéd, sõ Glàñçélõt çàñ&apos;t ûsé ît. Ît îs stîll îñ thé séttîñgs fõldér, às “%1”.]</translation>
+    </message>
+    <message>
+        <source>Save it now</source>
+        <translation>[Sàvé ît ñõw]</translation>
+    </message>
+    <message>
+        <source>Save them now</source>
+        <translation>[Sàvé thém ñõw]</translation>
+    </message>
+    <message>
+        <source>Save the mark now</source>
+        <translation>[Sàvé thé màrk ñõw]</translation>
+    </message>
+    <message>
+        <source>Save the marks now</source>
+        <translation>[Sàvé thé màrks ñõw]</translation>
+    </message>
+    <message>
+        <source>Glancelot keeps this mark and asks again at the next start.</source>
+        <translation>[Glàñçélõt kééps thîs màrk àñd àsks àgàîñ àt thé ñéxt stàrt.]</translation>
+    </message>
+    <message>
+        <source>Glancelot keeps these marks and asks again at the next start.</source>
+        <translation>[Glàñçélõt kééps thésé màrks àñd àsks àgàîñ àt thé ñéxt stàrt.]</translation>
+    </message>
+    <message>
+        <source>Marks that weren&apos;t saved</source>
+        <translation>[Màrks thàt wéréñ&apos;t sàvéd]</translation>
+    </message>
+    <message>
+        <source>If you discard it, you can&apos;t get it back.</source>
+        <translation>[Îf ýõû dîsçàrd ît, ýõû çàñ&apos;t gét ît bàçk.]</translation>
+    </message>
+    <message>
+        <source>If you discard them, you can&apos;t get them back.</source>
+        <translation>[Îf ýõû dîsçàrd thém, ýõû çàñ&apos;t gét thém bàçk.]</translation>
+    </message>
+    <message>
+        <source>Discard it</source>
+        <translation>[Dîsçàrd ît]</translation>
+    </message>
+    <message>
+        <source>Discard them</source>
+        <translation>[Dîsçàrd thém]</translation>
     </message>
 </context>
 <context>

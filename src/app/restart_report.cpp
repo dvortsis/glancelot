@@ -21,12 +21,17 @@
 #include <QTimer>
 #include <QtConcurrentRun>
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <condition_variable>
 #include <limits>
 #include <mutex>
+#include <set>
 #include <stop_token>
+#include <string>
+#include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace glancelot {
 namespace {
@@ -403,6 +408,66 @@ bool withFolders(const OperationJournal& journal, const journal::OperationSummar
     }
     return true;
 }
+// Photos that an interrupted rename or move parted from their .xmp files. The app lists no .xmp files, so nobody would see it. Asks the disk
+// about the few files in question only, which the check has just done as well. Reads the whole record: what stopped last is at its end.
+struct Apart { QVariantList rows; int notListed{}; };
+Apart apartFrom(const OperationJournal& journal, const journal::OperationSummary& s, const std::stop_token& cancel) {
+    using namespace assets::detail;
+    struct Photo { QString was, now; };
+    std::vector<Photo> photos;
+    std::vector<QString> ratings;                               // .xmp files that didn't go
+    QSet<QString> recorded;                                     // .xmp files
+    QString last;
+    quint32 first = 0;
+    for (;;) {
+        if (cancel.stop_requested()) return {};
+        journal::Status status;
+        const auto page = journal.items(s.id, first, journal::kMaxIntentBatch, &status);
+        for (const auto& item : page) {
+            const QString path = QDir::cleanPath(item.intent.source.path), target = QDir::cleanPath(item.intent.target);
+            const bool done = item.outcome && item.outcome->outcome == journal::Outcome::Done;
+            last.clear();
+            if (item.intent.source.kind == TargetKind::Folder) continue;
+            if (namedAsSidecar(nativePath(path))) { recorded.insert(path); if (!done) ratings.push_back(path); }
+            else if (done && !neverHasSidecar(nativePath(path))) { photos.push_back({path, target}); last = path; }
+        }
+        if (status.code != Code::Ok || page.empty()) break;
+        first = page.back().intent.index + 1;
+    }
+    // The record is written some files ahead. It can end with a photo whose .xmp files are only in the next part.
+    if (!last.isEmpty() && first < s.header.itemCount && s.header.scope != scopeName(assets::Scope::FileOnly) && !namedAsVideo(nativePath(last))) {
+        const QFileInfo photo(last);
+        for (const QString& name : {splitAssetName(photo.fileName(), assets::SidecarStyle::None).stem, photo.fileName()})
+            if (const QString path = photo.path() + QLatin1Char('/') + name + QStringLiteral(".xmp"); !recorded.contains(path)) ratings.push_back(path);
+    }
+    Apart apart;
+    std::unordered_map<std::string, std::vector<std::size_t>> called; // by what they are called, because both lists can be long
+    for (std::size_t i = 0; i < ratings.size(); ++i) called[sidecarKeyOf(nativePath(ratings[i]))].push_back(i);
+    if (called.empty()) return apart;
+    std::set<std::size_t> named;                                // each .xmp file once, with the first photo that it is for
+    for (const Photo& photo : photos) {
+        if (cancel.stop_requested()) return {};
+        const auto was = sidecarKeysOf(nativePath(photo.was)), is = sidecarKeysOf(nativePath(photo.now));
+        std::set<std::size_t> own;                              // in the order of the record
+        for (const std::string& key : was)
+            if (const auto some = called.find(key); some != called.end() && key != is[0] && key != is[1]) own.insert(some->second.begin(), some->second.end());
+        QStringList names;
+        QString where;
+        for (const std::size_t i : own) {
+            const QString& path = ratings[i];
+            if (named.contains(i)) continue;
+            if (copy_safety::presenceOf(path) != copy_safety::Presence::Present || copy_safety::presenceOf(photo.now) != copy_safety::Presence::Present) continue;
+            named.insert(i);
+            names << fileNameOf(path);
+            if (where.isEmpty()) where = path;
+        }
+        if (names.isEmpty()) continue;
+        if (apart.rows.size() >= RestartReport::kMaxApart) { ++apart.notListed; continue; }
+        apart.rows.append(QVariantMap{{"photo", fileNameOf(photo.now)}, {"photoFolder", QDir::toNativeSeparators(QFileInfo(photo.now).path())}, {"ratings", names},
+                                      {"folder", QDir::toNativeSeparators(QFileInfo(where).path())}, {"path", QDir::toNativeSeparators(where)}});
+    }
+    return apart;
+}
 Checked describe(const OperationJournal& journal, const OperationJournal::ReconcileReport& report, const Kept& kept, const Marks& before, const std::stop_token& cancel) {
     constexpr int kMaxPaths = 20;
     Checked checked;
@@ -445,6 +510,13 @@ Checked describe(const OperationJournal& journal, const OperationJournal::Reconc
         operations.append(QVariantMap{{"withFolders", counted && s->done > 0 && s->notStarted > 0 && withFolders(journal, *s, cancel)}, {"kind", listed ? kindName(s->header.kind) : QString()}, {"folder", QDir::toNativeSeparators(folder)},
                                       {"done", listed ? s->done : r.resolvedDone}, {"failed", listed ? s->failed : 0}, {"notStarted", listed ? s->notStarted : r.notStarted},
                                       {"unknown", unknown}, {"unreachable", r.unreachable}, {"unknownPaths", paths}});
+        if (listed && s->done > 0 && s->notStarted + s->failed > 0 && (s->header.kind == journal::Kind::Rename || s->header.kind == journal::Kind::Move))
+            if (const Apart apart = apartFrom(journal, *s, cancel); !apart.rows.isEmpty()) {
+                QVariantMap row = operations.back().toMap();
+                row.insert(QStringLiteral("apart"), apart.rows);
+                row.insert(QStringLiteral("apartNotListed"), apart.notListed);
+                operations.back() = row;
+            }
     }
     checked.report = {{"operationsNotListed", int(interrupted.size()) - int(operations.size())}, {"operations", operations}, {"restored", restored},
                       {"restoredNotListed", std::max(0, allRestored - int(restored.size()))},

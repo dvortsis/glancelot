@@ -14,7 +14,7 @@ namespace glancelot {
 // - Cross-volume moves verify target size/copy before deleting source (META-07).
 // - Pause, resume, and cancel lifecycle controls.
 // - Bounded chunked I/O transfer with real-time byte and item progress.
-// - Collision policies: RenameBoth, Overwrite, Skip.
+// - Collision policies: RenameBoth, Overwrite, Skip, KeepNames.
 // - Clipboard Cut / Copy / Paste routing (Ctrl+X, Ctrl+C, Ctrl+V).
 class CopyMoveService : public QObject {
     Q_OBJECT
@@ -40,7 +40,8 @@ public:
     enum class CollisionPolicy {
         Skip,
         Overwrite,
-        RenameBoth
+        RenameBoth,
+        KeepNames   // only for confirmTransfer: as RenameBoth, but what would only share an .xmp file with another photo keeps its name
     };
     Q_ENUM(CollisionPolicy)
 
@@ -67,8 +68,10 @@ public:
                                        glancelot::CopyMoveService::TransferMode mode,
                                        glancelot::CopyMoveService::CollisionPolicy collision = glancelot::CopyMoveService::CollisionPolicy::RenameBoth);
 
-    // scope: "file" | "asset". Summary as planScoped, plus collisions [{path, target, requestedBy}] and, from B2, replaceFate
+    // scope: "file" | "asset" | "sidecars". Summary as planScoped, plus collisions [{path, target, requestedBy}] and, from B2, replaceFate
     // "trash" | "permanent" per the trash probe. confirmTransfer executes exactly the snapshotted list; one collision policy per plan.
+    // A collision with `sharedWith` has no name that is taken: the files named there would read the same .xmp file. `ratings` names that
+    // file when it isn't the one that comes, and `arriving` is there when they come from different folders in one command (ASSET-GROUP).
     // seen: a SeenFiles (glancelot/seen_files.hpp) of the files the person saw under these paths, or nothing; as in planScoped.
     Q_INVOKABLE quint64 planTransfer(const QStringList& sourcePaths, const QString& destinationDirectory,
                                      glancelot::CopyMoveService::TransferMode mode, const QString& scope, const QVariant& seen = {});

@@ -1,4 +1,5 @@
 #include "sidecar_service.hpp"
+#include "display_text.hpp"
 #include "../core/link_policy.hpp"
 #include "../core/read_target.hpp"
 #include "../worker/sidecar_protocol.hpp"
@@ -991,7 +992,7 @@ private:
         }
         if (failing && result_.note.isEmpty() && !kept_.told.contains(folder)) {
             kept_.told.insert(folder);
-            result_.note = QCoreApplication::translate("Sidecar", "Your change is saved, but the drive reported an error for the folder “%1”. Check the drive, or make a backup of your photos.").arg(QDir::toNativeSeparators(folder));
+            result_.note = QCoreApplication::translate("Sidecar", "Your change is saved, but the drive reported an error for the folder “%1”. Check the drive, or make a backup of your photos.").arg(glancelot::detail::displayName(QDir::toNativeSeparators(folder)));
         }
         targets_[item.target].said = item.said;
         settle(item.target, code, code == Code::Unconfirmed ? why : held ? intent.backupPath : QString());
@@ -1191,6 +1192,7 @@ struct SidecarService::Private {
     const std::shared_ptr<Lane> writes, reads;
     quint64 lastId{};
     QHash<QString, std::vector<std::pair<quint64, xmp::Edit>>> pending; // by photo, oldest first
+    bool finishing{};
     bool saidPending{};                             // what the last writesPendingChanged() was about
 
     void forget(const WriteResult& result) {
@@ -1224,8 +1226,12 @@ SidecarService::~SidecarService() {
     finishQueue();
 }
 void SidecarService::finishQueue() {
+    const auto began = Clock::now();
+    if (!std::exchange(d->finishing, true)) emit finishing();
+    const auto spent = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - began).count();
+    const int ms = d->writes->options.closeMs;
     close(*d->reads, 0);
-    close(*d->writes, d->writes->options.closeMs);
+    close(*d->writes, ms > 0 ? int(std::max<qint64>(ms - spent, 1)) : ms); // who hangs there doesn't add to the wait for the photos' drive
 }
 
 quint64 SidecarService::write(const QStringList& photos, const xmp::Edit& edit) {

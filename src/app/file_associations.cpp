@@ -1,4 +1,5 @@
 #include "file_associations.hpp"
+#include "own_parts.hpp"
 #include <QDesktopServices>
 #include <QOperatingSystemVersion>
 #include <memory>
@@ -59,6 +60,7 @@ bool FileAssociations::openDefaultApps() {
     // Windows 11 can go straight to this app (learn.microsoft.com, "Launch the Default Apps settings page").
     const bool direct = QOperatingSystemVersion::current() >= QOperatingSystemVersion::Windows11;
     const QUrl page(direct ? QStringLiteral("ms-settings:defaultapps?registeredAppUser=Glancelot") : QStringLiteral("ms-settings:defaultapps"));
+    const own_parts::OpeningAProgram opening;
     return opener() ? opener()(page) : QDesktopServices::openUrl(page);
 }
 }

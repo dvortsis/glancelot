@@ -330,8 +330,8 @@ private slots:
         QTest::addColumn<QString>("name"); QTest::addColumn<QByteArray>("bytes"); QTest::addColumn<QString>("reason");
         const QByteArray png = encoded(noise({200, 150}, 1), "PNG"), jpeg = encoded(noise({200, 150}, 2), "JPG");
         QTest::newRow("empty") << "p2.png" << QByteArray() << "This file is empty";
-        QTest::newRow("png cut short") << "p2.png" << png.left(png.size() / 2) << "damaged or incomplete";
-        QTest::newRow("jpeg cut in its header") << "p2.jpg" << jpeg.left(24) << "damaged or incomplete";
+        QTest::newRow("png cut short") << "p2.png" << png.left(png.size() / 2) << "its file ends too early";
+        QTest::newRow("jpeg cut in its header") << "p2.jpg" << jpeg.left(24) << "its size can't be read";
         QTest::newRow("jpeg too wide") << "p2.jpg" << jpegSized(60000, 40000) << "32,768 pixels";
         QTest::newRow("jpeg too many pixels") << "p2.jpg" << jpegSized(20000, 20000) << "too large";
         QTest::newRow("renamed text file") << "p2.png" << QByteArray("just some notes, not a picture") << "wrong extension";

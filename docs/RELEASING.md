@@ -125,7 +125,7 @@ For a release candidate, use `-Suffix '-rc.1'` in place of `-Kind release`, and 
 
 ## Files that a later version reads
 
-Glancelot keeps four kinds of files in its settings folder: `settings.json`, `sessions.json` (the window slots), the recovery checkpoints inside `settings.json`, and the `journal` folder of file operations. Every 1.x version reads what an earlier 1.x version wrote.
+Glancelot keeps six kinds of files in its settings folder: `settings.json`, `sessions.json` (the window slots), the recovery checkpoints inside `settings.json`, the `journal` folder of file operations, `marks-to-save-<n>.json` (marks that couldn't be written; `tests/kept_marks_tests.cpp` has its bytes), and `marks-saved-late` (one time in milliseconds, as digits). Every 1.x version reads what an earlier 1.x version wrote.
 
 - **Only add.** A new key is fine, and a file without it must still work. Never rename or remove a key, give it another meaning or another kind of value, or change the order of an enumeration whose number is stored. Something that can't be done this way is a breaking change.
 - **Keep what you don't know.** A version leaves keys that it doesn't know as they are, because a newer version may have written them.

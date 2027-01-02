@@ -582,12 +582,13 @@ private slots:
             QVERIFY(file.open(QIODevice::ReadWrite) && file.setFileTime(QDateTime::currentDateTime().addSecs(-3600), QFileDevice::FileModificationTime));
         }
         qputenv("GLANCELOT_CONFIG_DIR", place.root.filePath("profile/config").toUtf8());
-        const auto close = qScopeGuard([] { mutation_journal::install(nullptr); qunsetenv("GLANCELOT_CONFIG_DIR"); }); // before its folder goes
+        const auto close = qScopeGuard([] { mutation_journal::install(nullptr); setHiddenItemsListed(false); qunsetenv("GLANCELOT_CONFIG_DIR"); }); // before its folder goes
         QVERIFY(QDir().mkpath(place.root.filePath("profile/config")));
         mutation_journal::install(mutation_journal::adapt(journal::OperationJournal::open(journals, nullptr), journals));
         DirectoryEntryModel grid;
         auto viewer = std::make_unique<ViewerController>();
         file_grid_wiring::followViewer(*viewer, grid);
+        viewer->setHiddenItemsShown(true); // the grid lists the sidecar too
         grid.setActive(true);
         viewer->open(a);
         const auto listed = [&] { return !grid.loading() && grid.count() == 3; };
@@ -653,6 +654,24 @@ private slots:
             QCOMPARE(entriesIn(place.to), all);
             QCOMPARE(bytesOf(place.to + "/a.xmp"), written);
         }
+    }
+    // The .xmp file stays with the file that was meant, and is named with it. So for a file that is in no set, too.
+    void aRefusedFileOfNoSetKeepsItsSidecar_data() { QTest::addColumn<bool>("move"); QTest::newRow("delete") << false; QTest::newRow("move") << true; }
+    void aRefusedFileOfNoSetKeepsItsSidecar() {
+        QFETCH(bool, move);
+        Place place;
+        QVERIFY(place.make({"a.jpg", "b.psd", "b.xmp"}));
+        const QString b = place.file("b.psd");
+        const QVariant seen = shownNow({place.file("a.jpg"), b});
+        QVERIFY(QFile::rename(b, place.away + "/b.psd") && QFile::rename(place.away + "/other.jpg", b));
+        const QStringList paths{place.file("a.jpg"), b};
+        FileOperationService bin(std::make_unique<FakeTrash>(place.bin));
+        CopyMoveService transfer;
+        const auto summary = move ? awaitMap(&transfer, &CopyMoveService::transferPlanReady, [&] { return transfer.planTransfer(paths, place.to, Mode::Move, "sidecars", seen); })
+                                  : awaitMap(&bin, &FileOperationService::planReady, [&] { return bin.planScoped(paths, "grid", "sidecars", seen); });
+        QCOMPARE(said(summary).planned, QStringList{"a.jpg"});
+        QCOMPARE(said(summary).refused, (QMap<QString, QString>{{"b.psd", "anotherFile"}}));
+        QCOMPARE(summary["rejected"].toList().at(0).toMap()["sidecars"].toString(), QString("b.xmp"));
     }
     // Only a sidecar goes by its name, and only while that is a file. Everything else has to be what was shown.
     void onlyASidecarGoesByItsName_data() {
