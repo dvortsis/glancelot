@@ -155,6 +155,32 @@ private slots:
         // Only what is gone from the folder counts as moved.
         QCOMPARE(place.moved.contains("IMG.xmp"), !left.contains("IMG.xmp"));
     }
+    // A video alone and a .psd are in no set. Their .xmp files follow the same rule, without another look at the folder.
+    void filesOfNoSet_data() {
+        QTest::addColumn<QStringList>("refused");
+        QTest::addColumn<QStringList>("left");
+        QTest::newRow("all go") << QStringList{} << QStringList{"art.psd.xmp.bak", "other.txt", "other.xmp"};
+        QTest::newRow("one couldn't go") << QStringList{"clip.mov"} << QStringList{"art.psd.xmp.bak", "clip.mov", "clip.xmp", "other.txt", "other.xmp"};
+    }
+    void filesOfNoSet() {
+        QFETCH(QStringList, refused);
+        QFETCH(QStringList, left);
+        Place place;
+        const QStringList all{"art.psd", "art.psd.xmp", "art.psd.xmp.bak", "clip.mov", "clip.xmp", "other.gif", "other.txt", "other.xmp"};
+        QVERIFY(place.make(all));
+        QVERIFY(place.ask({"art.psd", "clip.mov", "other.gif"}, "sidecars"));
+        QCOMPARE(place.volume.reads.load(), 2);       // what belongs to the files, and what stays: as for photos
+        QVERIFY(!place.plan.contains("otherCompanions"));
+        QCOMPARE(place.companion("other.xmp")["exclusion"].toString(), QString("copied"));
+        QCOMPARE(place.companion("other.xmp")["neededBy"].toString(), QString("other.txt"));
+        place.refuse(refused);
+        QVERIFY(place.go());
+        QCOMPARE(entriesIn(place.from), left);
+        QStringList there{"art.psd", "art.psd.xmp", "clip.mov", "clip.xmp", "other.gif", "other.xmp"};
+        if (!refused.isEmpty()) for (const char* stayed : {"clip.mov", "clip.xmp"}) there.removeAll(stayed);
+        QCOMPARE(entriesIn(place.to), there);
+        QCOMPARE(place.errors.value("clip.xmp"), QString(refused.isEmpty() ? "" : "SidecarKept: clip.mov"));
+    }
     // The record of each item says what was done with it, so that undoing it, and the check after a crash, do the right thing.
     void theJournalTellsACopyFromAMove() {
         Place place;

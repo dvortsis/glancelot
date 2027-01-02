@@ -36,7 +36,7 @@ LookupBackend& activeLookupBackend();
 // assetKeys[i] is the key of included[i]. Members of one group share a key, in either scope. A Derived file left out beside a
 // Raw or Rendered member is a group of its own with its FullName sidecar, so the pair shares a key apart from that group.
 // Anything ungrouped (role Other, a folder, a link, a lone file, or a file whose folder couldn't be read in time) is keyed by
-// its own path. Same reads, budget and cancel as expand(); on cancel the keys are empty.
+// its own path, or with its sidecars if it has any. Same reads, budget and cancel as expand(); on cancel the keys are empty.
 struct KeyedExpansion {
     Expansion expansion;
     std::vector<std::string> assetKeys;

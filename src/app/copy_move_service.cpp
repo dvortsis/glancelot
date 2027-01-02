@@ -1973,7 +1973,7 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
             rest.clear();
             for (const auto& item : expansion.included) if (!item.companion && !refused.contains(item.member.path)) rest.push_back(item.member.path);
         }
-        for (const auto& path : refused) left.photo(path);
+        for (const auto& path : refused) left.photo(path, true);
         leaveSidecars(); // for their names
         plan = buildTransferPlan(rest, destination, mode, scopeName, seen, cancel, left);
         if (plan.cancelled) return plan;

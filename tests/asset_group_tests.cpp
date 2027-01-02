@@ -535,6 +535,90 @@ private slots:
         const auto e = expand({nativeOf(dir.filePath("album.jpg"))}, Scope::Asset, Operation::Trash, nullptr);
         QCOMPARE(included(e), QStringList{"album.jpg"});
         QVERIFY(e.excluded.empty());
+        // A link to a file is in no group, and holds its .xmp file back. So that one goes with it.
+        std::error_code error;
+        touch(dir, "photo.jpg");
+        touch(dir, "link.xmp");
+        fs::create_symlink(nativeOf(dir.filePath("photo.jpg")), nativeOf(dir.filePath("link.jpg")), error);
+        if (error) return; // this machine makes no links
+        QCOMPARE(included(expand({nativeOf(dir.filePath("link.jpg"))}, Scope::Asset, Operation::Trash, nullptr)), (QStringList{"link.jpg", "link.xmp"}));
+    }
+
+    // --- Files in no group (SIDECARS): a video alone, a .psd. What holds a sidecar back takes it along
+    void aFileInNoGroupFindsItsSidecars_data() {
+        QTest::addColumn<QStringList>("files");
+        QTest::addColumn<QStringList>("asked");
+        QTest::addColumn<bool>("sensitive");
+        QTest::addColumn<QStringList>("found");    // in this order, after what was asked for
+        QTest::addColumn<QString>("together");     // which files have one key: the same letter for each, in the order of all that is included
+        const auto row = [](const char* what, const QStringList& files, const QStringList& asked, const QStringList& found, const QString& together, bool sensitive = false) {
+            QTest::newRow(what) << files << asked << sensitive << found << together;
+        };
+        row("a video alone", {"a.mov", "a.xmp", "b.xmp"}, {"a.mov"}, {"a.xmp"}, "aa");
+        row("both names", {"a.psd", "a.psd.xmp", "a.xmp"}, {"a.psd"}, {"a.psd.xmp", "a.xmp"}, "aaa");
+        row("in other letters", {"IMG.psd", "img.XMP"}, {"IMG.psd"}, {"img.XMP"}, "aa");
+        row("in other letters, on a drive that tells them apart", {"IMG.psd", "img.xmp"}, {"IMG.psd"}, {"img.xmp"}, "aa", true);
+        row("the one in the same letters first", {"IMG.psd", "IMG.xmp", "img.xmp"}, {"IMG.psd"}, {"IMG.xmp"}, "aa", true);
+        row("each its own", {"a.psd", "a.psd.xmp", "a.mov", "a.mov.xmp"}, {"a.psd", "a.mov"}, {"a.psd.xmp", "a.mov.xmp"}, "abab");
+        row("two share one", {"a.psd", "a.txt", "a.xmp"}, {"a.psd", "a.txt"}, {"a.xmp"}, "aaa");
+        row("asked for too", {"a.psd", "a.psd.xmp"}, {"a.psd.xmp", "a.psd"}, {}, "aa");
+        row("a name without an ending", {"notes", "notes.xmp", "notes.txt"}, {"notes"}, {"notes.xmp"}, "aa");
+        row("the sidecar of a photo that stays", {"a.psd", "a.CR2", "a.xmp"}, {"a.psd"}, {"a.xmp"}, "aa");
+        row("a set that was asked for has it", {"a.psd", "a.CR2", "a.xmp"}, {"a.psd", "a.CR2"}, {"a.xmp"}, "abb");
+        row("nobody knows whose it is", {"a.psd", "a.CR2", "a.NEF", "a.xmp"}, {"a.psd", "a.CR2"}, {}, "ab");
+        row("an export beside its photo", {"a.tif", "a.CR2", "a.xmp"}, {"a.tif"}, {"a.xmp"}, "aa");
+        row("a file that never has one", {"a.aae", "a.xmp"}, {"a.aae"}, {}, "a");
+        row("the sidecar alone", {"a.psd", "a.xmp"}, {"a.xmp"}, {}, "a");
+        row("a file that is gone", {"b.psd", "a.xmp"}, {"a.psd"}, {}, "a");
+    }
+    void aFileInNoGroupFindsItsSidecars() {
+        QFETCH(QStringList, files);
+        QFETCH(QStringList, asked);
+        QFETCH(bool, sensitive);
+        QFETCH(QStringList, found);
+        QFETCH(QString, together);
+        FakeVolume volume;
+        InstallVolume install(volume);
+        volume.directories[root()] = files;
+        volume.sensitive = sensitive;
+        std::vector<fs::path> requested;
+        for (const QString& file : asked) requested.push_back(root() / assets::detail::nativePath(file));
+        for (const Operation operation : {Operation::Trash, Operation::Copy, Operation::Move}) {
+            volume.reads = volume.stats = 0;
+            const auto keyed = assets::detail::expandWithAssetKeys(requested, Scope::Asset, operation, nullptr);
+            QStringList all = included(keyed.expansion), sidecars;
+            for (const auto& item : keyed.expansion.included) if (item.member.role == Role::Sidecar) sidecars << name(item.member.path);
+            QCOMPARE(all.mid(0, asked.size()), asked);
+            for (const QString& file : asked) sidecars.removeAll(file);
+            QCOMPARE(sidecars, found);
+            QCOMPARE(volume.reads, 1);              // the one that the groups need anyway
+            QCOMPARE(volume.stats, 0);
+            if (QStringList rest = all.mid(asked.size()); rest != found) { // the set's own photos
+                for (const QString& file : found) rest.removeAll(file);
+                for (const QString& file : rest) QVERIFY2(file == "a.CR2", qPrintable(file));
+            }
+            std::map<std::string, QChar> letters;
+            QString keys;
+            for (const std::string& key : keyed.assetKeys) keys += letters.try_emplace(key, QChar('a' + int(letters.size()))).first->second;
+            QCOMPARE(keys, together);
+        }
+        // With only the files themselves, what was found is listed as staying.
+        const auto only = expand(requested, Scope::FileOnly, Operation::Move, nullptr);
+        QCOMPARE(included(only), asked);
+        for (const QString& file : found) QCOMPARE(excluded(only).at(file), Exclusion::NotApplicable);
+    }
+    void sidecarsOfFilesInNoGroupStopAtTheCap() {
+        FakeVolume volume;
+        InstallVolume install(volume);
+        std::vector<fs::path> requested;
+        QStringList files{"a.psd", "a.xmp"};
+        for (std::size_t i = 0; i < kMaxExpandedItems; ++i) files << QString("f%1.psd").arg(i);
+        for (const QString& file : files) if (file != "a.xmp") requested.push_back(root() / assets::detail::nativePath(file));
+        requested.pop_back();
+        volume.directories[root()] = files;
+        const auto e = expand(requested, Scope::Asset, Operation::Copy, nullptr);
+        QCOMPARE(e.included.size(), kMaxExpandedItems);
+        QCOMPARE(excluded(e).at("a.xmp"), Exclusion::LimitReached);
     }
 
     // --- Bounds
@@ -1642,6 +1726,17 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
         QVERIFY(QFile::exists(target.filePath("notes.pdf"))); // skip leaves only what collides
         QCOMPARE(QDir(target.path()).entryList(QDir::Files).size(), 2);
+    }
+    void aFileInNoGroupIsNumberedWithItsSidecars() {
+        QTemporaryDir source, target;
+        const QString psd = touch(source, "art.psd"), txt = touch(source, "art.txt");
+        for (const char* file : {"art.psd.xmp", "art.xmp"}) touch(source, file);
+        touch(target, "art.psd", "another one");
+        CopyMoveService service;
+        QCOMPARE(namesIn(planOf(service, {psd}, target.path(), "sidecars")["targets"].toList(), "renamedTo"), (QStringList{"art (2).psd", "art (2).psd.xmp", "art (2).xmp"}));
+        const QVariantMap both = planOf(service, {psd, txt}, target.path(), "sidecars");
+        QCOMPARE(namesIn(both["targets"].toList(), "renamedTo"), (QStringList{"art (2).psd", "art (2).psd.xmp", "art (2).txt", "art (2).xmp"})); // the two share art.xmp
+        QVERIFY(!both.contains("otherCompanions"));
     }
     void aLeftOutDerivedKeepsItsOwnSidecar() {
         QTemporaryDir source, target;

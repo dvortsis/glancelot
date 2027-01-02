@@ -107,6 +107,13 @@ private slots:
                                              .counted = "1 file and 2 .xmp files", .left = {"a.mov"}, .there = {"a.jpg", "a.jpg.xmp", "a.xmp"}, .said = one});
         add("delete, another file needs it", {.how = "delete", .files = shared, .picked = {"a.jpg"}, .label = kOnly, .second = true, .title = file, .counted = "1 file",
                                               .left = {"a.psd", "a.xmp"}, .there = {"a.jpg"}, .said = one});
+        // Files that are in no set.
+        add("delete, a .psd file", {.how = "delete", .files = {"a.psd", "a.psd.xmp", "a.xmp"}, .picked = {"a.psd"}, .label = kOnly, .second = true, .title = file,
+                                    .counted = "1 file and 2 .xmp files", .left = {}, .there = {"a.psd", "a.psd.xmp", "a.xmp"}, .said = one});
+        add("delete, a .psd file beside its photo", {.how = "delete", .files = shared, .picked = {"a.psd"}, .label = kOnly, .second = true, .title = file, .counted = "1 file",
+                                                     .left = rated, .there = {"a.psd"}, .said = one});
+        add("delete, a video alone, without it", {.how = "delete", .files = {"a.mov", "a.xmp"}, .picked = {"a.mov"}, .label = kOnly, .second = true, .title = file,
+                                                  .counted = "1 file and 1 .xmp file", .choose = "assetScopeFile", .left = {"a.xmp"}, .there = {"a.mov"}, .said = one});
         // With "Show hidden files" on, an .xmp file can be selected as well. Then it is taken as what it is.
         add("delete, the .xmp file by itself", {.how = "delete", .files = rated, .picked = {"a.xmp"}, .label = kOnly, .title = file, .counted = "1 file",
                                                 .left = {"a.jpg"}, .there = {"a.xmp"}, .said = one});
@@ -117,6 +124,9 @@ private slots:
         add("move, three photos", {.how = "move", .files = three, .picked = photos, .left = {}, .there = three});
         add("move, another file needs it", {.how = "move", .files = shared, .picked = {"a.jpg"}, .left = {"a.psd", "a.xmp"}, .there = rated,
                                             .said = QStringLiteral("“a.xmp” was copied and also stays, because another file may need it.")});
+        add("move, a video alone", {.how = "move", .files = {"a.mov", "a.xmp"}, .picked = {"a.mov"}, .left = {}, .there = {"a.mov", "a.xmp"}});
+        add("move, a .psd file beside its photo", {.how = "move", .files = shared, .picked = {"a.psd"}, .left = rated, .there = {"a.psd", "a.xmp"},
+                                                   .said = QStringLiteral("“a.xmp” was copied and also stays, because another file may need it.")});
         add("move, both selected, another file needs it", {.how = "move", .files = shared, .picked = rated, .left = {"a.psd"}, .there = rated});
         add("move, a RAW file with its JPEG", {.how = "move", .files = pair, .picked = {"a.CR2"}, .label = kWithRatings, .title = "Move this item here?",
                                                .left = {"a.jpg"}, .there = {"a.CR2", "a.CR2.xmp"}});
@@ -139,6 +149,9 @@ private slots:
                                                .left = pair, .there = {"a.CR2", "a.CR2.xmp"}});
         add("copy, only the JPEG has one", {.how = "copy", .files = {"a.CR2", "a.jpg", "a.jpg.xmp"}, .picked = {"a.CR2"}, .label = kOnly, .title = "Copy this item here?",
                                             .left = {"a.CR2", "a.jpg", "a.jpg.xmp"}, .there = {"a.CR2"}});
+        add("copy, a video alone", {.how = "copy", .files = {"a.mov", "a.mov.xmp"}, .picked = {"a.mov"}, .left = {"a.mov", "a.mov.xmp"}, .there = {"a.mov", "a.mov.xmp"}});
+        add("copy a .psd file into its own folder", {.how = "double", .files = {"a.psd", "a.psd.xmp"}, .picked = {"a.psd"},
+                                                     .left = {"a (2).psd", "a (2).psd.xmp", "a.psd", "a.psd.xmp"}, .there = {}});
         add("copy into its own folder", {.how = "double", .files = rated, .picked = {"a.jpg"}, .left = {"a (2).jpg", "a (2).xmp", "a.jpg", "a.xmp"}, .there = {}});
     }
     void whatGoesAlong() {

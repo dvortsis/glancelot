@@ -655,6 +655,24 @@ private slots:
             QCOMPARE(bytesOf(place.to + "/a.xmp"), written);
         }
     }
+    // The .xmp file stays with the file that was meant, and is named with it. So for a file that is in no set, too.
+    void aRefusedFileOfNoSetKeepsItsSidecar_data() { QTest::addColumn<bool>("move"); QTest::newRow("delete") << false; QTest::newRow("move") << true; }
+    void aRefusedFileOfNoSetKeepsItsSidecar() {
+        QFETCH(bool, move);
+        Place place;
+        QVERIFY(place.make({"a.jpg", "b.psd", "b.xmp"}));
+        const QString b = place.file("b.psd");
+        const QVariant seen = shownNow({place.file("a.jpg"), b});
+        QVERIFY(QFile::rename(b, place.away + "/b.psd") && QFile::rename(place.away + "/other.jpg", b));
+        const QStringList paths{place.file("a.jpg"), b};
+        FileOperationService bin(std::make_unique<FakeTrash>(place.bin));
+        CopyMoveService transfer;
+        const auto summary = move ? awaitMap(&transfer, &CopyMoveService::transferPlanReady, [&] { return transfer.planTransfer(paths, place.to, Mode::Move, "sidecars", seen); })
+                                  : awaitMap(&bin, &FileOperationService::planReady, [&] { return bin.planScoped(paths, "grid", "sidecars", seen); });
+        QCOMPARE(said(summary).planned, QStringList{"a.jpg"});
+        QCOMPARE(said(summary).refused, (QMap<QString, QString>{{"b.psd", "anotherFile"}}));
+        QCOMPARE(summary["rejected"].toList().at(0).toMap()["sidecars"].toString(), QString("b.xmp"));
+    }
     // Only a sidecar goes by its name, and only while that is a file. Everything else has to be what was shown.
     void onlyASidecarGoesByItsName_data() {
         QTest::addColumn<QString>("command");
