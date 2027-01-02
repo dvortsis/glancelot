@@ -40,6 +40,14 @@ QString byComponent(const QSet<QObject*>& objects) {
     return lines.join(", ");
 }
 
+// An icon of ui/UiIcon.qml, whatever its type is called in the meta-object.
+bool isIcon(const QObject* object) { return object->metaObject()->indexOfProperty("paths") >= 0 && object->metaObject()->indexOfProperty("lineWidth") >= 0; }
+QList<QObject*> animationsOf(const QObject* icon) {
+    QList<QObject*> found;
+    for (QObject* one : icon->findChildren<QObject*>()) if (one->inherits("QQuickAbstractAnimation")) found << one;
+    return found;
+}
+
 // Counts how often the name of a command is asked for, and can give one command another name.
 struct Names final : QTranslator {
     mutable int asked = 0;
@@ -62,7 +70,7 @@ class WindowStartUiTests final : public QObject {
     QTemporaryDir config;
     Names names;
     std::unique_ptr<Harness> h;
-    int askedAtStart = 0, objectsAtStart = 0;
+    int askedAtStart = 0, objectsAtStart = 0, iconsAtStart = 0, idleAnimations = 0;
     QString components;
 private slots:
     void initTestCase() {
@@ -82,6 +90,10 @@ private slots:
             QMutexLocker lock(&liveLock); // nothing goes away meanwhile
             objectsAtStart = int(live.size());
             components = byComponent(live);
+            for (const QObject* object : std::as_const(live)) if (object->thread() == QThread::currentThread() && isIcon(object)) {
+                ++iconsAtStart;
+                if (object->property("name").toString() != "spinner") idleAnimations += int(animationsOf(object).size());
+            }
         }
         qtHookData[QHooks::RemoveQObject] = 0;
         QVERIFY(h->window);
@@ -120,13 +132,38 @@ private slots:
     }
     // Everything that Main.qml declares is made before the window shows, also dialogs that nobody opens. When this is over the limit, look
     // for the component that has grown in the message. Make what a person doesn't see at the start on first use, or raise the limit and say
-    // in the pull request what the objects are for. There were 21,800 before batch 22 and 27,900 with batch 25.
+    // in the pull request what the objects are for. There were 21,800 before batch 22 and 27,900 with batch 25, when every icon still had two animations.
     void theWindowIsMadeOfALimitedNumberOfObjects() {
         constexpr int kMostObjects = 30000;
         const QString found = QStringLiteral("%1 objects, at most %2: %3").arg(objectsAtStart).arg(kMostObjects).arg(components);
         qInfo("%s", qPrintable(found));
         QVERIFY2(objectsAtStart > 10000, qPrintable(found)); // they were counted at all
         QVERIFY2(objectsAtStart <= kMostObjects, qPrintable(found));
+    }
+    // Every icon used to have the two animations of a spinner.
+    void onlyASpinnerHasAnAnimation() {
+        const QString found = QStringLiteral("%1 icons, and those that aren't a spinner have %2 animations").arg(iconsAtStart).arg(idleAnimations);
+        qInfo("%s", qPrintable(found));
+        QVERIFY2(iconsAtStart > 100, qPrintable(found)); // they were counted at all
+        QVERIFY2(idleAnimations == 0, qPrintable(found));
+    }
+    void anIconTurnsWhileItIsASpinner() {
+        QQmlComponent component(&h->engine, QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/UiIcon.qml")));
+        for (const bool first : {false, true}) { // it becomes a spinner, or is one from the start
+            std::unique_ptr<QObject> icon(component.createWithInitialProperties({{"name", first ? "spinner" : "check"}}));
+            QVERIFY2(icon, qPrintable(component.errorString()));
+            const auto running = [&] {
+                const auto all = animationsOf(icon.get());
+                return int(std::count_if(all.begin(), all.end(), [](const QObject* one) { return one->property("running").toBool(); }));
+            };
+            QCOMPARE(running(), first ? 1 : 0);
+            icon->setProperty("name", "spinner"); QCOMPARE(running(), 1);
+            icon->setProperty("visible", false); QCOMPARE(running(), 0);
+            icon->setProperty("visible", true); QCOMPARE(running(), 1);
+            icon->setProperty("name", "check"); QCOMPARE(running(), 0);
+            icon->setProperty("name", "spinner"); QCOMPARE(running(), 1);
+            QCOMPARE(int(animationsOf(icon.get()).size()), 2); // they aren't made again each time
+        }
     }
 };
 QTEST_MAIN(WindowStartUiTests)
