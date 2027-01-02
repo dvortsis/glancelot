@@ -17,6 +17,24 @@ PR 171, head `eae6e318c9c59e78046ea4f87d0f257c539209cf`, merged as `89e800ca` on
 
 All of them ran on January 1, 2027 (the gate's runs until 03:26 UTC on January 2) on the head that was merged. The two halves of the gate ran at the same time for a part of it; [the decision](../../decisions/2027-01-01-both-gate-machines.md) compares the times with batch 20. In the files of the Windows gate, `<temp>` and `<runner>` stand for the temporary folder and the runner's folder, and `<file>` for the encoded part of a thumbnail's address.
 
+## What the numbers count, and the times
+
+133, 130 and 131 are test programs. The totals of passed, failed and skipped further down are test functions, from the QTest result files; for the Windows gate there are 118 such files, so they don't cover all 133 programs.
+
+Over the programs that both batches have, without the 7 speed-test programs, the sum of the test times is 1.020 times batch 20's on Windows (122 programs) and 1.026 times on Linux (119). The speed-test programs, each against batch 20:
+
+| Program | Windows | Linux |
+| --- | --- | --- |
+| `fs_watch_budget` | 1.03 | 0.97 |
+| `folder_grid` | 1.06 | 1.03 |
+| `fs_watch` | 0.98 | 1.02 |
+| `input_ui` | 1.03 | 1.00 |
+| `window_slots` | 1.00 | 0.98 |
+| `recovery_controller` | 1.00 | 0.99 |
+| `cache` | 1.07 | 0.99 |
+
+The seconds are in [the decision](../../decisions/2027-01-01-both-gate-machines.md).
+
 ## Before the gate
 
 | Head | Run | Result |

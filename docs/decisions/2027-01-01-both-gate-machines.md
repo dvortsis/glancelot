@@ -23,7 +23,7 @@ The trial goes on with the next batches.
 
 ## Second result
 
-Batch 21's gate ([evidence](../verification/integrate-21-2027-01-01/README.md)) passed without a retry, compared with [batch 20](../verification/integrate-20-2027-01-01/README.md). The processors were given to the two machines at 22:03:07 UTC on January 1 (Windows cores 1-4, Linux 5-7). The Windows half of both gates started after that: at 22:22 UTC (batch 20) and 00:34 UTC on January 2 (batch 21).
+Batch 21's gate ([evidence](../verification/integrate-21-2027-01-01/README.md)) passed without a retry, compared with [batch 20](../verification/integrate-20-2027-01-01/README.md). The processors were given to the two machines at 22:03:07 UTC on January 1 (Windows cores 1-4, Linux 5-7). Both gates ran after that: batch 20's started at 22:22 UTC, batch 21's at 00:34 UTC on January 2.
 
 The halves ran side by side for 56 minutes, from 01:51 to 02:46 UTC. While the Windows half ran, the Linux machine first ran a test run of another batch, and then this gate's Linux half. From 02:50 UTC the Windows machine built another job while the Linux half went on.
 
