@@ -1,4 +1,5 @@
 #include "glancelot/copy_move_service.hpp"
+#include "../core/link_policy.hpp"
 #include "../core/read_target.hpp"
 #include "name_guard.hpp"
 #include "shared_file_read.hpp"
@@ -27,6 +28,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstddef>
+#include <cstring>
 #include <filesystem>
 #include <map>
 #include <system_error>
@@ -36,6 +38,7 @@
 
 #ifdef Q_OS_WIN
 #include <windows.h>
+#include <winioctl.h>
 #include <aclapi.h>
 #include <fcntl.h>
 #include <io.h>
@@ -53,6 +56,7 @@
 #include <unistd.h>
 #ifdef Q_OS_LINUX
 #include <sys/syscall.h>
+#include <sys/vfs.h>
 #endif
 #endif
 
@@ -327,9 +331,16 @@ bool isShortcut(const QFileInfo& info) {
 #endif
 }
 
-// Whether `info` is a link to a folder: a symbolic link, a junction or a mounted folder.
+// Whether `info` is a link to a folder: a symbolic link, a junction, a mounted folder or any other name for a folder elsewhere. A folder
+// that a cloud service keeps is none.
 bool isFolderLink(const QFileInfo& info) {
-    return !isShortcut(info) && info.isDir() && (info.isSymbolicLink() || info.isJunction());
+    if (isShortcut(info) || !info.isDir()) return false;
+    if (info.isSymbolicLink() || info.isJunction()) return true;
+#ifdef Q_OS_WIN
+    return glancelot::detail::leadsElsewhere(std::filesystem::path(winPath(info.absoluteFilePath())));
+#else
+    return false;
+#endif
 }
 
 // Whether the worker goes through the contents of `info`: a folder, or a junction to one, but not a symbolic link.
@@ -707,6 +718,12 @@ FileIdentityMatch compareIdentities(const FileIdentity& a, const FileIdentity& b
 }
 #endif
 
+// `state` of the file at `path`, as a test may make its volume give it.
+FileState asKept(FileState state, const QString& path) {
+    if (looksWithoutChangeTime(path)) state.changed = 0;
+    return state;
+}
+
 #ifdef Q_OS_WIN
 FileState stateOf(HANDLE handle) {
     BY_HANDLE_FILE_INFORMATION info{};
@@ -722,15 +739,12 @@ FileState stateOf(HANDLE handle) {
 FileState stateOf(const QString& path) {
     if (injectFault(FaultPoint::ReadState, path, 0)) return {};
     const HANDLE handle = openForIdentity(path);
-    const FileState state = stateOf(handle);
+    const FileState state = asKept(stateOf(handle), path);
     if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle);
     return state;
 }
 #else
-FileState stateOf(const QString& path) {
-    if (injectFault(FaultPoint::ReadState, path, 0)) return {};
-    struct stat info {};
-    if (::stat(QFile::encodeName(path).constData(), &info) != 0) return {};
+FileState stateFrom(const struct stat& info) {
 #ifdef Q_OS_DARWIN
     const timespec& modified = info.st_mtimespec;
     const timespec& changed = info.st_ctimespec;
@@ -741,7 +755,134 @@ FileState stateOf(const QString& path) {
     return {true, quint64(info.st_dev), quint64(info.st_ino), qint64(info.st_size),
             qint64(modified.tv_sec) * 1000000000 + modified.tv_nsec, qint64(changed.tv_sec) * 1000000000 + changed.tv_nsec, !(info.st_mode & S_IWUSR)};
 }
+FileState stateOf(const QString& path) {
+    if (injectFault(FaultPoint::ReadState, path, 0)) return {};
+    struct stat info {};
+    return ::stat(QFile::encodeName(path).constData(), &info) == 0 ? asKept(stateFrom(info), path) : FileState{};
+}
+FileState stateOf(int file) { // of an ordinary file only
+    struct stat info {};
+    return file >= 0 && ::fstat(file, &info) == 0 && S_ISREG(info.st_mode) ? stateFrom(info) : FileState{};
+}
 #endif
+
+FileState stateOf(const QFile& file, const QString& path) { // an open one
+    const int handle = file.handle();
+    if (handle < 0) return {};
+#ifdef Q_OS_WIN
+    return asKept(stateOf(reinterpret_cast<HANDLE>(_get_osfhandle(handle))), path);
+#else
+    return asKept(stateOf(handle), path);
+#endif
+}
+
+#ifdef Q_OS_WIN
+struct FileSystem {
+    wchar_t name[MAX_PATH + 1]{}; // empty: it couldn't be read
+    bool remote{false};
+    bool is(const wchar_t* other) const { return _wcsicmp(name, other) == 0; }
+};
+FileSystem fileSystemOf(const QString& path) {
+    FileSystem found;
+    const HANDLE handle = openForIdentity(path);
+    if (handle == INVALID_HANDLE_VALUE) return found;
+    if (!GetVolumeInformationByHandleW(handle, nullptr, 0, nullptr, nullptr, nullptr, found.name, MAX_PATH + 1)) found.name[0] = L'\0';
+    FILE_REMOTE_PROTOCOL_INFO server{};
+    found.remote = GetFileInformationByHandleEx(handle, FileRemoteProtocolInfo, &server, sizeof(server));
+    CloseHandle(handle);
+    return found;
+}
+#endif
+
+// Whether the volume `path` is on keeps a change time of its own for each file, as FAT and exFAT don't. Only file systems known to keep
+// one count. A server may have any file system behind it, so there `state`, the file's own, has to show that the two times are kept apart.
+bool keepsChangeTime(const QString& path, const FileState& state) {
+    if (state.changed == 0) return false;
+    const bool apart = state.changed != state.modified;
+#ifdef Q_OS_WIN
+    const FileSystem on = fileSystemOf(path);
+    return (apart || !on.remote) && (on.is(L"NTFS") || on.is(L"ReFS"));
+#elif defined(Q_OS_LINUX)
+    struct statfs info {};
+    if (::statfs(QFile::encodeName(path).constData(), &info) != 0) return false;
+    switch (quint32(info.f_type)) {
+    case 0xEF53:     // ext2, ext3, ext4
+    case 0x58465342: // XFS
+    case 0x9123683E: // Btrfs
+    case 0xCA451A4E: // bcachefs
+    case 0xF2F52010: // F2FS
+    case 0x2FC12FC1: // ZFS
+    case 0x01021994: // tmpfs
+    case 0x794C7630: // overlayfs
+    case 0x7366746E: // NTFS
+        return true;
+    case 0x6969:     // NFS
+    case 0xFF534D42: // SMB
+    case 0xFE534D42:
+        return apart;
+    default: return false;
+    }
+#else
+    Q_UNUSED(path) Q_UNUSED(apart)
+    return false;
+#endif
+}
+
+#ifdef Q_OS_WIN
+// Whether the volume `path` is on can name the disk it is on. Asked without any access to it, so it needs no rights.
+bool namesItsDisk(const QString& path) {
+    const HANDLE file = openForIdentity(path);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    std::wstring name(32768, L'\0'); // \\?\Volume{...}\ and the path on it
+    const DWORD length = GetFinalPathNameByHandleW(file, name.data(), DWORD(name.size()), FILE_NAME_OPENED | VOLUME_NAME_GUID);
+    CloseHandle(file);
+    const auto end = length > 0 && length < name.size() ? name.find(L'}') : std::wstring::npos;
+    if (end == std::wstring::npos) return false;
+    name.resize(end + 1); // without the backslash: the volume, not its top folder
+    const HANDLE volume = CreateFileW(name.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (volume == INVALID_HANDLE_VALUE) return false;
+    STORAGE_DEVICE_NUMBER disk{};
+    DWORD size = 0;
+    const bool named = DeviceIoControl(volume, IOCTL_STORAGE_GET_DEVICE_NUMBER, nullptr, 0, &disk, sizeof(disk), &size, nullptr) && disk.DeviceType == FILE_DEVICE_DISK;
+    CloseHandle(volume);
+    return named;
+}
+#endif
+// Opens a source so that nobody can write to it until `file` is closed; reading it stays possible. Only on a volume that calls its file
+// system FAT, FAT32 or exFAT, isn't on a server, and can name its disk: behind a server or another driver, a file can change without Windows
+// being asked. That is what the volume says of itself; it doesn't prove whose driver runs it. False when the source can't be had, for one
+// because another program has it open for writing.
+bool openHeld([[maybe_unused]] QFile& file, [[maybe_unused]] const QString& path) {
+#ifdef Q_OS_WIN
+    const FileSystem on = fileSystemOf(path);
+    if (!looksWithoutChangeTime(path) && (on.remote || !(on.is(L"FAT") || on.is(L"FAT32") || on.is(L"exFAT")) || !namesItsDisk(path))) return false;
+    const HANDLE handle = CreateFileW(winPath(path).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) return false;
+    const int descriptor = _open_osfhandle(reinterpret_cast<intptr_t>(handle), _O_RDONLY | _O_BINARY | _O_NOINHERIT);
+    if (descriptor < 0) CloseHandle(handle);
+    else if (file.open(descriptor, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle)) return true;
+    else _close(descriptor);
+#endif
+    return false;
+}
+// Notices when a held source went unread for long, as in a pause or while the computer slept: its card could have been away meanwhile.
+class Rest {
+public:
+    void ends() {
+        const quint64 now = clock();
+        tooLong_ = tooLong_ || qint64(now - last_) > heldRestLimitForTesting.load();
+        last_ = now;
+    }
+    bool tooLong() const { return tooLong_; }
+private:
+#ifdef Q_OS_WIN
+    static quint64 clock() { return GetTickCount64(); } // goes on while the computer sleeps
+#else
+    static quint64 clock() { return 0; }                // nothing is held
+#endif
+    quint64 last_{clock()};
+    bool tooLong_{false};
+};
 
 // The size of the file `info` names; for a shortcut, its own.
 qint64 sizeOf(const QFileInfo& info) { return isShortcut(info) ? stateOf(info.absoluteFilePath()).size : info.size(); }
@@ -808,42 +949,116 @@ Condition conditionOf(const QString& path, const Recorded& before) {
     return !before.parent.known || parent.sameItem(before.parent) ? Condition::Changed : Condition::Unknown;
 }
 
+// How the contents of a source are compared with the copy made of it.
+struct Recheck {
+    QString copy;               // empty: they aren't compared
+    bool always{false};         // the source's volume keeps no change time
+    std::function<bool()> goOn; // asked before each read; false ends it, and nothing is known then
+};
+// Compares what `read` gives, the source from its start, with the copy. Unknown when either can't be read to its end.
+Condition compareWithCopy(const QString& source, const Recheck& recheck, const std::function<qint64(char*, qint64)>& read) {
+    QFile copy;
+    if (!glancelot::detail::openSharedRead(copy, recheck.copy)) return Condition::Unknown;
+    constexpr qint64 kPart = 256 * 1024;
+    const auto one = std::make_unique<char[]>(kPart), other = std::make_unique<char[]>(kPart);
+    for (qint64 compared = 0;;) {
+        if (injectFault(FaultPoint::ReadAgain, source, compared) || (recheck.goOn && !recheck.goOn())) return Condition::Unknown;
+        const qint64 size = read(one.get(), kPart);
+        if (size < 0) return Condition::Unknown;
+        const qint64 copied = copy.read(other.get(), size > 0 ? size : 1); // at the end of one, the other ends too
+        if (copied < 0) return Condition::Unknown;
+        if (copied != size || std::memcmp(one.get(), other.get(), std::size_t(size)) != 0) return Condition::Changed;
+        if (size == 0) return Condition::Unchanged;
+        compared += size;
+    }
+}
+Condition compareWithCopy(const QString& source, const Recheck& recheck) {
+    QFile file;
+    if (!glancelot::detail::openSharedRead(file, source)) return Condition::Unknown;
+    return compareWithCopy(source, recheck, [&file](char* to, qint64 most) { return file.read(to, most); });
+}
+// What can be said about a source now, when its contents have to be compared as well.
+Condition conditionOf(const QString& source, const Recorded& before, const Recheck& recheck) {
+    const Condition now = conditionOf(source, before);
+    if (now != Condition::Unchanged || recheck.copy.isEmpty()) return now;
+    const Condition compared = compareWithCopy(source, recheck);
+    return compared == Condition::Unchanged ? conditionOf(source, before) : compared; // the times once more: reading takes a while
+}
+
+// Whether a program has the file open for writing. Windows may move a file's times only when that program closes it, elsewhere they move
+// with each write.
+bool isOpenForWriting([[maybe_unused]] const QString& path) {
+#ifdef Q_OS_WIN
+    const HANDLE file = CreateFileW(winPath(path).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return GetLastError() == ERROR_SHARING_VIOLATION;
+    CloseHandle(file);
+#endif
+    return false;
+}
+
+// Compares a source that was read to its end with `opened`, its state before the first read, through the handle it was read with. When only
+// its change time moved, its contents decide: a new name, an attribute, or a cloud service that fetched the file moves that time too, and
+// the copy is as good as before.
+Condition conditionAfterReading(QFile& file, const QString& path, const FileState& opened, const Recheck& recheck) {
+    if (injectFault(FaultPoint::LastLook, path, opened.size)) return Condition::Unknown;
+    const bool busy = isOpenForWriting(path); // asked first: once nobody has it open any more, the times have moved
+    const FileState now = stateOf(file, path);
+    if (!now.known || !opened.known) return Condition::Unknown;
+    if (!now.sameContents(opened)) return Condition::Changed;
+    if (now.changed == opened.changed && !busy) return Condition::Unchanged;
+    if (!file.seek(0)) return Condition::Unknown;
+    const Condition compared = compareWithCopy(path, recheck, [&file](char* to, qint64 most) { return file.read(to, most); });
+    if (compared != Condition::Unchanged) return compared;
+    const FileState last = stateOf(file, path);
+    return !last.known ? Condition::Unknown : last.sameContents(opened) ? Condition::Unchanged : Condition::Changed;
+}
+
 // Removes `path` only while it is still the file `before` describes: a move's source, so an edit made during the copy is never
-// lost, or a copy of ours that is taken back.
+// lost, or a copy of ours that is taken back. With `recheck`, a source can be compared with its copy as well.
 enum class Removal {
     Removed, // or proven gone: then a move's copy may be the only one left, and stays
     Changed,
     Kept,    // unchanged, but it couldn't be removed
     Unknown, // nothing was removed, and nothing can be said about it
 };
-Removal removeIfUnchanged(const QString& source, const Recorded& before) {
+Removal removeIfUnchanged(const QString& source, const Recorded& before, const Recheck& recheck = {}) {
     const FileState& copied = before.item;
 #ifdef Q_OS_WIN
     // Checked and removed through one handle that lets nobody else write, so nothing can change in between. It opens a link
     // itself, not what the link points to.
     const HANDLE handle = injectFault(FaultPoint::ReadState, source, 0) ? INVALID_HANDLE_VALUE
-        : CreateFileW(winPath(source).c_str(), DELETE | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
-                      OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        : CreateFileW(winPath(source).c_str(), DELETE | FILE_READ_ATTRIBUTES | (recheck.always ? GENERIC_READ : 0), FILE_SHARE_READ | FILE_SHARE_DELETE,
+                      nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     const bool opened = handle != INVALID_HANDLE_VALUE;
+    const bool busy = !opened && GetLastError() == ERROR_SHARING_VIOLATION;
     if (opened) {
         BY_HANDLE_FILE_INFORMATION info{};
         const bool link = !GetFileInformationByHandle(handle, &info) || (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT);
-        const bool same = stateOf(handle) == copied;
+        const bool same = asKept(stateOf(handle), source) == copied;
+        const bool compare = !link && same && copied.known && recheck.always;
+        const Condition compared = !compare ? Condition::Unchanged : compareWithCopy(source, recheck, [handle](char* to, qint64 most) {
+            DWORD size = 0;
+            return ReadFile(handle, to, DWORD(most), &size, nullptr) ? qint64(size) : qint64(-1);
+        });
         // POSIX semantics free the name at once, as DeleteFileW does, even while an indexer or a virus scanner still has the
         // file open; otherwise its folder couldn't be removed. A volume without them gets the older form.
         // A read-only file goes too, as in a rename: the user asked to move it, and its copy is read-only again.
         FILE_DISPOSITION_INFO_EX atOnce{FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS | FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE};
         FILE_DISPOSITION_INFO onClose{TRUE};
-        const bool removed = !link && same && copied.known
+        const bool removed = !link && same && copied.known && compared == Condition::Unchanged
             && (SetFileInformationByHandle(handle, FileDispositionInfoEx, &atOnce, sizeof(atOnce))
                 || SetFileInformationByHandle(handle, FileDispositionInfo, &onClose, sizeof(onClose)));
         CloseHandle(handle);
         if (removed) return Removal::Removed;
+        if (compared == Condition::Changed) return Removal::Changed;
+        if (compared == Condition::Unknown) return Removal::Unknown;
+        // It can't be removed through the handle it was compared through, so it stays.
+        if (compare) return conditionOf(source, before) == Condition::Unknown ? Removal::Unknown : Removal::Kept; // the drive may have gone away
     }
 #else
-    constexpr bool opened = true;
+    constexpr bool opened = true, busy = false;
 #endif
-    Condition now = conditionOf(source, before);
+    Condition now = recheck.always || busy ? conditionOf(source, before, recheck) : conditionOf(source, before);
     if (now == Condition::Unchanged && opened) { // not opened: another program has it open for writing, or it can't be deleted
         if (QFile::remove(source)) return Removal::Removed;
         now = conditionOf(source, before); // it may have failed because the drive went away
@@ -1391,19 +1606,6 @@ bool isOld(HANDLE file) {
     return newest > 0 && QDateTime::currentMSecsSinceEpoch() + sweepClockAheadForTesting.load() - (newest / 10000 - 11644473600000) >= kLeftoverAgeMs;
 }
 #else
-FileState stateOf(int file) {
-    struct stat info {};
-    if (file < 0 || ::fstat(file, &info) != 0 || !S_ISREG(info.st_mode)) return {};
-#ifdef Q_OS_DARWIN
-    const timespec& modified = info.st_mtimespec;
-    const timespec& changed = info.st_ctimespec;
-#else
-    const timespec& modified = info.st_mtim;
-    const timespec& changed = info.st_ctim;
-#endif
-    return {true, quint64(info.st_dev), quint64(info.st_ino), qint64(info.st_size), qint64(modified.tv_sec) * 1000000000 + modified.tv_nsec,
-            qint64(changed.tv_sec) * 1000000000 + changed.tv_nsec, !(info.st_mode & S_IWUSR)};
-}
 bool isOld(const FileState& state) {
     return state.known && state.changed > 0 && QDateTime::currentMSecsSinceEpoch() + sweepClockAheadForTesting.load() - state.changed / 1000000 >= kLeftoverAgeMs;
 }
@@ -1521,7 +1723,7 @@ void collectStats(const QString& path, bool move, int& itemCount, qint64& byteCo
 
     ++itemCount;
     pathBytes += mutation_journal::pathBytes(path);
-    if (move && copy_safety::isFolderLink(info)) return; // moved as a link or left where it is, never entered
+    if ((move || !entered.empty()) && copy_safety::isFolderLink(info)) return; // moved as a link or left where it is, never entered
     if (!copy_safety::entersFolder(info)) {
         byteCount += copy_safety::sizeOf(info);
         return;
@@ -2263,12 +2465,15 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             };
             // A move never takes files out of a linked folder: a link that couldn't be renamed stays where it is. In a folder
             // being moved that isn't a failure of the folder, which then stays, with its warning, because the link is in it.
+            // A copy doesn't follow a link inside a folder either, and the folder is copied without it. Only a link that was picked itself is.
             const auto keepLink = [&] {
-                fail(QStringLiteral("LinkKept: a link to a folder is not moved file by file."));
+                fail(mode == TransferMode::Move ? QStringLiteral("LinkKept: a link to a folder is not moved file by file.")
+                                                : QStringLiteral("LinkKept: a link inside a copied folder is not followed."));
                 return !entered.empty();
             };
             // The original, or what it links to, couldn't be reached or read. That says nothing about whether it is still there.
             const QString unreadable = QStringLiteral("Unreadable: it couldn't be checked.");
+            const QString notComparable = QStringLiteral("Unreadable: it couldn't be compared with its copy."); // whichever of the two it was
             const QString brokenLink = QStringLiteral("BrokenLink: what this link points to no longer exists.");
             const auto linkIsBroken = [&] {
                 const QString pointsTo = srcInfo.isJunction() ? srcInfo.junctionTarget() : srcInfo.symLinkTarget();
@@ -2279,10 +2484,14 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 return fail(copy_safety::presenceOf(src) == copy_safety::Presence::Gone ? QStringLiteral("Missing: it no longer exists.") : unreadable);
             }
             const QString destinationChanged = QStringLiteral("DestinationChanged: skipped because the destination changed after you confirmed.");
-            const QString sourceChanged = QStringLiteral("Changed: it changed while it was being moved, so it was left in place.");
-            const QString changedCopyLeft = QStringLiteral("ChangedCopyLeft: it changed while it was being moved, so it was left in place. An older copy may be in the destination.");
+            const QString sourceChanged = mode == TransferMode::Move ? QStringLiteral("Changed: it changed while it was being moved, so it was left in place.")
+                                                                     : QStringLiteral("Changed: it changed while it was being copied, so it was not copied.");
+            const QString changedCopyLeft = mode == TransferMode::Move ? QStringLiteral("ChangedCopyLeft: it changed while it was being moved, so it was left in place. An older copy may be in the destination.")
+                                                                       : QStringLiteral("ChangedCopyLeft: it changed while it was being copied, and the unfinished copy could not be removed.");
             // Nothing was removed: the copy couldn't be read, or isn't the one that was made, or it may be the only one left.
             const QString copyUnconfirmed = QStringLiteral("CopyUnconfirmed: the copy could not be confirmed. Source and copy were not removed.");
+
+            if (mode == TransferMode::Copy && !entered.empty() && copy_safety::isFolderLink(srcInfo)) return keepLink();
 
             // Collision check
             if (planned) {
@@ -2502,11 +2711,22 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 const auto now = copy_safety::conditionOf(src, before);
                 return now == copy_safety::Condition::Unchanged || now == copy_safety::Condition::Changed;
             };
+            // A move from a drive without a change time holds its source from before the first read until it is removed, where that can be
+            // had. Then nobody can have changed it, and it isn't read again.
+            const bool noChangeTime = mode == TransferMode::Move && !copy_safety::keepsChangeTime(src, sourceState);
             QFile srcFile(src);
-            if (!(proven ? glancelot::detail::openSharedRead(srcFile, src) : srcFile.open(QIODevice::ReadOnly))) return fail(sourceIsThere() ? QStringLiteral("Cannot open source file.") : unreadable);
+            const bool held = noChangeTime && copy_safety::openHeld(srcFile, src);
+            copy_safety::Rest rest;
+            const auto untouched = [&] { // and still the file that has the name, by its number
+                if (!held) return false;
+                rest.ends();
+                return !rest.tooLong() && sourceState.file != 0 && copy_safety::stateOf(srcFile, src) == sourceState;
+            };
+            if (!held && !(proven ? glancelot::detail::openSharedRead(srcFile, src) : srcFile.open(QIODevice::ReadOnly))) return fail(sourceIsThere() ? QStringLiteral("Cannot open source file.") : unreadable);
 
             if (proven && !isPlanned(srcFile, *confirmed, sourceState)) return fail(QStringLiteral("Changed: it isn't the file you confirmed."));
 
+            const copy_safety::FileState opened = copy_safety::stateOf(srcFile, src); // a copy compares it after the last read
             const QDateTime modified = srcFile.fileTime(QFileDevice::FileModificationTime);
 
             // Copied into a temporary beside the target, so that nothing unfinished ever has the target's name, not even after a
@@ -2565,6 +2785,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                     copyFailed = true;
                     break;
                 }
+                rest.ends();
                 const qint64 bytesRead = srcFile.read(buffer.get(), ChunkSize);
                 if (bytesRead < 0) {
                     copyFailed = true;
@@ -2665,15 +2886,42 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                                   : QStringLiteral("Interrupted: the source could not be checked. The unfinished copy was removed."));
             };
 
+            // Reading a large file again takes time too, so it can be paused and cancelled.
+            bool stoppedComparing = false;
+            const auto goOnComparing = [&] {
+                while (state->paused.load() && !state->cancelled.load()) QThread::msleep(50);
+                return !(stoppedComparing = state->cancelled.load());
+            };
+            const QString checking = QStringLiteral("Checking %1...").arg(targetName);
+            // A copy compares its source at the end, before it is saved and gets its name. A move does so before it
+            // replaces a file, and right before its source goes.
+            if (mode == TransferMode::Copy && complete && !state->cancelled.load()) {
+                const auto compareOn = [&, said = false]() mutable { // only asked when the contents have to be compared
+                    if (!std::exchange(said, true)) state->updateStatus(targetName, checking);
+                    return goOnComparing();
+                };
+                const auto now = copy_safety::conditionAfterReading(srcFile, src, opened, {temporary->path(), false, compareOn});
+                if (now != copy_safety::Condition::Unchanged && !state->cancelled.load()) {
+                    srcFile.close();
+                    return takeBack(now == copy_safety::Condition::Changed ? sourceChanged : notComparable);
+                }
+            }
+
             if (replaceTarget) {
                 const bool synced = !state->cancelled.load() && isSaved(saveContents());
                 destFile->close();
-                srcFile.close();
+                if (!held) srcFile.close();
 
-                // For a move, checked here too: once the target is replaced, an outdated copy can't be taken back.
-                // A source that is gone or can't be read doesn't stop it: the copy is good, and may be the only one left.
-                const bool changed = mode == TransferMode::Move && copy_safety::conditionOf(src, before) == copy_safety::Condition::Changed;
-                const bool verified = synced && !state->cancelled.load() && !changed
+                // For a move, checked here too: once the target is replaced, an outdated copy can't be taken back. When the contents had
+                // to be compared and couldn't be, nothing is replaced. Otherwise a source that is gone or can't be read doesn't stop
+                // it: the copy is good, and may be the only one left.
+                const bool compare = mode == TransferMode::Move && synced && !state->cancelled.load() && ((noChangeTime && !untouched()) || copy_safety::isOpenForWriting(src));
+                if (compare) state->updateStatus(targetName, checking);
+                const auto now = mode != TransferMode::Move ? copy_safety::Condition::Unchanged
+                    : compare ? copy_safety::conditionOf(src, before, {writePath, noChangeTime, goOnComparing}) : copy_safety::conditionOf(src, before);
+                const bool changed = now == copy_safety::Condition::Changed;
+                const bool notCompared = compare && !changed && now != copy_safety::Condition::Unchanged;
+                const bool verified = synced && !state->cancelled.load() && !changed && !notCompared
                     && complete && copy_safety::stateOf(writePath).size == sourceState.size;
                 QString replaceError;
                 bool originalDisplaced = false;
@@ -2695,6 +2943,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                         : !verified
                         ? (state->cancelled.load() ? QStringLiteral("Cancelled: stopped before it finished. Source and destination preserved.")
                            : changed                 ? sourceChanged
+                           : notCompared             ? notComparable
                            : stopWhy == cannotConfirm ? cannotConfirm
                            : gaveUp || (complete && !synced) ? QStringLiteral("Could not save the copy to disk. Source and destination preserved.")
                                                      : QStringLiteral("Copy verification failed. Source and destination preserved."))
@@ -2714,7 +2963,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 // On the device, not only in the system's cache, before anything says that it is done: a move deletes its source next, and
                 // after a copy the user may erase the card it came from.
                 const bool synced = !state->cancelled.load() && isSaved(saveContents());
-                srcFile.close();
+                if (!held) srcFile.close();
 
                 // Verification (META-07). Whatever fails before the copy has its name leaves nothing in the destination.
                 const QString mismatch = QStringLiteral("Copy verification failed. Source preserved.");
@@ -2767,22 +3016,31 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 // The source goes only while the copy that replaces it was just seen, whole.
                 if (copyState.size != sourceState.size || !copy_safety::stateOf(destPath).sameContents(copyState)) return fail(copyUnconfirmed);
                 const QString sourceUnknown = QStringLiteral("SourceUnknown: copied successfully, but the original source could not be checked.");
+                const QString stopped = QStringLiteral("Cancelled: stopped before it finished. Source preserved."); // while it was compared
+                const bool sure = untouched();
+                const copy_safety::Recheck recheck{sure ? QString() : destPath, noChangeTime && !sure, goOnComparing};
+                if (recheck.always) state->updateStatus(targetName, checking);
                 if (match == copy_safety::FileIdentityMatch::Unknown) {
-                    const auto now = copy_safety::conditionOf(src, before);
+                    const auto now = recheck.always || copy_safety::isOpenForWriting(src) ? copy_safety::conditionOf(src, before, recheck) : copy_safety::conditionOf(src, before);
+                    if (now == copy_safety::Condition::Changed) return replaceTarget ? fail(changedCopyLeft) : takeBack(sourceChanged);
+                    if (now == copy_safety::Condition::Unknown && stoppedComparing && !replaceTarget) return takeBack(stopped);
                     if (now == copy_safety::Condition::Unknown) warning = sourceUnknown;
                     else if (now != copy_safety::Condition::Gone) {
                         warning = QStringLiteral("SourceKept: copied successfully, but the original source was kept because it could not be confirmed as a separate file.");
                     }
                 } else {
-                    switch (refused ? copy_safety::Removal::Kept : copy_safety::removeIfUnchanged(src, before)) {
-                    case copy_safety::Removal::Removed: break;
+                    switch (refused ? copy_safety::Removal::Kept : copy_safety::removeIfUnchanged(src, before, recheck)) {
+                    case copy_safety::Removal::Removed: srcFile.close(); break; // a held one keeps its name until then
                     case copy_safety::Removal::Changed:
                         // Ours is older than the source now. A replaced target can't be put back, so there it stays.
                         return replaceTarget ? fail(changedCopyLeft) : takeBack(sourceChanged);
                     case copy_safety::Removal::Kept:
                         warning = QStringLiteral("SourceKept: copied successfully, but could not delete original source.");
                         break;
-                    case copy_safety::Removal::Unknown: warning = sourceUnknown; break;
+                    case copy_safety::Removal::Unknown:
+                        if (stoppedComparing && !replaceTarget) return takeBack(stopped);
+                        warning = sourceUnknown;
+                        break;
                     }
                 }
             }

@@ -51,7 +51,8 @@ if(GLANCELOT_BUILD_VIEWER)
     src/app/numbered_name.cpp src/app/numbered_name.hpp # B1
     src/app/asset_snapshot.cpp src/app/file_name_rules.cpp # apart from the services, so that the decoder stays small
     # E1: RESOURCE-LEDGER
-    src/app/resource_ledger.cpp include/glancelot/resource_ledger.hpp src/app/resource_ledger_setup.hpp)
+    src/app/resource_ledger.cpp include/glancelot/resource_ledger.hpp src/app/resource_ledger_setup.hpp
+    src/app/resource_limit_probe.cpp src/app/resource_limit_probe.hpp)
   target_include_directories(glancelot_platform PUBLIC include)
   target_link_libraries(glancelot_platform PUBLIC Qt6::Core Qt6::Gui Qt6::Concurrent)
   target_link_libraries(glancelot_platform PUBLIC glancelot_core) # B1: asset grouping uses snapshotTarget
@@ -390,9 +391,13 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/DialogFrameTests.cmake) # DIALOG-FRAME
   include(cmake/AboutPageTests.cmake) # ABOUT-PAGE
   include(cmake/BackdropKeepTests.cmake) # BACKGROUND-PRESET-KEEP
+  include(cmake/HiddenItemsTests.cmake) # A7A
+  include(cmake/InputLayoutTests.cmake) # E5-REQ; also adds src/app/key_input.cpp to glancelot_platform
   include(cmake/OpenInFileManagerTests.cmake) # OPEN-IN-FILE-MANAGER
   include(cmake/ExportQuestionTests.cmake) # EXPORT-QUESTION-TIMING
   include(cmake/ContrastUiTests.cmake) # CONTRAST-AFTER-E6
+  include(cmake/RawDatesTests.cmake) # RAW-DATES
+  include(cmake/FileSafety02Tests.cmake) # FILE-SAFETY-02
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   if(NOT GLANCELOT_FUZZ) # the fuzz target opens no images

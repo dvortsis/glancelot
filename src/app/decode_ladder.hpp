@@ -1,6 +1,7 @@
 #pragma once
 // When a photo is decoded at the size of the window first and in full after that (docs/contracts/DECODE-TIER.md).
 #include "decode_client.hpp"
+#include "resource_limit_probe.hpp"
 #include "../worker/decode_protocol.hpp"
 #include <algorithm>
 
@@ -19,7 +20,13 @@ struct DecodeLadder {
 
     // Tests: the memory a decode may use, in bytes. 0 asks the system.
     quint64 memoryLimit{};
-    quint64 allowance(quint64 system) const { return memoryLimit ? memoryLimit : system; }
+    // A container ends a program that takes more than it has, so the whole photo and a decode beside one respect that limit.
+    // It may leave an opened photo at a smaller step, but never refuses the one that puts it on screen.
+    quint64 allowance(quint64 system, bool firstStep = false) const {
+        if (memoryLimit) return memoryLimit;
+        const qint64 container = resource::containerBytes;
+        return firstStep || container < 0 ? system : std::min(system, quint64(container));
+    }
     // After full detail was refused for memory: how often to look whether there is enough now. Doubles up to a minute.
     int memoryRetryMs{2000};
 

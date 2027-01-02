@@ -1,5 +1,6 @@
 #include "glancelot/perf_trace.hpp"
 #include "image_canvas.hpp"
+#include "../app/key_rules.hpp"
 #include <QQuickWindow>
 #include <QKeyEvent>
 #include <QKeySequence>
@@ -495,7 +496,7 @@ void ImageCanvas::beginHold(qreal x,qreal y,const QString& sequence) {
     m_savedZoom=m_zoom; m_savedPan=m_pan; m_savedFit=m_fitMode; m_loupe=true;
     zoomAt(1/m_zoom,x,y);
     if (parsed.count()==1 && window()) {
-        m_holdKey=int(parsed[0].key());
+        m_holdKey=int(parsed[0].key()); m_holdScanCode=glancelot::keys::pressedScanCode;
         m_holdWindow=window();
         m_holdWindow->installEventFilter(this);
     }
@@ -503,14 +504,19 @@ void ImageCanvas::beginHold(qreal x,qreal y,const QString& sequence) {
 }
 void ImageCanvas::unwatchHold() {
     if (m_holdWindow) m_holdWindow->removeEventFilter(this);
-    m_holdWindow=nullptr; m_holdKey=0;
+    m_holdWindow=nullptr; m_holdKey=0; m_holdScanCode=0;
 }
 bool ImageCanvas::eventFilter(QObject* watched,QEvent* event) {
     if (m_loupe && watched==m_holdWindow) {
-        if (event->type()==QEvent::KeyRelease) {
-            const auto* key=static_cast<QKeyEvent*>(event);
-            if (!key->isAutoRepeat() && m_holdKey!=0 && key->key()==m_holdKey) endLoupe();
-        } else if (event->type()==QEvent::WindowDeactivate) endLoupe();
+        const auto type=event->type();
+        if (type==QEvent::KeyRelease || type==QEvent::KeyPress || type==QEvent::ShortcutOverride) {
+            auto* key=static_cast<QKeyEvent*>(event);
+            // The same physical key, because its code can differ by now (key_rules.hpp); by the code where there is no scan code.
+            const bool same=m_holdKey!=0 && (m_holdScanCode && key->nativeScanCode() ? key->nativeScanCode()==m_holdScanCode : key->key()==m_holdKey);
+            // The held key runs nothing else. When Shift goes up first, Windows repeats the "!" as a "1", which Qt sends as a new press.
+            if (same && type!=QEvent::KeyRelease) { key->accept(); return true; }
+            if (same && !key->isAutoRepeat()) endLoupe();
+        } else if (type==QEvent::WindowDeactivate) endLoupe();
     }
     return false;
 }

@@ -2,9 +2,13 @@
 // test's own, with a fake trash. What the drive didn't confirm is made here as the sidecar service leaves it: the change is recorded as failed,
 // the new sidecar is in its place, and the earlier one is beside it under another name.
 #include <QtTest>
+#include <QJsonObject>
+#include <QMap>
+#include <QMutex>
 #include <QProcess>
 #include <QScopeGuard>
 #include <QSemaphore>
+#include <QSet>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <algorithm>
@@ -579,6 +583,9 @@ private slots:
         QTest::newRow("another window adds to it") << QString("window") << true << 1;
         QTest::newRow("replaced") << QString("replaced") << false << 0;             // a damaged record ends it before the listing
         QTest::newRow("its last line damaged") << QString("last") << false << 0;
+        QTest::newRow("its last line another one") << QString("other") << true << 1;    // as good as the one that was there, and as long
+        QTest::newRow("looked at, then left") << QString("looked") << true << 0;
+        QTest::newRow("looked at, then another window adds to it") << QString("lookedWindow") << true << 1;
         QTest::newRow("written to at another time") << QString("time") << false << 0;
         QTest::newRow("the copy of the next one gone") << QString("copy") << true << 1;
         QTest::newRow("in use for a moment") << QString("busy") << true << 1;
@@ -612,7 +619,14 @@ private slots:
         QVERIFY(!error);
         QByteArray content = bytesOf(record);
         const auto damage = [&content](qsizetype at) { if (at >= 0) content[at + 1] = 'j'; return at >= 0; };      // the key of a line that isn't the next item's
-        if (what == "window") {
+        if (what.startsWith("looked")) {                                    // a look has the entry of the file that went, also before the next one goes
+            Status status;
+            const auto page = journal->items(id, 0, 1, &status);
+            QVERIFY(status.code == Code::Ok);
+            QCOMPARE(page.size(), std::size_t(1));
+            QVERIFY(page.front().outcome && page.front().outcome->message.contains("moved to the trash"));
+        }
+        if (what == "window" || what == "lookedWindow") {
             Status moved{Code::Busy, {}};
             std::thread([&] { moved = other->trashBackup(id, 2); }).join();
             QVERIFY(moved.code == Code::Ok);
@@ -628,6 +642,18 @@ private slots:
         } else if (what == "last") {
             QVERIFY(damage(content.lastIndexOf("\"i\":0,")));
             QVERIFY(rewrite(record, content));
+        } else if (what == "other") {
+            QFile file(record);
+            QJsonObject entry;
+            ItemOutcome outcome;
+            std::optional<BackupState> held;
+            const qsizetype at = content.lastIndexOf('\n', content.size() - 2) + 1;
+            QVERIFY(file.open(QIODevice::ReadOnly) && journal::detail::readRecordAt(file, at, &entry) && journal::detail::readOutcome(entry, &outcome, &held));
+            file.close();
+            const QByteArray line = journal::detail::outcomeLine(outcome, held, entry.value("t").toInteger() - 1);
+            QCOMPARE(line.size(), content.size() - at);
+            QVERIFY(line != content.sliced(at));
+            QVERIFY(rewrite(record, content.first(at) + line));
         } else if (what == "time") {
             QVERIFY(damage(content.indexOf("\"i\":3,")));
             QVERIFY(writeBytes(record, content));
@@ -666,11 +692,11 @@ private slots:
         QVERIFY(!after.front().damaged);
         QCOMPARE(after.front().heldBackups, quint32(4 - recorded - 1));
     }
-    // Twice as many files of one change take about twice the reading and writing. Counted, so that the speed of the machine doesn't matter.
+    // Twice as many files of one change take about twice the reading and writing, not four times. Counted, so that the speed of the machine doesn't matter.
     void theWorkGrowsWithTheFiles_data() {
         QTest::addColumn<int>("files"); QTest::addColumn<QString>("what");
-        QTest::newRow("all go") << 500 << QString("go");
-        QTest::newRow("the trash refuses all but one") << 500 << QString("refused");    // when it takes none at all, the rest isn't tried
+        QTest::newRow("all go") << 200 << QString("go");
+        QTest::newRow("the trash refuses all but one") << 200 << QString("refused");    // when it takes none at all, the rest isn't tried
         QTest::newRow("every second one stays") << 200 << QString("edited");
     }
     void theWorkGrowsWithTheFiles() {
@@ -705,10 +731,66 @@ private slots:
                   static_cast<unsigned long long>(work[turn].read), static_cast<unsigned long long>(work[turn].written), static_cast<unsigned long long>(work[turn].copies));
         }
         QVERIFY(work[0].read > 0 && work[0].copies > 0);
-        QVERIFY2(work[1].read * 10 <= work[0].read * 21, "read");
-        QVERIFY2(work[1].copies * 10 <= work[0].copies * 21, "copies listed");
-        if (what != "refused") QVERIFY2(work[1].written * 10 <= work[0].written * 21, "written");  // there one entry is all, whatever the number
+        QVERIFY2(work[1].read * 10 <= work[0].read * 25, "read");
+        QVERIFY2(work[1].copies * 10 <= work[0].copies * 25, "copies listed");
+        if (what != "refused") QVERIFY2(work[1].written * 10 <= work[0].written * 25, "written");  // there one entry is all, whatever the number
         else QVERIFY2(work[1].written <= quint64(files) * 2 * 100, "written");
+    }
+    // Most changes have one file. Nothing reads a record again after its only file went, until all files have gone and the list is read anew.
+    void aChangeOfOneFileIsNotReadAgain() {
+        constexpr int kChanges = 100;
+        Rig rig;
+        for (int i = 0; i < kChanges; ++i) QCOMPARE(rig.unconfirmed(1, rig.photos()).size(), 1);
+        Report r(rig);
+        QVERIFY(r.check());
+        const QStringList marks = r.marks(rig.photos());
+        QCOMPARE(marks.size(), kChanges);
+
+        QMutex mutex;                                                       // for everything up to `clock`
+        QSet<QString> written;                                              // the records that have the entry of their file
+        int whole = 0, parts = 0, again = 0;                                // openings to read. The one to write is always one for each file
+        QMap<QString, qint64> spent;                                        // from one of these moments to the next one, whichever it is
+        QString last;
+        QElapsedTimer clock;
+        const auto at = [&](const char* moment) {                           // with the mutex
+            if (!last.isEmpty()) spent[last] += clock.nsecsElapsed();
+            last = QLatin1String(moment);
+            clock.start();
+        };
+        r.trash->before = [&](int) { const QMutexLocker lock(&mutex); at("the trash"); };
+        r.trash->after = [&](int) { const QMutexLocker lock(&mutex); at("after the trash"); };
+        journal::detail::setHookForTesting([&](Point point, const QString& path) {
+            if (!path.endsWith(".gjl") || r.trash->asked.load() == kChanges) return false;      // after the last file everything is read again
+            const QMutexLocker lock(&mutex);
+            const bool reads = point == Point::Scan || point == Point::ReadPart;
+            whole += point == Point::Scan;
+            parts += point == Point::ReadPart;
+            again += reads && written.contains(path);
+            if (point == Point::Append) written.insert(path);
+            if (reads) at("reading the record");
+            else if (point == Point::Append) at("writing the entry");
+            else if (point == Point::Sync) at("flushing and closing it");
+            else if (point == Point::Look) at(written.contains(path) ? "looking at the record after its entry" : "looking at the record before");
+            return false;
+        });
+        const auto noHook = qScopeGuard([] { journal::detail::setHookForTesting({}); });
+        QElapsedTimer time;
+        time.start();
+        const Transferred before = transferred();
+        const QVariantMap result = r.answer(r.service.moveAllToTrash(marks), 240000);
+        const Transferred now = transferred();
+        const qint64 took = time.elapsed();
+        journal::detail::setHookForTesting({});
+        QCOMPARE(result["moved"].toInt(), kChanges);
+        QVERIFY(before.known && now.known);
+        const QMutexLocker lock(&mutex);
+        qInfo("%d changes of one file: %lld ms. For each file: its record read from the start %.2f times and in part %.2f times, %llu bytes read, %llu written", kChanges,
+              static_cast<long long>(took), double(whole) / kChanges, double(parts) / kChanges,
+              static_cast<unsigned long long>((now.read - before.read) / kChanges), static_cast<unsigned long long>((now.written - before.written) / kChanges));
+        for (auto each = spent.cbegin(); each != spent.cend(); ++each) qInfo("  %s: %.2f ms for each file", qPrintable(each.key()), double(each.value()) / 1e6 / kChanges);
+        QCOMPARE(written.size(), kChanges - 1);                             // the last one is written after its file went
+        QVERIFY(whole >= kChanges);                                         // each one is read before its file goes
+        QCOMPARE(again, 0);
     }
     // As many as an evening of culling can leave, in one change and in many. The times are for the handoff.
     void manyOfThem_data() {

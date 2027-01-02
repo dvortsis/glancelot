@@ -112,6 +112,7 @@ private:
     QPointer<QQuickWindow> m_visibilityWindow;
     QMetaObject::Connection m_visibilityConnection;
     int m_holdKey{};
+    quint32 m_holdScanCode{};
     bool m_zoomLock{};
     QPointer<QQuickWindow> m_holdWindow;
     friend class ImageRenderer;

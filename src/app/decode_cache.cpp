@@ -20,6 +20,18 @@ bool meets(const std::pair<DecodeTier,int>& step,const DecodeCacheKey& wanted) {
     return step.second==0||(wanted.sizeBucket>0&&step.second>=wanted.sizeBucket);
 }
 }
+DecodeCache::DecodeCache(std::function<void()> dropped) {
+    auto& ledger=resource::ResourceLedger::instance();
+    owner=ledger.registerOwner(QStringLiteral("decoded-cache"));
+    ledger.addReclaimer(resource::ResourceLedger::ReclaimTier::Speculative,owner,[this,&ledger,dropped=std::move(dropped)](qint64) {
+        if(count()==0)return qint64(0);
+        const auto before=ledger.snapshot().aggregate;
+        cache.clear(); // all of them, as for an opened photo that needs the room
+        if(dropped)dropped();
+        return before-ledger.snapshot().aggregate;
+    });
+}
+DecodeCache::~DecodeCache() { resource::ResourceLedger::instance().unregisterOwner(owner); } // and its reclaimer
 QString DecodeCacheKey::encoded() const {
     if(tier==DecodeTier::Full)return source;
     return source+QChar(0x1f)+QLatin1String(decodeTierName(tier).data())+QLatin1Char(':')+QString::number(sizeBucket);
@@ -53,9 +65,20 @@ bool DecodeCache::insert(const DecodeCacheKey& key,QImage pixels,const QString& 
         else if(tierRank(step.first)>tierRank(key.tier)||(step.first==key.tier&&step.second==0&&key.sizeBucket>0))higher=true;
     }
     const int cost=costKiB(pixels);
-    if(higher||cost>cache.maxCost())return false;
+    auto& ledger=resource::ResourceLedger::instance();
+    if(higher||cost>cache.maxCost()||ledger.snapshot().pressure!=resource::Pressure::Normal)return false;
     removeSource(key.source);
-    return cache.insert(key.encoded(),new CachedImage{std::move(pixels),sourceToken,std::move(facts)},cost);
+    const auto name=key.encoded();
+    const auto bytes=pixels.sizeInBytes();
+    const auto buffer=quint64(pixels.cacheKey());
+    if(!cache.insert(name,new CachedImage{std::move(pixels),sourceToken,std::move(facts)},cost))return false;
+    if(!owner||bytes<kSmallestCharged)return true;
+    // Only now, when the oldest have made room. Foreground, as the pixels exist already: refusing them frees nothing for the
+    // photo on screen, which shares them.
+    auto held=ledger.tryReserve({resource::Ledger::RetainedCache,resource::Priority::Foreground,owner,bytes,buffer,0,"decoded-cache"});
+    if(!held){cache.remove(name);return false;}
+    cache.object(name)->held=std::move(held);
+    return true;
 }
 int DecodeCache::removeSource(const QString& source) {
     int removed=0;

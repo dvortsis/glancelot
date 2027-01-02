@@ -2809,6 +2809,26 @@ private slots:
         if (kept) QCOMPARE(bytesOf(t.to + "/p000.jpg"), bytes);
         else QCOMPARE(bytesOf(files.at(0)), bytes);
     }
+    void aCopyWhoseSourceChangedIsRecordedSo() {
+        Rig rig;
+        rig.install();
+        Transfer t(rig);
+        const QStringList files = rig.photos(1);
+        {
+            QFile file(files.at(0));                 // an old time, so that an edit made now shows
+            QVERIFY(file.open(QIODevice::ReadWrite) && file.setFileTime(QDateTime::currentDateTime().addDays(-900), QFileDevice::FileModificationTime));
+        }
+        copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString&, qint64) {
+            if (point == FaultPoint::AfterChunk) writeBytes(files.at(0), cstest::makeData(2000, 77));
+            return false;
+        });
+        QVERIFY(t.run(files, CopyMoveService::TransferMode::Copy));
+        copy_safety::setFaultHookForTesting({});
+        QVERIFY2(t.errors.value("p000.jpg").startsWith("Changed: "), qPrintable(t.errors.value("p000.jpg")));
+        QCOMPARE(entriesIn(t.to), QStringList{});
+        QCOMPARE(read(*rig.journal).at(0).items.at(0).outcome->outcome, Outcome::Changed);
+        QCOMPARE(bytesOf(files.at(0)), cstest::makeData(2000, 77));
+    }
     void aCrashNeverLeavesHalfACopyUnderItsName_data() {
         QTest::addColumn<QString>("mode");
         for (const char* mode : {"copy", "move"}) QTest::newRow(mode) << QString(mode);

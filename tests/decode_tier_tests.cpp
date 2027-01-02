@@ -1377,16 +1377,22 @@ private slots:
         QCOMPARE(told.size(),ends?0:1);QVERIFY(!limit->isActive());
     }
     void aNeighbourThatCantBeReadAheadIsAskedOnce_data() {
-        QTest::addColumn<QJsonObject>("neighbour");QTest::addColumn<bool>("littleMemory");
-        QTest::newRow("too large beside the photo on screen")<<QJsonObject{{"width",8192},{"height",8192}}<<false;
-        QTest::newRow("it can't be decoded")<<QJsonObject{{"error","Image exceeds the 256 MiB decoded-image limit."}}<<false;
-        QTest::newRow("too little free memory")<<QJsonObject{{"width",4000},{"height",3000}}<<true;
+        const QJsonObject photo{{"width",4000},{"height",3000}};
+        QTest::addColumn<QJsonObject>("neighbour");QTest::addColumn<QString>("lack"); // empty: the photo itself is the reason
+        QTest::newRow("too large beside the photo on screen")<<QJsonObject{{"width",8192},{"height",8192}}<<"";
+        QTest::newRow("it can't be decoded")<<QJsonObject{{"error","Image exceeds the 256 MiB decoded-image limit."}}<<"";
+        QTest::newRow("too little free memory")<<photo<<"memory";
+        QTest::newRow("the ledger has no room")<<photo<<"ledger";
+        QTest::newRow("the container has no room")<<photo<<"container";
     }
     // Until it has changed, or there is memory for it, no process starts for it again.
     void aNeighbourThatCantBeReadAheadIsAskedOnce() {
-        QFETCH(QJsonObject,neighbour);QFETCH(bool,littleMemory);
+        QFETCH(QJsonObject,neighbour);QFETCH(QString,lack);
+        namespace res=glancelot::resource;
+        const auto room=[]{res::containerBytes=res::kUnknown;res::ResourceLedger::instance().setLimitSources({});};
+        const auto restore=qScopeGuard(room);
         std::atomic_int looked{};QPointer<QProcess> last; // the viewer ends before these
-        Bench bench;DecodeClient::testMemory=littleMemory?kBusyPc:kAmplePc;
+        Bench bench;DecodeClient::testMemory=lack=="memory"?kBusyPc:kAmplePc;
         QVERIFY(QDir(bench.media.path()).mkdir("next"));
         const auto file=bench.path("next/z.jpg");QVERIFY(write(file,"generated z"));
         bench.hooks.workerStarted=[&,note=bench.hooks.workerStarted](QProcess* process,const QString& purpose,const QString& name) {
@@ -1395,6 +1401,10 @@ private slots:
         bench.hooks.discover=[&looked,file](int,std::stop_token){++looked;return std::optional<std::filesystem::path>(file.toStdU16String());};
         QVERIFY(bench.start({{"width",800},{"height",600},{"files",QJsonObject{{"z.jpg",neighbour}}}}));
         bench.viewer->setBoundaryMode("continue");
+        const qint64 held=res::ResourceLedger::instance().snapshot().aggregate;
+        // Half of the limit stays free for an opened photo, so lookahead has 20 MiB.
+        if(lack=="ledger"){res::LimitSources little;little.userCapBytes=2*held+40*qint64(kMiB);little.safetyReserveBytes=0;res::ResourceLedger::instance().setLimitSources(little);}
+        if(lack=="container")res::containerBytes=held+100*qint64(kMiB);
         const auto asked=[&]{return bench.purposes.count("prefetch");};
         const auto answered=[&]{return !last||last->state()==QProcess::NotRunning;};
         bench.viewer->open(bench.path("a.jpg"));
@@ -1403,7 +1413,7 @@ private slots:
         bench.viewer->next();
         QTRY_VERIFY_WITH_TIMEOUT(bench.done("b.jpg")&&looked>before,kDeadline);
         QVERIFY(!QTest::qWaitFor([&]{return asked()>1;},500)); // sleep-ok: nothing may start
-        if(littleMemory)DecodeClient::testMemory=kAmplePc;
+        if(!lack.isEmpty()){DecodeClient::testMemory=kAmplePc;room();}
         else QVERIFY(write(file,"generated z, saved again")&&bench.script({{"width",800},{"height",600}}));
         bench.viewer->next();
         QTRY_COMPARE_WITH_TIMEOUT(asked(),2,kDeadline);
@@ -1896,6 +1906,31 @@ private slots:
         ladder.memoryLimit=whole*4+fit;
         QTRY_COMPARE_WITH_TIMEOUT(bench.viewer->imageTier(),QString("full"),kDeadline);
         QVERIFY2(!bench.viewer->status().startsWith("Scaled"),qPrintable(bench.viewer->status()));
+    }
+
+    // E1B: a container may leave a photo at a smaller step, but refuses none that opens without it.
+    void aContainerLeavesAPhotoAtASmallerStep_data() {
+        QTest::addColumn<QJsonObject>("photo");QTest::addColumn<QString>("tier");
+        QTest::newRow("much larger than the window")<<Bench::large()<<"fit";
+        QTest::newRow("a little larger")<<Bench::large({{"width",1300},{"height",975}})<<"fit";
+        QTest::newRow("its format has no smaller step")<<Bench::large({{"scales",false}})<<"full";
+    }
+    void aContainerLeavesAPhotoAtASmallerStep() {
+        QFETCH(QJsonObject,photo);QFETCH(QString,tier);
+        Bench bench;const MemoryScope memory(kAmplePc);DecodeLadder::instance().memoryRetryMs=50;
+        const auto restore=qScopeGuard([]{glancelot::resource::containerBytes=glancelot::resource::kUnknown;});
+        QVERIFY(bench.start(photo));
+        bench.viewer->open(bench.path("c.jpg"));
+        QTRY_VERIFY2_WITH_TIMEOUT(bench.done("c.jpg"),qPrintable(bench.viewer->status()),kDeadline);
+        QVERIFY(bench.viewer->decodedCacheCount()>=1);
+        glancelot::resource::containerBytes=1024*1024;
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY2_WITH_TIMEOUT(bench.done("a.jpg"),qPrintable(bench.viewer->status()),kDeadline);
+        QCOMPARE(bench.viewer->imageTier(),tier);
+        QVERIFY(bench.viewer->decodedCacheCount()<=1); // nothing is kept of the photo before it
+        QCOMPARE(bench.viewer->status().startsWith("Scaled preview"),tier=="fit");
+        glancelot::resource::containerBytes=glancelot::resource::kUnknown;
+        QTRY_COMPARE_WITH_TIMEOUT(bench.viewer->imageTier(),QString("full"),kDeadline);
     }
 
     void aFailedFullKeepsTheFit_data() {
