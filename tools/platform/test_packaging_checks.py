@@ -14,7 +14,7 @@ from unittest import mock
 import notices
 import stage_linux
 import stage_windows
-from test_check_hardening import pe_file
+from test_check_hardening import elf_file, pe_file
 from test_artifacts import ArtifactsTests  # noqa: F401 -- so that the suite runs them too
 
 REPO = Path(__file__).resolve().parents[2]
@@ -101,6 +101,22 @@ class StagingTests(Folder):
         _, code, output = self.docker_stage(copy=False)
         self.assertNotEqual(code, 0)
         self.assertIn("Missing: [qtiff]. Not on the list: [].", output)
+
+
+class RunPathTests(Folder):
+    """What the package does to the run path of each program file, on a made-up one. The real files are for dependency_audit.py."""
+
+    def test_own_libraries_come_first(self):
+        plain = elf_file()
+        place = plain.index(struct.pack("<QQ", 30, 8))  # an entry of the dynamic section, here the one with the flags
+        with_path = plain[:place] + struct.pack("<QQ", 29, 7) + plain[place + 16:]
+        path = self.work / "made-up.so"
+        path.write_bytes(with_path)
+        self.assertTrue(stage_linux.prefer_own_libraries(path))
+        self.assertEqual(path.read_bytes(), plain[:place] + struct.pack("<QQ", 15, 7) + plain[place + 16:])
+        path.write_bytes(plain)
+        self.assertFalse(stage_linux.prefer_own_libraries(path))
+        self.assertEqual(path.read_bytes(), plain)
 
 
 class SourceTests(Folder):

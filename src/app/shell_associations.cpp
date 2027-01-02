@@ -15,7 +15,6 @@
 #include <QMimeDatabase>
 #include <QMimeType>
 #include <QProcess>
-#include <QProcessEnvironment>
 #include <QSaveFile>
 #include <QStandardPaths>
 #endif
@@ -233,9 +232,6 @@ void renewCache(const QString& base) { // some desktops read only the cache that
     const QString tool = QFileInfo::exists(folder) ? QStandardPaths::findExecutable(QStringLiteral("update-desktop-database")) : QString();
     if (tool.isEmpty()) return;
     QProcess process;
-    auto environment = QProcessEnvironment::systemEnvironment();
-    environment.remove(QStringLiteral("LD_LIBRARY_PATH")); // the package's own libraries are for the app
-    process.setProcessEnvironment(environment);
     process.setStandardOutputFile(QProcess::nullDevice());
     process.setStandardErrorFile(QProcess::nullDevice());
     process.start(tool, {folder});

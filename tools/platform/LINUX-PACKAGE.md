@@ -22,11 +22,19 @@ The launcher never installs packages or changes system configuration. Have the
 machine's administrator provision missing OS dependencies through its normal process.
 
 If Qt cannot find its platform plugin, preserve qt.conf and the directory layout;
-clear a stale external QT_PLUGIN_PATH/QML_IMPORT_PATH before retrying. `ldd` on the
-viewer with LD_LIBRARY_PATH pointing to this package's qt/lib can identify missing
-system libraries. If the decoder is missing, restore the complete archive; originals
+clear a stale external QT_PLUGIN_PATH/QML_IMPORT_PATH before retrying. `ldd bin/glancelot`
+can identify missing system libraries. If the decoder is missing, restore the complete archive; originals
 are not repaired or overwritten. Rename rather than delete damaged preferences, or
 use the viewer's existing --reset-settings option if needed.
+
+The programs find the libraries in qt/lib by themselves. Glancelot.sh sets no variables,
+so LD_LIBRARY_PATH is for your other programs: Glancelot looks in its own folder first
+and passes your value on, unchanged, to the programs that it opens. For this, the
+packaging changes one number in the copies of Qt's libraries, plugins and QML modules:
+their run path is marked DT_RPATH instead of DT_RUNPATH. Nothing else in them differs
+from Qt's own files. The Glancelot project made this change on January 2, 2027.
+The checksums in qt-sbom are those of Qt's files before it; provenance.json has those
+of the files in this package. The TIFF plugin is built separately (THIRD_PARTY_NOTICES.md).
 
 provenance.json inventories package files; the external archive JSON sidecar hashes
 the completed archive and internal manifest. These hashes establish integrity, not
