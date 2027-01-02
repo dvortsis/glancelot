@@ -56,8 +56,8 @@ if(BUILD_TESTING)
     -o "${CMAKE_CURRENT_BINARY_DIR}/culling_pairs_ui-results.txt,txt" -o -,txt)
   set_tests_properties(culling_pairs_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 300)
   glancelot_test_labels(culling_pairs_ui LABELS ui process)
-  # And apart again: the question of "Delete rejected photos" in a folder of 100,000 files (C2B).
-  add_test(NAME culling_question_ui COMMAND culling_large_ui_tests theQuestionInAFolderOf100000Files
+  # And apart again: the question of "Delete rejected photos" in a folder of nearly 100,000 files (C2B).
+  add_test(NAME culling_question_ui COMMAND culling_large_ui_tests theQuestionInALargeFolder
     -o "${CMAKE_CURRENT_BINARY_DIR}/culling_question_ui-results.txt,txt" -o -,txt)
   set_tests_properties(culling_question_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 300)
   glancelot_test_labels(culling_question_ui LABELS ui process)

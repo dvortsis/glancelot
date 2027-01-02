@@ -355,8 +355,7 @@ void putInOrder(std::vector<MutationTarget>& targets) {
     for (const Place& place : places) ordered.push_back(std::move(targets[place.was]));
     targets = std::move(ordered);
 }
-// Takes the files, and a sidecar only when none of its files is left. Each file of the command must have gone from here too: one that
-// was away for a moment, because another program is saving it, is back later.
+// Takes the files, and a sidecar only when none of its files is left. Each file of the command must have gone by this command too.
 class FilesThenSidecars final : public TrashBackend {
 public:
     FilesThenSidecars(TrashBackend& real, const DeletionPlan& plan, bool wholeFolder, std::stop_token cancel)
@@ -435,8 +434,8 @@ void keepSidecars(ScopedPlan& result, const assets::Expansion& expansion, const 
         });
     };
     keep(false);
-    // A companion was found beside its photo a moment ago. If that is gone now, another program may be saving it. A sidecar that the
-    // person named goes also when its photo has been gone for long.
+    // A companion was found beside its photo a moment ago, so in doubt it stays. A sidecar that the person named goes also when its photo
+    // has been gone for long.
     if (missing.empty()) return;
     for (const fs::path& path : missing) rule.leftOut(path, result.left);
     keep(true);
