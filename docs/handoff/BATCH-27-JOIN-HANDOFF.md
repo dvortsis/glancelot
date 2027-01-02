@@ -72,7 +72,7 @@ The packets have their own reviews. This lists what was written for the join, fo
 - **A rename that would have to download ratings is refused.** The alternative was to download them as a part of the rename. That can take as long as the sync program likes, while the dialog waits, and the rule of the cloud files is that only what was asked for is downloaded. The sentence says what to do.
 - **Copying and moving take an `.xmp` file that is only online along as any other file**, so a copy or a move to another drive downloads it. The person asked for the content there.
 - **A held key goes by a photo that is only online as soon as it is known to be that.** The alternative, a short stop at each, makes a folder in the cloud slow to pass and shows nothing more.
-- **The ui-design-skills weren't read again for this join.** It adds no control and no layout, only joined sentences.
+- **The ui-design-skills weren't read again for the join itself.** It adds no control and no layout, only joined sentences. `b7fac684` does change a layout, and component-geometry and layout-spacing were read for it. It was written after the join, so the review has to cover it.
 
 ## Known and left
 
