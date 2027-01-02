@@ -75,7 +75,7 @@ Note which window reacts to the arrow keys directly after **F8**, before you cli
 
 1. Drag the Glancelot window to the second monitor and close it there.
 2. Unplug the second monitor.
-3. Start Glancelot again with **Open Last Test Build.cmd**.
+3. Start Glancelot again from the Start menu.
 
 **You should see:** the window opens completely on the remaining monitor.
 

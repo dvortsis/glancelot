@@ -92,6 +92,8 @@ Use a folder with a few photos you can spare. On a laptop, **Insert** may need t
 
 Use a copy of a photo that has no stars. Switch to **US**.
 
+First press **Ctrl+,**, select **Controls** and restore the default shortcuts: checks 2 and 3 gave **1** to another command.
+
 1. Open it, press **Ctrl+1** (Actual size), let **Ctrl** go first, keep **1** down for two seconds, then let go.
 
 **You should see:** actual size. The photo gets no star, and no `.xmp` file appears beside it.

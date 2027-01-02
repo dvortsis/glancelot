@@ -72,7 +72,7 @@ The rest is for checks 3 and 4 only. It uses copies of about 200 photos of your 
 
 1. Copy the folder `many` to the hard disk, into a new folder named `glancelot-hdd`.
 2. Restart the PC, so that Windows has no photo in memory.
-3. Open Glancelot with **Open Last Test Build.cmd**.
+3. Open Glancelot from the Start menu.
 4. Drag a photo from `glancelot-hdd\many` onto the window.
 5. Click the picture once.
 6. Press **G**, and scroll through the grid while the small pictures appear.
@@ -122,7 +122,7 @@ The rest is for checks 3 and 4 only. It uses copies of about 200 photos of your 
 
 Many cards and sticks use these. They keep less about a file than your PC's drive does, so this check matters. **Formatting erases the stick**, so use one with nothing on it that you need.
 
-1. In Explorer, right-click the stick, choose **Format**, **File system** **FAT32**, **Start**. Check the drive letter twice before you confirm.
+1. In Explorer, right-click the stick, choose **Format**, **File system** **FAT32**, **Start**. Check the drive letter twice before you confirm. If Windows doesn't offer FAT32 (large sticks), write that down and do exFAT only.
 2. Make `glancelot-fat` on the stick, and copy `photo-10.jpg` from `photos` into it.
 3. Make `C:\GlancelotTest\fat` and copy `photo-01.jpg` to `photo-05.jpg` into it.
 4. Drag `photo-01.jpg` from `fat` onto Glancelot, click it and press **3** (3 stars). Wait two seconds.
@@ -131,12 +131,14 @@ Many cards and sticks use these. They keep less about a file than your PC's driv
 
 **You should see:** all five photos on the stick, none left in `fat`, and `photo-01.jpg` still has three stars. If a message says that something wasn't moved, write its words: the original must then still be in `fat`.
 
+Then, in Explorer, copy `photo-11.jpg` from `photos` into `fat`. You need it in step 9.
+
 7. In the stick's folder, press **Home**, **Shift+Right** and **Alt+C**. Press **L**, then zoom with **+**.
-8. While the comparison is open, rename the left photo in Explorer.
+8. While the comparison is open, rename the **right** photo (`photo-02.jpg`) in Explorer. Not the left one: its stars are in a file beside it.
 
 **You should see:** two photos side by side. After the rename the pane shows that photo again under its new name, maybe after a short blank, or says that it is gone. It never shows the other photo under its name.
 
-9. Press **Escape**, **Ctrl+A**, then **Ctrl+X**. Copy `photo-11.jpg` from `photos` into `fat`, drag it from there onto the window, click it, press **G** and then **Ctrl+V**. Select **Move here**.
+9. Press **Escape**, **Ctrl+A**, then **Ctrl+X**. Drag `photo-11.jpg` from `fat` onto the window, click it, press **G** and then **Ctrl+V**. Select **Move here**. Copy nothing in Explorer between **Ctrl+X** and **Ctrl+V**.
 
 **You should see:** every photo back in `fat` and opening, with the stars.
 
@@ -170,7 +172,7 @@ Do this with the same folder on the stick, on a slow stick if you have one.
 
 **You should see:** a notice about the marks that weren't saved, with **Save them now**. With the stick in, select it. The command **Marks that weren't saved** (**Ctrl+Shift+P**) shows them again.
 
-4. Then do check 9 of [Explorer, clipboard and Recycle Bin](windows-integration.md#9-sign-out-while-marks-are-being-saved) with the `many` folder on the stick.
+4. Then do check 9 of [Explorer, clipboard and Recycle Bin](windows-integration.md#9-sign-out-while-marks-are-being-saved) with the `many-marks` folder on the stick.
 
 **You should see:** the same as there. Windows waits or signs out, and no photo is damaged.
 

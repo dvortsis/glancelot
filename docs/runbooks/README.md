@@ -57,6 +57,12 @@ Use the release candidate. The lead gives you its installer, as in [Install, upg
 
 Install the release candidate as above. Only if you have the source instead: double-click **Test Glancelot.cmd** in its folder (it builds, tests and opens the app, which takes long), and **Open Last Test Build.cmd** next time. That window keeps its own settings, so don't use it for [opening from Explorer](opening-from-explorer.md).
 
+Then keep your own settings safe. The installed Glancelot uses them, and some checks reset shortcuts and screen settings:
+
+1. Close Glancelot.
+2. In Explorer's address bar type `%LOCALAPPDATA%` and press **Enter**.
+3. If there is a folder `Glancelot`, copy it (**Ctrl+C**, **Ctrl+V** in the same place) and name the copy `Glancelot-before-checks`.
+
 ### 2. Make the test files
 
 This makes the folder `C:\GlancelotTest` with 20 numbered pictures and a few deliberately broken files. It changes nothing else, and it stops if the folder already exists. Nothing is downloaded.
@@ -145,3 +151,4 @@ Do this when you've finished all runbooks.
 1. If you copied photos of your own: open the folder that your photos came from and check that they're still there. If one is missing, stop: delete nothing, and move it back first.
 2. Open `C:\GlancelotTest` and check that it holds nothing you want to keep.
 3. Delete the folder `C:\GlancelotTest` in Explorer. Check the name first.
+4. Put your settings back: close Glancelot, open `%LOCALAPPDATA%`, delete the folder `Glancelot` and rename `Glancelot-before-checks` to `Glancelot`. Check both names first. No copy there? Leave the folder as it is.

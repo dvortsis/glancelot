@@ -106,6 +106,8 @@ function Test-Speed([string]$Name) {
 
 ## Clean up
 
+Going on with [Smoothness at 60 and 144 Hz](frame-pacing.md)? Clean up after that one.
+
 Delete `C:\GlancelotTest\rings`, `C:\GlancelotTest\speed-settings` and the four `speed-….json` files. Check the names first.
 
 ## Results
