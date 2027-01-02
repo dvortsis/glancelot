@@ -221,8 +221,10 @@ Look lookIn(const QString& path, quint64 volume) {
     if (at.seen == Seen::Present && volume && (folderVolume(folderOf(path), &now) != Seen::Present || now != volume)) at.seen = Seen::Unreachable;
     return at;
 }
-// The recorded file with its recorded content, as far as a stat can tell.
+// The recorded file with its recorded content, as far as a stat can tell. A record that has only the file's path says nothing of it: its
+// zeros would match an empty file of the year 1970.
 bool untouched(const TargetSnapshot& recorded, const Look& now) {
+    if (recorded.kind == TargetKind::File && !recorded.link && recorded.identity.file == 0 && recorded.bytes == 0 && recorded.modified == 0) return false;
     return now.seen == Seen::Present && matches(recorded, now.now, true)
         && (recorded.kind != TargetKind::File || (qint64(now.now.bytes) == recorded.bytes && now.now.modified == recorded.modified));
 }
