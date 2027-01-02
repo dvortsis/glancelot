@@ -141,6 +141,9 @@ public:
     void follow();
     void folderChanged();
     void sidecarsChanged(const QStringList& sidecars);
+    // The watcher has looked at the folder for the first time. Of a sidecar that came after the marks' listing and before that look it
+    // never tells, so the photos that are still to be read get a new listing.
+    void watchBegan();
     void loadSettings();
     // Asks the service's reader for the rating of every photo whose keys are read (metadata_keys.hpp). Where the sidecar can't be read at
     // that moment, as while another program saves it, it is asked for again, and ratingsStale() follows.

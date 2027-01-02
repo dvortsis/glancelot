@@ -361,8 +361,9 @@ enum class Reuse { Never, ForFew, ForPass };
 class Session {
 public:
     // `cancel`: whoever asked doesn't want to know any more. Nothing more is sent then, and the worker process stays. Only for a read.
-    Session(Worker& worker, const Options& options, Replaced& replaced, std::stop_token stop, std::stop_token cancel = {}, std::shared_ptr<const SidecarPass> pass = {})
-        : worker_(worker), options_(options), replaced_(replaced), stop_(std::move(stop)), cancel_(std::move(cancel)), pass_(std::move(pass)) {}
+    // `strict`: no answer comes from an earlier listing.
+    Session(Worker& worker, const Options& options, Replaced& replaced, std::stop_token stop, std::stop_token cancel = {}, std::shared_ptr<const SidecarPass> pass = {}, bool strict = false)
+        : worker_(worker), options_(options), replaced_(replaced), stop_(std::move(stop)), cancel_(std::move(cancel)), pass_(std::move(pass)), strict_(strict) {}
     std::optional<QJsonObject> ask(const QJsonObject& request, const QByteArray& document, QByteArray* body, int ms) {
         if (failures_ >= kMaxFailures || stop_.stop_requested() || cancelled()) return std::nullopt;
         auto answer = worker_.ask(request, document, body, ms, stop_);
@@ -374,6 +375,7 @@ public:
     const std::stop_token& stop() const { return stop_; }
     bool cancelled() const { return cancel_.stop_requested(); }
     bool hasPass() const { return bool(pass_); }
+    bool strict() const { return strict_; }
     const Options& options() const { return options_; }
     Replaced& replaced() const { return replaced_; }
 
@@ -456,6 +458,7 @@ private:
     Replaced& replaced_;
     std::stop_token stop_, cancel_;
     std::shared_ptr<const SidecarPass> pass_;
+    const bool strict_;
     int failures_{};
 };
 
@@ -529,12 +532,13 @@ void add(PhotoMarks& photo, const PhotoMarks& from) {
 
 // ---- reading ---------------------------------------------------------------------------------------------------------
 std::vector<PhotoMarks> readMarks(Session& session, const QStringList& photos) {
+    const bool few = photos.size() <= kFewPhotos && !session.strict();
     std::vector<PhotoMarks> all;
     QStringList paths;
     for (const QString& photo : photos) {
         all.push_back({photo});
         paths << photoPath(photo);
-        if (photos.size() > kFewPhotos || paths.back().isEmpty() || mayHaveSidecar(paths.back())) continue;
+        if (!few || paths.back().isEmpty() || mayHaveSidecar(paths.back())) continue;
         all.back().known = true;
         paths.back().clear();                       // nothing to ask for
     }
@@ -554,7 +558,6 @@ std::vector<PhotoMarks> readMarks(Session& session, const QStringList& photos) {
     };
     // An overlay asks for one photo after the other, and a pass over a folder for one portion after the other. Listing the folder for each
     // would take minutes in a large one.
-    const bool few = photos.size() <= kFewPhotos;
     QStringList late(paths.size());
     session.resolve(paths, [&](int index, const Found& found) {
         if (few && found.reused && !stillTrue(paths[index], found)) { late[index] = paths[index]; return; }
@@ -564,7 +567,7 @@ std::vector<PhotoMarks> readMarks(Session& session, const QStringList& photos) {
         for (const QString& path : found.existing) read.remove(path);
         all[std::size_t(index)] = {photos[index]};
         late[index] = paths[index];
-    }, few ? Reuse::ForFew : session.hasPass() ? Reuse::ForPass : Reuse::Never);
+    }, few ? Reuse::ForFew : session.hasPass() && !session.strict() ? Reuse::ForPass : Reuse::Never);
     if (std::any_of(late.begin(), late.end(), [](const QString& path) { return !path.isEmpty(); })) session.resolve(late, take);
     return all;
 }
@@ -1079,6 +1082,7 @@ struct Work {
     std::shared_ptr<std::promise<std::vector<PhotoMarks>>> answer{}; // who waits for it, instead of the signal
     std::stop_token cancel{};                       // and waits no more
     std::shared_ptr<const SidecarPass> pass{};
+    bool strict{};
 };
 // A queue and the thread that works on it, one item after the other, with a worker process of its own. Writes and reads have one each,
 // so that a large selection doesn't hold up the rows on screen. The thread owns a share, so one that hangs in the system can be left.
@@ -1160,7 +1164,7 @@ void serve(Lane& lane) {
             work = std::move(lane.queue.front());
             lane.queue.pop_front();
         }
-        auto session = std::make_unique<Session>(worker, lane.options, *lane.replaced, lane.stop.get_token(), work.cancel, work.pass);
+        auto session = std::make_unique<Session>(worker, lane.options, *lane.replaced, lane.stop.get_token(), work.cancel, work.pass, work.strict);
         if (work.write) {
             auto run = std::make_unique<WriteRun>(*session, kept, work.id, work.photos, work.edit);
             const bool whole = run->begin();
@@ -1307,13 +1311,13 @@ std::optional<xmp::Edit> SidecarService::pendingEdit(const QString& photo) const
     for (const auto& edit : *edits) all = sidecar::combined(all, edit.second);
     return all;
 }
-quint64 SidecarService::read(const QStringList& photos) {
+quint64 SidecarService::read(const QStringList& photos, bool strict) {
     if (photos.isEmpty()) return 0;
     const std::lock_guard lock(d->reads->mutex);
-    return push(d->reads, {d->lastId + 1, false, photos}) ? ++d->lastId : 0;
+    return push(d->reads, {d->lastId + 1, false, photos, {}, {}, {}, {}, {}, strict}) ? ++d->lastId : 0;
 }
-SidecarService::Reader SidecarService::reader(std::shared_ptr<const SidecarPass> pass) const {
-    return [lane = d->reads, pass = std::move(pass)](const QStringList& photos, std::stop_token cancel) -> std::vector<PhotoMarks> {
+SidecarService::Reader SidecarService::reader(std::shared_ptr<const SidecarPass> pass, bool strict) const {
+    return [lane = d->reads, pass = std::move(pass), strict](const QStringList& photos, std::stop_token cancel) -> std::vector<PhotoMarks> {
         // Most photos have no sidecar. That is found out here, without waiting for the other thread.
         if (photos.isEmpty()) return {};
         if (photos.size() <= kFewPhotos && std::none_of(photos.begin(), photos.end(), [](const QString& photo) {
@@ -1328,7 +1332,7 @@ SidecarService::Reader SidecarService::reader(std::shared_ptr<const SidecarPass>
         auto marks = answer->get_future();
         {
             const std::lock_guard lock(lane->mutex);
-            if (!push(lane, {0, false, photos, {}, {}, answer, cancel, pass})) return {};
+            if (!push(lane, {0, false, photos, {}, {}, answer, cancel, pass, strict})) return {};
         }
         while (marks.wait_for(std::chrono::milliseconds(kPollMs)) != std::future_status::ready) if (cancel.stop_requested()) return {};
         if (cancel.stop_requested()) return {};     // it may have been left in the middle

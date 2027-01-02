@@ -827,6 +827,7 @@ struct ViewerController::Private {
         monitorOptions.manualBaseline=true;
         monitor=std::make_unique<fs_watch::Monitor>(q,[this](fs_watch::Observation value){
             noteFolder(value); // also when it comes too late for the photo that it was about
+            if(value.newFolder)culling.watchBegan(); // C2B
             compare.folderChanged(fs_watch::asItWas(value.before),fs_watch::asItWas(value.after));
             if(value.scope!=monitor->generation()||value.revision<=observationRevision)return;
             observationRevision=value.revision;

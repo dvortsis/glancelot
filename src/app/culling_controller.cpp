@@ -682,9 +682,9 @@ struct CullingController::Private {
         MetadataKeyCache::instance().invalidate(key);
         return true;
     }
-    quint64 readAgain(const QStringList& paths, bool changedOnDisk = false) {
+    quint64 readAgain(const QStringList& paths, bool changedOnDisk = false, bool strict = false) {
         if (paths.isEmpty()) return 0;
-        const quint64 id = service.read(paths);
+        const quint64 id = service.read(paths, strict);
         if (id) reads.insert(id, {link->clock.load(), changedOnDisk});
         return id;
     }
@@ -1384,7 +1384,7 @@ struct CullingController::Private {
         checking = true;
         checkTimer.start();
         emit q->keptChanged();
-        photoPool->start([this, link = link, store = store, asked = keptBefore, read = service.reader(), at = link->clock.load(), stop = checkStop.get_token()] {
+        photoPool->start([this, link = link, store = store, asked = keptBefore, read = service.reader({}, true), at = link->clock.load(), stop = checkStop.get_token()] {
             auto answer = kept_marks::check(asked->marks, read, insideNow, stemKeyOf, [&store] { return store->lastLate(); }, stop);
             if (!stop.stop_requested()) post(link, [this, at, asked, answer = std::move(answer)] { lookAtOthers(at, asked, answer); });
         }, 1);
@@ -1582,7 +1582,7 @@ struct CullingController::Private {
         if (one.open = waitingAmong(one.files); !one.open.isEmpty()) return; // another mark came meanwhile
         if (one.filter.isEmpty()) return settled(id, {{QStringLiteral("paths"), one.paths}});
         if (one.filter == QLatin1String("tagged")) return settledWith(id, {}, {});
-        one.read = readAgain(one.paths);
+        one.read = readAgain(one.paths, false, true); // files go by the answer, so it doesn't rest on the listing of the pass
         if (!one.read) settledWith(id, {}, {});  // the app is closing, or there is too much to do: nothing is known
     }
     void settled(int id, const QVariantMap& now) { settles.erase(id); emit q->marksSettled(id, now); }
@@ -2233,6 +2233,7 @@ void CullingController::follow() {
     if (!files.empty() && !d->folderTimer.isActive() && !d->listedOrderHolds(files)) d->folderTimer.start();
 }
 void CullingController::folderChanged() { if (d->folder) d->folder->pass->changed(); d->folderTimer.start(); }
+void CullingController::watchBegan() { if (d->folder) d->folder->pass->changed(); }
 void CullingController::sidecarsChanged(const QStringList& sidecars) {
     // First of all: a later portion of the folder would go by the old listing, and take back what is read below.
     if (d->folder) d->folder->pass->changed();

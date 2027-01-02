@@ -107,6 +107,13 @@ struct Rig {
         culling->follow();
         culling->setFilter(filter);
     }
+    QStringList settled(const QStringList& paths) const { // as "Delete rejected photos" asks
+        QSignalSpy answers(culling.get(), &CullingController::marksSettled);
+        if (culling->settle(paths, "rejected", true) == 0 || !QTest::qWaitFor([&] { return answers.size() == 1; }, kWait)) return {"no answer"};
+        QStringList left = answers[0][1].toMap().value("paths").toStringList();
+        left.sort();
+        return left;
+    }
     bool filled() const { return QTest::qWaitFor([this] { return !culling->filling() && !culling->counting(); }, kWait); }
     QStringList shows() const {
         const auto pass = culling->pass();
@@ -120,31 +127,59 @@ struct Rig {
 class MarksPortionsTests : public QObject {
     Q_OBJECT
 private slots:
-    // As many photos as two portions have, and as four. One listing for the filter, and one for "Delete rejected photos", which asks the
-    // drive again on purpose. The reads of single photos that follow it have none of their own.
+    // As many photos as two portions have, and as four. One listing for the filter, and two for "Delete rejected photos", which asks the
+    // drive again on purpose, before the question and when it is confirmed, also for a few photos. The reads of single photos that follow
+    // have none of their own.
     void aFolderIsListedOnce_data() {
-        QTest::addColumn<int>("photos");
-        QTest::newRow("700 photos") << 700;
-        QTest::newRow("3,000 photos") << 3000;
+        QTest::addColumn<int>("photos"); QTest::addColumn<int>("every");
+        QTest::newRow("700 photos") << 700 << 20;
+        QTest::newRow("700 photos, 10 of them rejected") << 700 << 70;
+        QTest::newRow("3,000 photos") << 3000 << 20;
     }
     void aFolderIsListedOnce() {
-        QFETCH(int, photos);
+        QFETCH(int, photos); QFETCH(int, every);
         Rig rig(photos);
         QStringList rejected, names;
-        for (int i = 10; i < photos; i += 20) { rig.put(numbered(i) + ".xmp", rejection()); rejected << rig.photo(i); names << numbered(i); }
+        for (int i = 10; i < photos; i += every) { rig.put(numbered(i) + ".xmp", rejection()); rejected << rig.photo(i); names << numbered(i); }
         rig.startCulling("rejected");
         QVERIFY(rig.filled());
         QCOMPARE(rig.shows(), names);
         QCOMPARE(rig.count("list"), 1);
         QCOMPARE(rig.count("read"), int(rejected.size()));
 
-        QSignalSpy answers(rig.culling.get(), &CullingController::marksSettled);
-        QVERIFY(rig.culling->settle(rejected, "rejected", true) != 0);
-        QTRY_COMPARE_WITH_TIMEOUT(answers.size(), 1, kWait);
-        QStringList left = answers[0][1].toMap().value("paths").toStringList();
-        left.sort();
-        QCOMPARE(left, rejected);
+        QCOMPARE(rig.settled(rejected), rejected);
         QVERIFY(rig.count("read") > 2 * int(rejected.size())); // all of them for the command, and then one by one
+        QCOMPARE(rig.count("list"), 2);
+        QCOMPARE(rig.settled(rejected), rejected);
+        QCOMPARE(rig.count("list"), 3);
+    }
+    // IMG.xmp rejects IMG.CR2, until there is an IMG.NEF as well: then nobody can tell whose it is. No watcher tells of that file, and the
+    // names of the sidecars are as they were.
+    void aSecondRawFileKeepsThePhotoWhereItIs() {
+        Rig rig(20);
+        const QString raw = rig.file("IMG.CR2");
+        rig.put("IMG.CR2", tiffBlock({}));
+        rig.put("IMG.xmp", rejection());
+        rig.files.push_back(directory_scan::nativePath(raw));
+        rig.startCulling("rejected");
+        QVERIFY(rig.filled());
+        QCOMPARE(rig.shows(), QStringList("IMG"));
+        QCOMPARE(rig.settled({raw}), QStringList(raw));         // the question
+        rig.put("IMG.NEF", tiffBlock({}));
+        QCOMPARE(rig.settled({raw}), QStringList());            // and when it is confirmed
+    }
+    // The same for a worker thread: the check of kept marks.
+    void aStrictReaderListsTheFolderItself() {
+        Rig rig(20);
+        rig.put("IMG.CR2", tiffBlock({}));
+        rig.put("IMG.xmp", fourStars());
+        const auto stars = [&](const SidecarService::Reader& read) { const auto marks = read({rig.file("IMG.CR2")}, {}); return marks.size() == 1 ? int(marks[0].rating().value_or(-1)) : -9; };
+        const auto pass = rig.service->reader(std::make_shared<SidecarPass>());
+        QCOMPARE(pass(rig.photos(0, 20), {}).size(), std::size_t(20));
+        rig.put("IMG.NEF", tiffBlock({}));
+        QCOMPARE(stars(rig.service->reader()), 4);              // a row of the grid goes by the listing of the pass
+        QCOMPARE(rig.count("list"), 1);
+        QCOMPARE(stars(rig.service->reader({}, true)), -1);
         QCOMPARE(rig.count("list"), 2);
     }
     // Between two portions. `listings`: of both helper processes, the one that writes and the one that reads.
@@ -224,6 +259,21 @@ private slots:
         QVERIFY(rig.filled());
         QCOMPARE(rig.shows(), there ? QStringList({"p0010", "p0600"}) : QStringList("p0010"));
         QCOMPARE(rig.culling->unclear(), 0);
+    }
+    // It came after the folder was listed for the marks, and before the watcher looked at it for the first time. So it is in both of the
+    // watcher's lists, and nobody tells of it by name.
+    void whatCameBeforeTheWatcherIsFound() {
+        Rig rig(700, true);
+        rig.put("p0010.xmp", fourStars());
+        rig.startCulling("stars-3");
+        QTRY_COMPARE_WITH_TIMEOUT(rig.count("read"), 1, kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(rig.culling->total(), 700, kWait);
+        rig.put("p0600.xmp", fourStars());
+        rig.culling->watchBegan();
+        rig.go();
+        QVERIFY(rig.filled());
+        QCOMPARE(rig.shows(), QStringList({"p0010", "p0600"}));
+        QCOMPARE(rig.count("list"), 2);
     }
     // The person goes to another folder in the middle of a portion. The rest of it isn't read, and the next photo is.
     void aPortionThatNobodyWaitsForEnds() {
