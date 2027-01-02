@@ -1,11 +1,11 @@
 # E6-PART2 handoff: text at 200 %, menu ring, words and formats
 
-One bundle on `claude/text`, PR 193: E6-PART2, MENU-ROW-CONTRAST, CONTRAST-AFTER-E6 (what was left), ACCENT-TEXT-CONTRAST (`ui/AnimationBar.qml`), LOCALE, LOST-FOLDER-STATUS and MKPATH-RACE. PRESETS-UNREADABLE is left out, see "Decisions taken".
+One bundle on `claude/text`, PR 193: E6-PART2, MENU-ROW-CONTRAST, CONTRAST-AFTER-E6 (what was left), ACCENT-TEXT-CONTRAST (`ui/AnimationBar.qml`), LOCALE, LOST-FOLDER-STATUS and MKPATH-RACE. PRESETS-UNREADABLE was left out, and batch 27 has brought it since.
 
-- **Base:** `e9f1f54ecde3fdb5275de6d8a13637b448419794`, the tip of `lead/integrate-25` when the branch was cut.
-- **Tip:** the head of the PR. The code is complete at `62dbeb97aa9f42897e9806fa8430d69c7b2f63d7`, unless a later commit on the PR says otherwise.
-- **ui-design-skills:** read before the work: application-interface-design, layout-spacing, typography-ui, component-geometry, responsive-layout. design-review at the end, over the code alone, because there were no pictures yet.
-- **Nothing has been compiled or run yet.** The runs are queued on the Linux gate machine, see "Runs".
+- **Base:** `64738daf`, the tip of `lead/integrate-27`, merged in with `b0f8f9f1`. The branch was cut from `e9f1f54e` (`lead/integrate-25`).
+- **Tip:** the head of the PR. The last commit with code is `1b2a8f29eb`; what follows it changes this document only, unless it says otherwise.
+- **ui-design-skills:** read before the work: application-interface-design, layout-spacing, typography-ui, component-geometry, responsive-layout. Read again for the second part. design-review was used after the first part only, over the code alone, because there were no pictures yet.
+- **Nothing of this packet has been compiled or run yet**, neither the first part nor the merge. The plain run is its first compile, see "Runs".
 
 ## What a person sees
 
@@ -28,6 +28,30 @@ One bundle on `claude/text`, PR 193: E6-PART2, MENU-ROW-CONTRAST, CONTRAST-AFTER
 
 **MKPATH-RACE.** When two windows make the settings folder at the same moment on Windows, both have it. Before, `QDir::mkpath()` could fail in one of them, and that window had no settings.
 
+**Second part, after batch 27**
+- **Filter in Both, 540x360, from 150 %:** the field keeps room for at least a few letters. The words of the chosen marks give way first, to a star with the words in its tooltip.
+- **Command list:** for a drive, it says why the drive can't go to the trash. It didn't while the list had the keyboard.
+- **Status bar:** "Info" is the third to get room, so it stays whole beside open panels.
+- **"Layout adapted…"** is shown only where there is room for it. Between open panels that leave less, it waits until there is more. Other notices lie over the panels there, instead of being one word wide.
+- **A pane in its own window** has the app's font and colours.
+- **The answer to a mark:** where a low window has no room above the bar, the answer is for that moment in the bar's last row, over the count or beside the buttons, and never over a button. Where the photo's name has no room there, it says only what the key did.
+- **Label buttons:** with large text beside an open panel, the four stay inside the bar.
+- **Message for a left-out photo:** in a small pane its edges get smaller before its text does. **"Online only"** may take two lines in its tile, and the picture sign gives way to it.
+
+## The merge of `lead/integrate-27`
+
+| File | What was kept, and why |
+| --- | --- |
+| `src/app/metadata_inspector_model.cpp` | Theirs for the name (`displayName`, and the real name for copying), ours for the size (`sizeText`), so that a size reads the same everywhere. |
+| `ui/Filmstrip.qml` | Our focus rule and whole sentences, with their `isMarked()` and `shownName()`. |
+| `ui/FolderTree.qml` (6 places) | Our sentences through `qsTr()`, with their names made safe to show. |
+| `ui/Main.qml`, the tab button | Their title, our button width. |
+| `ui/DeleteFlow.qml` (6) | **Worth a second look.** Our texts through `qsTr()`, and all their new reasons, the list of what goes along, and their wording that other files with the same names stay. |
+| `ui/PhotoGrid.qml` (6) | **Worth a second look.** The spoken name of a tile is built from a list: our sentences, and their "online only" and "cut". An online-only photo never says "loading". |
+| `translations/glancelot_en_XA.ts` | Both sides' messages, then made anew with the script. |
+
+Merged without a conflict, and wrong afterwards, so changed: the line for the files that go along with a deletion says one or many in its own sentence; two counts in `ui/DeleteFlow.qml` and the grid menu's "Move %1 items" use the system's number format; the row of the target folder is spoken in a whole sentence. `make()` in `src/app/instance_router_line.cpp` gave way to `glancelot::makeFolder()`.
+
 ## Findings of earlier reviews
 
 | Finding | What was done |
@@ -45,6 +69,8 @@ Outside the rows, and why:
 - `src/app/metadata_model.cpp`, `src/app/metadata_inspector_model.cpp`: the details of a photo are written there, and LOCALE's acceptance names them.
 - `src/app/directory_entry_model.cpp`: the size of a selection, and "1 item" / "%1 items" without a translation.
 - `tests/contrast_ui_tests.cpp`, `tests/theme_tests.cpp`, `tests/rating_badge_ui_tests.cpp`, `tests/recovery_ux_ui_tests.cpp`, `tests/metadata_inspector_tests.cpp`: new rows, or the new format of a date and a size.
+
+Second part: `ui/CullingBar.qml`, `ui/DetachedPaneHost.qml` and `ui/LeftOutPhoto.qml` for the points above, `src/app/instance_router_line.cpp` for the shared function, and tests in `command_list_ui`, `grid_header_ui`, `culling_ui`, `cloud_files_ui`, `mark_filter_ui` and `restore_ui`.
 
 New: `ui/ChoiceButton.qml`, `src/app/locale_format.hpp`, `src/app/make_folder.hpp`.
 
@@ -70,21 +96,29 @@ New: `ui/ChoiceButton.qml`, `src/app/locale_format.hpp`, `src/app/make_folder.hp
 | `recovery_ux` `aPhotoStaysWhenItsFolderIsLost` | No counter beside the photo, both views of the details | The counter shows |
 | `make_folder` | 16 threads make the same 300 folders | On Windows only: `QDir::mkpath()` again |
 
+| `a11y_layout_ui` `openPanelsLeaveRoomForTheRest` | 540x360 at 200 % with three sets of panels: Info is whole, and no notice is a column of words | `faults`: the bar leaves nothing out (row "details" at least); `faults2`: "Layout adapted" always shows (row "folders and details"); `faults3`: other notices stay between the panels (the same row) |
+| `aPaneInItsOwnWindowHasTheAppsFont` | The words on every button of the folder panel's own window | The window's font is taken out |
+| `theWordsForALeftOutPhotoStayLarge` | A pane of 270x240 at 200 % | The edges don't get smaller |
+| `command_list_ui` `aDriveSaysWhyItStays` | The reason, with the folders pinned and over the photo | The list forgets the drive while it has the keyboard |
+| `grid_header_ui` `theFilterKeepsItsField` | 100, 150 and 200 %, two kinds of filter | The words always show |
+| `culling_ui` `theAnswerToAMarkHasItsPlace` | Nine heights from 360 to 520, with and without the details: the answer lies over no bar, panel or button, and every button is inside the bar | `faults`: always above the bar; `faults2`: the labels take what they want |
+| `cloud_files_ui` `aTileSaysThatItsPhotoIsOnline` (Windows only) | The whole words in the tile, at 100 and 200 % | None: it needs Windows, and has no fault run |
+
 `tabGoesFromBarToBar` starts at the last button of the top bar. The press count is therefore that of the row: strip, then status bar.
 
 ## Runs
 
-Queued on the Linux gate machine for `62dbeb97`, none seen yet:
-- the test run: every test named above, and the tests that load the shipped window or compile a changed file, must be green;
-- `faults`: all tests in the table except `make_folder` must be red, each in the function named there;
-- `faults2`: `arrowsGoAlongTheFilmstrip` in `a11y_layout_ui` and `theSameFileInTwoFormats` in `locale_format` must be red, and nothing else. These two faults have a run of their own, because in `faults` other ones turn the same functions red before they are reached;
-- `shots`: pictures at 200 % and 540x360, light and dark, for the reviewer. They aren't part of the branch.
+On the Linux gate machine, for the head that holds this document. None has been seen. An earlier plain run, for the merge alone (`b0f8f9f1`), was taken out of the line if it hadn't started.
+- The plain run: every test named above, every `*_ui` program whose QML changed, `window_start_ui`, and the joins of batches 26 and 27. All must be green. It is the first compile of the whole packet.
+- `faults`: all tests in the table must be red, each in the function named there, except `make_folder`, `cloud_files_ui` and those marked `faults2` or `faults3`. Because its bar leaves nothing out, `nothingIsCutOrCovered` has two reasons to be red there.
+- `faults2`: `arrowsGoAlongTheFilmstrip` and `openPanelsLeaveRoomForTheRest` in `a11y_layout_ui`, `theSameFileInTwoFormats` in `locale_format`, and `theAnswerToAMarkHasItsPlace` in `culling_ui` must be red. These faults have a run of their own, because in `faults` other ones turn the same functions red before they are reached. `nothingIsCutOrCovered` may be red too, in its rows with open folders.
+- `faults3`: only `openPanelsLeaveRoomForTheRest` must be red.
+- `shots`: pictures at 200 % and 540x360, light and dark, for the reviewer. They aren't part of the branch. New ones: `folders-filmstrip`, `folders-details`, `folders-details-notice`, `mark-answer`, `both-filter`.
 
-Windows, in the plan for the lead: the build, the same tests, and the fault `mkpath`, which must turn `make_folder` red. A race may need more than one run to show.
+Windows, in the plan for the lead: the build, the same tests with `cloud_files_ui`, and the fault `mkpath`, which must turn `make_folder` red. A race may need more than one run to show.
 
 ## Decisions taken
 
-- **PRESETS-UNREADABLE is left out.** PR 170 changes the same files (`pane_layout.cpp`, `settings_file.cpp`, `layout_preset_names.hpp`). Its work is in this base, so the row can be started next.
 - **The arrows in the filmstrip open the next photo**, as before. In the small choices they only move, because a choice there changes the whole window.
 - **Icon buttons grow in height only.** In width they would push the words out of the bars.
 - **The counter is left out while a folder is lost**, rather than a word for it: nobody knows the photo's place, and the notice on the photo says what happened.
@@ -94,20 +128,31 @@ Windows, in the plan for the lead: the build, the same tests, and the fault `mkp
 - **English only for 1.0** stays. No `%n`: every count has its own sentence for one, as elsewhere in the code.
 - **The ring of a menu** shows only for a choice by key. In a list of choices it is always on the row that Enter takes.
 
+- **The answer to a mark is in the bar, not over the photo's panels**, where there is no room above. Over the count it hides a number for 1.2 seconds; over a button it would take the sign that the next key needs.
+- **"Layout adapted" can stay unseen** while panels leave too little room. It isn't sent as an ordinary notice as well, because it would then come back each time a panel opens. Settings says how to reset the layout either way.
+- **The window of a pane is an `ApplicationWindow`**, so that what Qt draws by itself gets the font and colours too. The message about the graphics card takes its look from the first such window, so the window sets the colours as `Main.qml` does.
+- **Left as they are:** the messages for an empty or failed preview are still drawn smaller as a last resort (`recovery_ux` checks it), and the controls inside the details of a photo belong to `claude/f3-gps-handoff`.
+
 ## Open questions for the lead
 
-1. `make()` in `src/app/instance_router_line.cpp` (`lead/one-window`, not in this base) does what `glancelot::makeFolder()` in `src/app/make_folder.hpp` does. At the join it should use that one.
+1. Copying or deleting a folder of the tree from the command list: the list may have lost its focus flag when the dialog closes, and the command might then not find the folder. This was so before, is only read from the code, and nothing tests it. Is it a row of its own?
 2. `src/app/operation_journal.cpp`, `src/app/shell_associations.cpp` and `src/app/copy_move_service.cpp` also call `QDir::mkpath()`. They weren't named, so they are unchanged.
-3. Some English words still come from C++ without a translation: "Open a photo to begin.", "No supported images in this folder.", and the labels of the overview's tags ("Date Captured"). The words that the search in Settings looks for are English too. That is fine for 1.0.
+3. `tests/kept_marks_tests.cpp` and `tests/kept_marks_ui_tests.cpp` still use `QTest::failOnWarning` directly. They weren't named, so they are unchanged.
+4. Some English words still come from C++ without a translation: "Open a photo to begin.", "No supported images in this folder.", and the labels of the overview's tags ("Date Captured"). The words that the search in Settings looks for are English too. That is fine for 1.0.
 
 ## Unverified
 
-- Everything that needs a run, see "Runs". No picture has been looked at.
+- Everything that needs a run, see "Runs". No picture has been looked at. All sizes in the second part are worked out from the code.
+- `a11y_layout_ui` has never been timed. Its limit is 240 seconds, and it has five more rows now.
 - Screen readers, a real high-contrast desktop and the F5A runbooks: by the user.
 - The comparison view, the About page and the transfer notice at 200 %: only the About page is in the layout test.
 - Shift+Tab onto a small choice whose focus was moved by the arrows can stop once more on the chosen one.
 
 ## Likely conflicts
 
-- `claude/keys` (PR 191): `ui/PhotoGrid.qml`, a text conflict. `ui/UiButton.qml`, `ui/Main.qml` and `ui/TransferFlow.qml` merge by themselves. Both change the catalog.
-- `lead/one-window`: none in text, but see question 1.
+- `claude/f3-gps-handoff`: `ui/MetadataHud.qml`.
+- `claude/marks-portions`: `tests/mark_filter_ui_tests.cpp`.
+- `claude/small-jan2`: `ui/CullingBar.qml` (`mark()`), the last label of `ui/DetachedPaneHost.qml`, `ui/Main.qml`, `ui/PhotoGrid.qml`, `ui/Filmstrip.qml`.
+- `claude/keyboard-pan`: `ui/Main.qml`, `ui/AnimationBar.qml`, `ui/ShortcutCheatSheet.qml`.
+
+Those with new texts also change the catalog.
