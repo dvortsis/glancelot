@@ -872,3 +872,35 @@ causes:
     lesson: "Build ALL targets of a joined head once. A helper program can break without any change to its own lines."
     fix: "One line in cmake/FSWatchTests.cmake."
     fixed_in: "bfbc8038"
+
+  - id: welcome-message-over-a-photo
+    match: "RecoveryUxUiTests::fitsEveryThemeAndSize: .*emptyStateAction is under cullingBar"
+    example: "test RecoveryUxUiTests::fitsEveryThemeAndSize: (light-100-540) 'problems.isEmpty()' returned FALSE. (lost: emptyStateAction is under cullingBar)"
+    cause: "A fault of the app. When the folder is lost its list is empty, but its photo stays on screen. The message 'Open a photo' asked only whether files are listed, so it covered the photo."
+    lesson: "'No files listed' isn't 'no photo on screen'. A message that would cover the photo asks for the photo."
+    fix: "ui/Main.qml shows the message only without a photo, and aLostFolderIsSaidOnce checks it."
+    fixed_in: "2b38f140"
+
+  - id: shown-photo-asked-for-a-failed-one
+    match: "RecoveryUxUiTests::tryAgainOnTheWay(IsNoDeadEnd: 'failedOnTheWay|MeansTheTab: 'h\\.viewer\\.isCurrentImage)"
+    example: "test RecoveryUxUiTests::tryAgainOnTheWayMeansTheTab: 'h.viewer.isCurrentImage(folder.path(\"p2.png\"))' returned FALSE. ()"
+    cause: "The tests asked isCurrentImage() about a photo that had failed. It means 'is shown', so it can't be true there."
+    lesson: "isCurrentImage() means 'is shown'. For a photo that failed, compare the path."
+    fix: "The tests compare filePath()."
+    fixed_in: "2b38f140"
+
+  - id: tab-stops-pile-up-in-a-list
+    match: "MetadataInspectorUiTests::theKeyboardReachesAndCopiesATag: 'app\\.focus"
+    example: "test MetadataInspectorUiTests::theKeyboardReachesAndCopiesATag: 'app.focus() == app.item(\"metadataAll\")' returned FALSE. ()"
+    cause: "A fault of the app. Qt doesn't take the Tab stop from the line that has the keyboard, so every line that the arrows passed stayed one, and Shift+Tab went to the line above."
+    lesson: "A Tab stop that follows the current line needs '|| activeFocus'. The warning 'Cannot set activeFocusOnTab to false' means that stops pile up."
+    fix: "ui/MetadataInspector.qml."
+    fixed_in: "7f5e8913"
+
+  - id: fixed-height-under-large-text
+    match: "MetadataInspectorUiTests::nothingIsCutOff: .*past the edge: All details"
+    example: "test MetadataInspectorUiTests::nothingIsCutOff: (1280x800-200-dark) 'cutOff(app.item(\"metadataViews\")).isEmpty()' returned FALSE. (past the edge: All details)"
+    cause: "A fault of the app. The button has a fixed height of 32 pixels, and a line of its text needs about 34 at 200 %."
+    lesson: "The height of a control with text follows the text size. Check it at 200 %."
+    fix: "The button in ui/MetadataHud.qml grows with the text. UiButton itself is part of E6-PART2."
+    fixed_in: "7f5e8913"
