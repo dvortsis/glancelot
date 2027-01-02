@@ -45,7 +45,7 @@ enum class MonitorState {
     BySystem, // the system turns sRGB into the monitor's colours itself (HDR, automatic colour management)
     NoProfile,
     Unusable, // there is a profile, but it can't be read, or isn't for an RGB display
-    Unsaid    // the system doesn't say
+    Unsaid    // the system doesn't say, and hasn't since the display is there
 };
 struct MonitorLook {
     MonitorState state{MonitorState::Unsaid};
@@ -274,7 +274,11 @@ private:
 
 inline void MonitorColours::answered(const QString& display,const MonitorLook& found) {
     m_busy=false;
-    if (const auto known=m_known.find(display); known!=m_known.end() && !known->sameAs(found)) {
+    // Behind a lock screen or a question of Windows, and while a display sleeps, the system may not answer. That says nothing new, so
+    // what it said last stays, until it says something else or the display goes.
+    const auto known=m_known.find(display);
+    const bool silent=found.state==MonitorState::Unsaid && known!=m_known.end() && known->state!=MonitorState::Reading;
+    if (known!=m_known.end() && !silent && !known->sameAs(found)) {
         *known=found;
         const auto windows=WindowColours::all().values();
         for (auto* window : windows) window->update(); // first, so that whoever listens finds every window as it is now

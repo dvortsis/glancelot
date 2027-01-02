@@ -53,6 +53,13 @@ MadeUpDisplay wide() { return {kToP3, 0, QColorSpace(QColorSpace::DisplayP3)}; }
 MadeUpDisplay plainGamma() { return {kToP3, 2.2, QColorSpace(QColorSpace::Primaries::DciP3D65, 2.2f)}; }
 MadeUpDisplay adobe() { return {kToAdobe, 2.19921875, QColorSpace(QColorSpace::AdobeRgb)}; }
 
+// sRGB in other words: its curve as a table of 256 places, which Qt doesn't take for the curve of sRGB.
+QByteArray almostSrgb() {
+    QList<uint16_t> curve;
+    for (int i = 0; i < 256; ++i) { const double v = i / 255.0; curve << uint16_t(std::lround(65535 * (v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4)))); }
+    return QColorSpace(QColorSpace::Primaries::SRgb, curve).iccProfile();
+}
+
 QImage filled(QSize size, const QColor& colour) { QImage image(size, QImage::Format_RGBA8888); image.fill(colour); return image; }
 // 300 x 200 colours: first every grey, then the corners of the cube and some of skin, sky and leaves, then dark and then any colours.
 QImage manyColours() {
@@ -67,6 +74,10 @@ QImage manyColours() {
     return image;
 }
 constexpr int kWithin = 2; // of 255, for each channel: COLOR-01
+// For any colour at all. Qt turns linear light into a display's values with a table of 4080 even steps, and less than half a step becomes
+// 0. With a plain gamma that is up to 4 of 255, in one channel of a few nearly black or very saturated colours, where nobody can see it.
+// One more for how coarsely a card reads between the places of a table.
+constexpr int kWithinAnywhere = 5;
 bool tableIs(ImageCanvas* canvas, bool there) { return QTest::qWaitFor([&] { return canvas->outputColorLut().isNull() != there; }, kWait); }
 QList<ImageCanvas*> canvasesOf(QQuickWindow* window) {
     QList<ImageCanvas*> found; QList<QQuickItem*> waiting{window->contentItem()};
@@ -118,7 +129,7 @@ private slots:
         }
         qInfo("farthest from the reference: patch %d, known colours %d, %d colours %d", off, worstKnown, kView.width() * kView.height(), worst);
         QVERIFY2(worstKnown <= kWithin, qPrintable(QString::number(worstKnown)));
-        QVERIFY2(worst <= kWithin + 1, qPrintable(QString::number(worst))); // one more for how coarsely a card reads between the places of a table
+        QVERIFY2(worst <= kWithinAnywhere, qPrintable(QString::number(worst)));
     }
     // Scaled first, then the colours: each pixel on screen is the reference of what the same view shows on an sRGB monitor.
     void scalingStaysAsItIs_data() {
@@ -155,13 +166,16 @@ private slots:
         row("the system doesn't say", MonitorState::Unsaid, wide().profile(), MonitorState::Unsaid);
         row("the system converts already", MonitorState::BySystem, wide().profile(), MonitorState::BySystem);
         row("sRGB", MonitorState::Matched, QColorSpace(QColorSpace::SRgb).iccProfile(), MonitorState::Srgb);
-        row("almost sRGB", MonitorState::Matched, QColorSpace(QPointF(0.3127, 0.3290), QPointF(0.6401, 0.3301), QPointF(0.3001, 0.6001), QPointF(0.1501, 0.0601), QColorSpace::TransferFunction::SRgb).iccProfile(), MonitorState::Srgb);
+        row("almost sRGB", MonitorState::Matched, almostSrgb(), MonitorState::Srgb);
         row("broken", MonitorState::Matched, QByteArray(3000, '\7'), MonitorState::Unusable);
         row("cut off", MonitorState::Matched, wide().profile().first(200), MonitorState::Unusable);
         row("for a grey display", MonitorState::Matched, QColorSpace(QPointF(0.3127, 0.3290), QColorSpace::TransferFunction::SRgb).iccProfile(), MonitorState::Unusable);
     }
     void withoutAProfileNothingChanges() {
         QFETCH(int, state); QFETCH(QByteArray, profile); QFETCH(int, found);
+        if (QTest::currentDataTag() == QByteArray("almost sRGB")) { // so that the table is really made and compared
+            const auto read = output_color::monitorProfile(profile); QVERIFY(read); QVERIFY(*read != QColorSpace(QColorSpace::SRgb));
+        }
         const QImage photo = manyColours(); stage->canvas->setImage(photo);
         GeneratedDisplays displays(next(), wide().profile()); QVERIFY(show(displays, displays.here)); QVERIFY(tableIs(stage->canvas, true));
         QVERIFY(farthest(stage->settle(), photo) > 4);
@@ -169,6 +183,30 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(int(WindowColours::of(stage->window.get())->look().state), found, kWait);
         QVERIFY(stage->canvas->outputColorLut().isNull());
         QCOMPARE(farthest(stage->settle(), photo), 0); // what was decoded, to the bit
+    }
+    // Behind a lock screen, or while the display sleeps, the system may not answer. The colours stay until it says something else.
+    void noAnswerChangesNothing() {
+        const MadeUpDisplay display = wide(); GeneratedDisplays displays(next(), display.profile()); QVERIFY(show(displays, displays.here)); QVERIFY(tableIs(stage->canvas, true));
+        const QImage photo = filled(kView, QColor(200, 120, 70)); stage->canvas->setImage(photo); QVERIFY(farthest(stage->settle(), display.of(photo)) <= kWithin);
+        const auto look = [this] { return WindowColours::of(stage->window.get())->look(); };
+        const auto key = stage->canvas->outputColorLut().cacheKey(); const QString silent = displays.here;
+        // Only one question is out at a time, so once the next one is asked, the answer to this one has been taken in.
+        const auto answered = [&] {
+            const int asked = displays.asked(); MonitorColours::all().refresh();
+            if (!QTest::qWaitFor([&] { return displays.asked() > asked; }, kWait)) return false;
+            MonitorColours::all().refresh();
+            return QTest::qWaitFor([&] { return displays.asked() > asked + 1; }, kWait);
+        };
+        displays.change(silent, {MonitorState::Unsaid, {}}); QVERIFY(answered());
+        QCOMPARE(int(look().state), int(MonitorState::Matched)); QCOMPARE(stage->canvas->outputColorLut().cacheKey(), key);
+        QVERIFY(farthest(stage->settle(), display.of(photo)) <= kWithin);
+        // Something else, and nothing again: that stays as well.
+        displays.set(silent, GeneratedDisplays::Answer{MonitorState::BySystem, {}}); QTRY_COMPARE_WITH_TIMEOUT(int(look().state), int(MonitorState::BySystem), kWait);
+        QVERIFY(stage->canvas->outputColorLut().isNull());
+        displays.change(silent, {MonitorState::Unsaid, {}}); QVERIFY(answered()); QCOMPARE(int(look().state), int(MonitorState::BySystem));
+        // The display goes. What it said goes with it.
+        const QString another = next(); displays.set(another, display.profile()); QVERIFY(show(displays, another)); QCOMPARE(int(look().state), int(MonitorState::Matched));
+        QVERIFY(show(displays, silent)); QCOMPARE(int(look().state), int(MonitorState::Unsaid)); QVERIFY(stage->canvas->outputColorLut().isNull());
     }
     void aLostCardKeepsTheColours() {
         const MadeUpDisplay display = plainGamma(); GeneratedDisplays displays(next(), display.profile()); QVERIFY(show(displays, displays.here)); QVERIFY(tableIs(stage->canvas, true));
