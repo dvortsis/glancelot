@@ -278,8 +278,7 @@ Rectangle {
                             if (!pane.photo) return
                             const action = viewer.wheelModifiers[view.host.wheelModifierName(wheel.modifiers)] || "navigate"
                             const delta = wheel.angleDelta.y || wheel.angleDelta.x, pixel = wheel.pixelDelta.y || wheel.pixelDelta.x
-                            if (action === "pan-horizontal") pane.photo.panBy(pixel !== 0 ? pixel : delta / 3, 0)
-                            else if (action === "pan") pane.photo.panBy(wheel.pixelDelta.x, pixel !== 0 ? pixel : delta / 3)
+                            if (action === "pan-horizontal" || action === "pan") { const by = view.host.wheelPan(wheel, action === "pan-horizontal"); pane.photo.panBy(by.x, by.y) }
                             else pane.photo.zoomAt(Math.pow(1.0015, pixel !== 0 ? pixel * 3 : delta), wheel.x, wheel.y)
                         }
                     }

@@ -4,6 +4,9 @@
 #include <QObject>
 #include <QPointer>
 #include <QVariant>
+#include <optional>
+
+class QKeyEvent;
 
 namespace glancelot::keys {
 // The shortcut step of a key press that is being handled, as QML sees it (event.key, event.modifiers).
@@ -21,8 +24,18 @@ public:
     // The commands that the shortcut made of these presses would take it from, as rows of "commands". Empty too when the shortcut is
     // wrong for another reason: bindingProblem() of the viewer says that one.
     Q_INVOKABLE QVariantList owners(const QString& id, const QVariantList& presses) const;
+    // KEY-REPEAT-PAN: the key whose press is being handled is followed from here on. repeated() comes each time the keyboard repeats it, and
+    // released() once: when it goes up, when another key or Shift, Ctrl and the like goes down or up, and when the window loses the keyboard.
+    Q_INVOKABLE void hold();
+    Q_INVOKABLE void release();
     bool eventFilter(QObject* watched, QEvent* event) override;
+signals:
+    void repeated();
+    void released();
 private:
+    struct Held { int key; quint32 scanCode; Qt::KeyboardModifiers modifiers; };
+    void follow(const QKeyEvent& event);
+    std::optional<Held> held_;
     QPointer<const QObject> commands_;
 };
 }
