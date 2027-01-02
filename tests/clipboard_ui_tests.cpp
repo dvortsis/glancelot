@@ -73,7 +73,7 @@ private slots:
         choose({0}); press(Qt::Key_X, Qt::ControlModifier); QTRY_VERIFY_WITH_TIMEOUT(marked(0), kWait);
         pasteInto(other());
         QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(other("p1.png")) && !QFile::exists(photos->path(0)) && !service()->active(), kWait);
-        QVERIFY(!asks()); QVERIFY(!service()->hasClipboardTargets()); QVERIFY(clipboard()->formats().isEmpty());
+        QVERIFY(!asks()); QVERIFY(!service()->hasClipboardTargets()); const auto* left = clipboard(); QVERIFY(!left || left->formats().isEmpty());
     }
     void anOldCutAsksFirst_data() {
         QTest::addColumn<bool>("back"); QTest::addColumn<bool>("agrees");
