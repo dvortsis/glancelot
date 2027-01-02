@@ -4,7 +4,7 @@
 | --- | --- |
 | Branch | `claude/d4-monitor-colour`, draft PR 203 with base `lead/integrate-27` |
 | Base | `545f5959778a1f0e730e7ce7c7091550af72494d`, the tip of `lead/integrate-27` |
-| Code | `5a2d3e59fc5756f7f0f719d27b1044150916659f`; only documents follow |
+| Code | `61bb5657825435592e7134905d078dce003533ae`; only documents follow |
 | Status | Written, not yet compiled. One Linux run and one run with faults are queued; the lead adds their results. A Windows plan is ready |
 
 On Windows, a photo is shown in the colours of the monitor it is on, by that monitor's ICC profile: in the main window, a comparison, the reference window, panels in windows of their own and a presentation. Before, only the presentation tried to, and it mostly found no profile.
