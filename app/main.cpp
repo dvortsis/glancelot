@@ -175,6 +175,7 @@ int main(int argc,char** argv) {
     const auto perfStartupBegin=glancelot::perf::Recorder::nowNs();
     const auto arguments=glancelot::startup::originalArguments(argc,argv);
     const auto originalConfig=glancelot::startup::captureOriginalConfig();
+    glancelot::startup::collectQmlMemoryInOneGo();
     useOwnPluginsFirst(argv[0]);
     QCommandLineParser parser;glancelot::startup::configure(parser);
     const auto intent=glancelot::startup::parse(arguments,parser);
@@ -299,6 +300,7 @@ int main(int argc,char** argv) {
         if (!filePath.isEmpty() && QFileInfo::exists(filePath)) viewer.open(filePath);
         else if (!directory.isEmpty()) viewer.navigateDirectory(directory);
     });
+    const auto qmlGcTimeLimit=qEnvironmentVariable("QV4_GC_TIMELIMIT"); // the engine reads it once, while it is made
     QQmlApplicationEngine engine;
     engine.addImageProvider("thumb",new ThumbnailProvider(&thumbnails));
     // The same helper wires every shipped-QML test harness (src/app/viewer_context.hpp).
@@ -415,7 +417,7 @@ int main(int argc,char** argv) {
                         {"safe_mode",intent.safeMode},{"settings_directory",settingsNamespace},
                         {"requested_backend",safeEnvironment.requestedBackend},{"rhi",actualRhi},{"canvas",canvasEvidence},
                         {"window",windowEvidence},{"pre_grab",preGrab},{"startup_placement",startupPlacement},
-                        {"wheel_mode",viewer.wheelMode()},
+                        {"wheel_mode",viewer.wheelMode()},{"qml_gc_time_limit",qmlGcTimeLimit},
                         {"decoded_ms",firstImage},{"first_image_frame_ms",firstFrame},{"frames",frames},
                         {"quit_timer_started_ms",quitTimerStartedMs},{"quit_after_ms",duration},{"quit_callback_ms",quitCallbackMs},{"report_ms",elapsed.elapsed()},
                         {"width",viewer.imageWidth()},{"height",viewer.imageHeight()},

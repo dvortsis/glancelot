@@ -20,7 +20,8 @@
 # unknown label or lock.
 #
 # GATE-HERMETIC: finalize also gives every test its own settings and cache folders, <build>/test-home/<test>, so a test
-# neither reads what an earlier run left behind nor writes to the account's folders. Configure empties them, and
+# neither reads what an earlier run left behind nor writes to the account's folders. It also gives every test the same way of
+# collecting QML memory that the app sets for itself (QV4_GC_TIMELIMIT, app/startup_environment.hpp). Configure empties them, and
 # scripts/ci/ctest_report.py run empties them again before each run. A test that names one of these variables itself
 # keeps its own value.
 include_guard(GLOBAL)
@@ -122,7 +123,7 @@ function(glancelot_finalize_test_labels)
       file(WRITE "${test_home}/${test_name}/.glancelot-test-run" "Made for a test run. The next run deletes this folder.\n")
       get_property(environment TEST ${test_name} ${in_dir} PROPERTY ENVIRONMENT)
       foreach(entry IN ITEMS "GLANCELOT_CONFIG_DIR=${test_home}/${test_name}/config"
-          "QML_DISK_CACHE_PATH=${test_home}/${test_name}/qmlcache" "QSG_RHI_DISABLE_DISK_CACHE=1")
+          "QML_DISK_CACHE_PATH=${test_home}/${test_name}/qmlcache" "QSG_RHI_DISABLE_DISK_CACHE=1" "QV4_GC_TIMELIMIT=0")
         string(REGEX REPLACE "=.*" "" variable "${entry}")
         if(NOT ";${environment}" MATCHES ";${variable}=")
           set_property(TEST ${test_name} ${in_dir} APPEND PROPERTY ENVIRONMENT "${entry}")

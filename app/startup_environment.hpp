@@ -6,6 +6,10 @@ struct OriginalConfig {
     bool useDefault{true};
     QString overrideDirectory;
 };
+// Call before the first QML engine, and before any thread starts. Since Qt 6.8 a collection of QML memory runs in slices with the
+// app's own work in between, and in 6.8.3 it can then free objects that are still in use (QTBUG-152364, QTBUG-152994). A limit of 0
+// makes each collection run in one go, as before 6.8. A value that is set already stays. Tests get it from cmake/TestLabels.cmake.
+void collectQmlMemoryInOneGo();
 // Capture before redirection; resolve defaults only after application metadata.
 OriginalConfig captureOriginalConfig();
 QString resolveOriginalConfig(const OriginalConfig&);

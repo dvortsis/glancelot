@@ -8,6 +8,9 @@
 #include <cstdlib>
 
 namespace glancelot::startup {
+void collectQmlMemoryInOneGo() {
+    if(!qEnvironmentVariableIsSet("QV4_GC_TIMELIMIT"))qputenv("QV4_GC_TIMELIMIT","0");
+}
 OriginalConfig captureOriginalConfig() {
     const auto value=qEnvironmentVariable("GLANCELOT_CONFIG_DIR");
     return value.isEmpty()?OriginalConfig{}:OriginalConfig{false,QDir::cleanPath(QFileInfo(value).absoluteFilePath())};

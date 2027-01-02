@@ -398,6 +398,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/ContrastUiTests.cmake) # CONTRAST-AFTER-E6
   include(cmake/RawDatesTests.cmake) # RAW-DATES
   include(cmake/FileSafety02Tests.cmake) # FILE-SAFETY-02
+  include(cmake/QmlMemoryStartTests.cmake) # QML-GC-CRASH
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   if(NOT GLANCELOT_FUZZ) # the fuzz target opens no images
