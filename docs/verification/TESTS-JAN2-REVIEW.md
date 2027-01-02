@@ -4,7 +4,7 @@ By reading. Nothing was built or run for this review.
 
 | | Reviewed | Verdict |
 |---|---|---|
-| 1. Online files | `lead/integrate-27`, `e5f8bfdb..a3c18340`, tests and runbook (PR 201) | **CHANGES REQUIRED**: B1 and B2, both in the tests and a few lines each |
+| 1. Online files | `lead/integrate-27`, `e5f8bfdb..a3c18340`, tests and runbook (PR 201) | `a3c18340`: **CHANGES REQUIRED**, B1 and B2. `ce1c9524`: **APPROVED**, see "Second round" at the end |
 | 2. Monitor colours | `claude/d4-monitor-colour`, `07124aa7..6acf690b` (PR 203) | **APPROVED** |
 | 3. The turning icon | `claude/small-jan2`, `cf67543d..d66bd5b6` (PR 205) | **APPROVED** |
 
@@ -87,3 +87,43 @@ Not blocking: the test takes the usual animation. The one for a lost graphics ca
 ## Not verified
 
 The lines for Windows only haven't been compiled at this commit. `6acf690b` has no finished build yet. Every run that is listed above as still to come.
+
+## Second round of 1: `ce1c9524`
+
+**Verdict: APPROVED**, by reading. Read: `a3c18340..ce1c9524` in `tests` and the changes to the handoff. No line of the app has changed.
+
+**B2 is closed.** In both photo-view rows the pointer goes to the middle of the main window before the test hides the controls, and the test waits until neither bar is hovered.
+
+- The check right before `hideHud` names the reason if a pointer is on a bar after all. So from there on only the download can keep the controls, and a fault in that condition turns the row red.
+- The move can't empty the check "the download didn't bring the controls". It is delivered at once, so its own wake comes before the controls are hidden. Qt repeats a hover at the same place without reporting a move, and the photo keeps its place when the controls go.
+- In the row with the photo's own window, the last check has the pointer in the middle of the main window, so line 264's old cause is gone.
+
+**B1 is closed.** `hasDesktop()` decides, in a header that `render_reuse` uses too, with the same code as before. On a desktop a refused download and a folder that can't be managed are red in every function that needs them, with the reason. Without a desktop they skip. Every other error is red in both.
+
+**The two other skips should be red too, without asking for a desktop.** They are `The folder with such a file couldn't be made` (`aSyncedPhotoIsNotDeletedOutright`) and `The test's sync program couldn't free the file` (`aFreedFileIsAnotherVersion`).
+
+- Both are reached only after the first download has worked, so Windows has already let the test manage its folder. What fails then is the test's own program, or something that has to be looked at.
+- Each skips what its function is for: that a folder with an online file in it isn't deleted, and that a freed file counts as another version. The word `SYNC-ROOT-` doesn't find them in a log.
+- Replace each `QSKIP` by a `QVERIFY2` with the same text. In the desktop run of January 2 both were `PASS`, so nothing known turns red. Freeing opens the file for itself alone, so another program could be in the way for a moment. If that ever happens, the message has the error, and the test can try again.
+- Not blocking: both are older than this change, and the rows below show whether they ran. It can go with the next change to this file.
+
+**Not blocking**
+
+1. `claude/d4-monitor-colour` has the same `hasDesktop()` in `tests/canvas_stage.hpp`. A program that includes both headers doesn't compile. When D4 joins, let `canvas_stage.hpp` include `desktop_session.hpp` and drop its copy.
+2. The handoff still says that a refusal always skips and that the program is green then, and it names the runs of `a3c18340`.
+3. Whether the hosted Windows machine counts as a desktop, and lets a test manage such a folder, isn't known. If not, `cloud_files` is red there, with `SYNC-ROOT-` in the message.
+
+**Rows that count on `ce1c9524`.** They take the place of the table in part 1.
+
+| Run | Has to show |
+|---|---|
+| `b27-ce1c9524-toast` | `cloud_files_ui` green, all four rows of `aButtonStopsTheDownload` |
+| `b27-ce1c9524-hud` | Red: "photo view" and "own window, main window in the photo view", both at "the controls went during the download". The other two green |
+| `b27-ce1c9524-faults` | `aButtonStopsTheDownload`: "both" at "with the pointer on the photo it left", "photo view" at "the download didn't bring the controls", "own window, main window in the photo view" at "the controls went during the download"; "own window beside the grid" green. `nothingLiesOverTheDownload` at the side of the sentence, `theViewerLooksAheadOnlyAtPhotosThatAreHere` at the first comparison, and the others of the handoff's list |
+| `b27-ce1c9524-room` | Red: all four rows, at the width of the text |
+| In each of these | Nowhere "the pointer is over a bar and keeps the controls by itself", and no red at the wait for the bars before the download. Either means that the row says nothing about its fault |
+| `win-cloud-tests-ce1c9524`, over SSH | `cloud_files_tests` and `render_reuse_tests` compile. `SKIP` with `SYNC-ROOT-REFUSED` and "There is no desktop in this session" in the functions that need the folder. No red, no wait up to the time limit |
+| `desk-cloud-tests` of `ce1c9524`, and the full gate | In `CloudFilesTests` the only `SKIP` is `whatTheShellDoesByItself`. `PASS` for the functions that part 1 names, above all `aSyncedDownloadCanBeStopped`, `aSyncedPhotoIsNotDeletedOutright` and `aFreedFileIsAnotherVersion`. The lines `CANCEL-FETCH:` (either answer) and `ALLOCATED` |
+| The full gate | `render_reuse_app` green and not skipped, because its question for a desktop has moved |
+
+**Not verified:** nothing of `ce1c9524` was compiled when this was written. That a refusal on a desktop turns the tests red is from reading; no run shows it.
