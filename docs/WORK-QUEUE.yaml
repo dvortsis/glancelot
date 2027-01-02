@@ -1818,15 +1818,17 @@ tasks:
     state_note: "Lead, December 30, 2026: 1.0, keyboard access. Small; it can go together with KEY-REPEAT-PAN or B3-FOLLOWUPS. COPY-DURABLE solves it for the button of a notice."
   - id: EXPORT-QUESTION-TIMING
     title: "A question that appears during an export takes no press in its first moment"
-    state: "ready"
+    state: "implementing"
+    branch: "claude/export-question-timing"
+    pr: 142
     wave: 4
     owner: "track"
     depends: []
     requirements: ["SYS-06", "UX-11"]
-    outcome: "When the export dialog asks a question while it works, a click or key press that was meant for the button before it has no effect. After a short moment the question's buttons work as usual."
+    outcome: "When the export dialog asks a question while it works, a click or key press that was meant for the button before it has no effect. After a short moment the question's buttons work as usual. The same holds for what comes up when an export ends, fails or is cancelled."
     acceptance: "A UI test presses at the same place right when the question appears, which does nothing, and again later, which answers it; the first part fails on the base. Fresh review and a full gate."
     granted_files: ["ui/ExportDialog.qml", "ui/UiDialog.qml (only if the guard belongs in the frame)", "tests (a file of its own)", "cmake (its own file)", "CMakeLists.txt (one include line)"]
-    state_note: "Note 3 of docs/verification/DIALOG-FRAME-REVIEW.md."
+    state_note: "Note 3 of docs/verification/DIALOG-FRAME-REVIEW.md. The lead added the end and the failure of an export on December 31, 2026, and allowed tests/export_ui_tests.cpp and tests/dialog_frame_ui_tests.cpp for the waits that this needs."
   - id: OPEN-BEFORE-THUMBNAILS
     title: "The photo the user opens goes before thumbnail work"
     state: "planned"
@@ -2232,7 +2234,9 @@ tasks:
     granted_files: [src/app/settings_*, ui/ShortcutConflictView.qml, "ui/SettingsDialog.qml (one page registration line and the reset handlers)", tests/input_layout_ui_tests.cpp, cmake/InputLayoutTests.cmake, "CMakeLists.txt (one include line)", ui/ShortcutRecorder.qml, "ui/SettingsDialog.qml (also the command row's recorder and message on the Controls page)", src/app/key_rules.hpp, "src/app/key_input.{hpp,cpp}", "src/app/viewer_context.hpp (one include, one line)", "src/app/viewer_controller.cpp (one include, the body of keyStep(), one line in setBinding())", "src/app/command_registry.cpp (the candidate lines of resolveCommandBindings() and below)", "src/app/favorites_model.cpp (paths of the other system)", "ui/FolderTree.qml (a favorite that isn't available here)", "src/render/image_canvas.{cpp,hpp} (the release that ends a hold: eventFilter() and the key that it compares)", "ui/UiButton.qml (key handlers)", "docs/runbooks (the check on real keyboards)", "translations/glancelot_en_XA.ts (new strings)"]
   - id: BACKGROUND-PRESET-KEEP
     title: "The chosen background stays after a restart"
-    state: "ready"
+    state: "implementing"
+    branch: "claude/background-preset-keep"
+    pr: 150
     wave: 5
     owner: "track"
     depends: []
@@ -2772,12 +2776,14 @@ tasks:
     title: "The three contrast failures PR 25 leaves (focus ring on filled buttons, the changed-setting dot, the filter pin's on-state)"
     requirements: ["UX-11", "UX-18"]
     owner: "lead"
-    state: ready
-    state_note: "Visual audit VIS-10: V2-06, V2-09 (the colour), and the filter pin (reports not yet published). Measured against PR 25 (claude/e6-contrast @ a37c08a), which fixes control borders in all 80 palettes and the fixed hover colour (V1-28): only what it leaves is here. It brings the selection and hover fills to within 1.10:1 of each other, so every selected state now rests on its primary ring or bar. Waits for E6 (PR 25) to merge. The dot's position and the rows that never show it are in SETTINGS-PAGES-POLISH."
+    state: implementing
+    branch: "claude/contrast-after-e6"
+    pr: 143
+    state_note: "PR 143 brings all but the filter pin, and the row stays open for that: ui/PhotoGrid.qml is in work on another branch. The pin's marker and its row in everySelectedItemHasAPrimaryMark (tests/contrast_ui_tests.cpp) come after that. Visual audit VIS-10: V2-06, V2-09 (the colour), and the filter pin (reports not yet published). Measured against PR 25 (claude/e6-contrast @ a37c08a), which fixes control borders in all 80 palettes and the fixed hover colour (V1-28): only what it leaves is here. It brings the selection and hover fills to within 1.10:1 of each other, so every selected state now rests on its primary ring or bar. Waits for E6 (PR 25) to merge. The dot's position and the rows that never show it are in SETTINGS-PAGES-POLISH."
     depends: ["E6"]
     wave: 4
     outcome: "The keyboard focus ring on a primary or danger button is drawn outside the fill, where it is at least 3:1 against what surrounds it in every palette. The changed-from-default dot is at least 3:1 against the surface in every light palette. The filter pin shows a primary marker when it is on. A test keeps every selected state marked by a primary ring or bar."
-    acceptance: "tests/theme_tests.cpp, over all 80 palettes: the focus ring colour is at least 3:1 against surface and against background, and the dot's colour is at least 3:1 against surface in the 40 light palettes (fails on PR 25's head). tests/contrast_ui_tests.cpp, shown to fail on PR 25's head: the focus ring's rectangle on a focused primary and a focused danger button extends beyond the button's; the pinned filter button has a visible primary-coloured marker; the selected grid cell, current folder row, selected button, chip and filter pin each have a visible primary-coloured ring or bar. The handoff shows the delete confirmation with the danger button focused in three theme families, with the measured ratio. Fresh review and a full gate"
+    acceptance: "tests/theme_tests.cpp, over all 80 palettes: the focus ring colour is at least 3:1 against surface and against background, and the dot's colour is at least 3:1 against surface in the 40 light palettes (fails on PR 25's head). tests/contrast_ui_tests.cpp, shown to fail on PR 25's head: the focus ring on a focused primary and a focused danger button stands outside the fill, with a gap, and at the button's own edge, so that nothing cuts it off (the lead's decision after the review); the pinned filter button has a visible primary-coloured marker; the selected grid cell, current folder row, selected button, chip and filter pin each have a visible primary-coloured ring or bar. The handoff shows the delete confirmation with the danger button focused in three theme families, with the measured ratio. Fresh review and a full gate"
     granted_files: ["ui/UiButton.qml (the focus ring)", "ui/SettingRow.qml (the dot's colour)", "ui/UiSwitch.qml (the dot's colour)", "ui/PhotoGrid.qml (the filter pin's on-state; after GRID-HEADER-STATES merges)", "ui/Theme.qml (only if a ring or marker token is needed)", "tests/theme_tests.cpp", "tests/contrast_ui_tests.cpp", "cmake/ContrastUiTests.cmake", "CMakeLists.txt (one include line)"]
   - id: ACCENT-TEXT-CONTRAST
     title: "Text and marks in the accent colour are readable on light surfaces"
@@ -3128,7 +3134,9 @@ tasks:
     state_note: "User, December 25, 2026: 1.1 (docs/decisions/2026-12-25-scope-and-build-rules.md)."
   - id: CLOSE-CLEAN-SLOW
     title: "A normal close on a slow disk is not taken for a crash"
-    state: "planned"
+    state: "implementing"
+    branch: "claude/close-clean-slow"
+    pr: 151
     wave: 4
     owner: "track"
     depends: []

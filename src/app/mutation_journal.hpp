@@ -3,6 +3,7 @@
 // The services see only the two small interfaces below, so a target that compiles a service doesn't need the journal's sources.
 // Nothing is recorded until a journal is installed; tests that don't install one never write to a journal.
 #include "glancelot/operation_journal.hpp"
+#include "../core/read_target.hpp"
 #include "asset_group_internal.hpp"
 #include "copy_safety.hpp"
 #include <QCoreApplication>
@@ -12,15 +13,46 @@
 #include <algorithm>
 #include <memory>
 #include <mutex>
+#include <stop_token>
 #include <utility>
 #include <vector>
 
+namespace glancelot::journal::detail { class KnownRecord; }
 namespace glancelot::mutation_journal {
 struct Record {
     virtual ~Record() = default;
     virtual journal::Status intents(const std::vector<journal::ItemIntent>& batch) = 0;
     virtual journal::Status outcomes(const std::vector<journal::ItemOutcome>& batch) = 0;
     virtual journal::Status finish(journal::State state) = 0;
+
+    // For in-place writes (SidecarWrite, LosslessTransform), in the contract's order: the path for ItemIntent::preimagePath, intents(),
+    // the new content written and synced at partialPath, seal(), replaceInPlace(), outcomes(). A record that can't seal refuses all of
+    // it, so nothing is ever replaced without its earlier content being kept.
+    virtual QString preimagePathFor([[maybe_unused]] quint32 index) const { return {}; }
+    virtual journal::Status seal([[maybe_unused]] quint32 index) { return {journal::Code::Unwritable, cannotSeal()}; }
+    // The free function below, for this record. False, with nothing touched, unless seal(intent.index) returned Ok since the last
+    // intents(), the item has no outcome yet, and `intent` names the same files as the recorded one. One seal allows one call.
+    // After a request of `stop` it waits for no other program any more. Together the files that a record replaces wait five times
+    // patienceMs. A new file waits patienceMs of its own, also after that request.
+    virtual bool replaceInPlace([[maybe_unused]] const journal::ItemIntent& intent, QString* error, bool* originalDisplaced,
+                                [[maybe_unused]] const std::stop_token& stop = {}) {
+        if (originalDisplaced) *originalDisplaced = false;
+        if (error) *error = cannotSeal();
+        return false;
+    }
+    // After a replaceInPlace() that returned true with a text, and before outcomes(): removes what the replace moved aside. Only for a file
+    // that the caller itself wrote, that the drive never confirmed, and for which an earlier one is kept. Operation::removeBackup with its
+    // proof, so another program's version stays (Conflict). It waits for other programs as replaceInPlace does, within the same limits.
+    virtual journal::Status removeHeld([[maybe_unused]] const journal::ItemIntent& intent, [[maybe_unused]] const std::stop_token& stop = {}) {
+        return {journal::Code::Unwritable, cannotSeal()};
+    }
+    // OperationJournal::releaseBackup, once a later write of the same sidecar was saved with content of this checksum (hex). It is here and
+    // not in Journal because a write that needs it has a record.
+    virtual journal::Status release([[maybe_unused]] journal::OperationId operation, [[maybe_unused]] quint32 index, [[maybe_unused]] const QByteArray& sha256) {
+        return {journal::Code::Unwritable, cannotSeal()};
+    }
+    virtual journal::OperationId id() const { return {}; }
+    static QString cannotSeal() { return QStringLiteral("this record can't keep the earlier content of a file"); }
 };
 struct Journal {
     virtual ~Journal() = default;
@@ -29,7 +61,7 @@ struct Journal {
     // What to tell the user about a refusal, for the notice to say what helps: "journal-full", "too-large", "disk-full", or "folder"
     // when the journal's folder can't be written.
     virtual QString reason(const journal::Status& refusal) const = 0;
-    // Of these old temporary copies, the ones that surely no record names. None while any record can't be read.
+    // Of these old temporary copies, the ones that surely no record names. None while any record can't be read, or without a usable journal.
     // The answer comes from the records on the disk, so the function owns all it needs and works after the journal is gone.
     virtual copy_safety::Unnamed unnamedNow() const = 0;
 };
@@ -61,11 +93,25 @@ inline QString cannotRecord() {
     const journal::Status status = journal ? journal->probe() : journal::Status{journal::Code::Ok, {}};
     return status.code == journal::Code::Ok ? QString() : journal->reason(status);
 }
+// The sweep needs the journal: this is the answer without one.
+inline copy_safety::Unnamed noneUnnamed() { return [](const QStringList&, const std::stop_token&) { return QStringList(); }; }
 // For the sweep of old temporary copies (copy_safety): one that a record names isn't a leftover, reconcile takes care of it.
 inline copy_safety::Unnamed unnamedNow() {
     const auto journal = installed();
-    return journal ? journal->unnamedNow() : copy_safety::Unnamed();
+    return journal ? journal->unnamedNow() : noneUnnamed();
 }
+
+// For a worker that sends many files of one record to the trash, for as long as it does that: OperationJournal::trashBackup on this
+// thread then reads the whole record only when it is another one than after the file before. One at a time on a thread.
+class ManyOfARecord {
+public:
+    ManyOfARecord();
+    ~ManyOfARecord();
+    ManyOfARecord(const ManyOfARecord&) = delete;
+    ManyOfARecord& operator=(const ManyOfARecord&) = delete;
+private:
+    const std::unique_ptr<journal::detail::KnownRecord> known_;
+};
 
 // The notice of the B2-slim decision (line 5), word for word.
 inline QString unrecordedNotice() {
@@ -103,6 +149,12 @@ inline quint64 pathBytes(const QString& path) { return quint64(path.toUtf8().siz
 inline journal::TargetSnapshot snapshotOf(const MutationTarget& target) {
     return {assets::detail::displayPath(target.path), target.kind, target.link, target.identity, qint64(target.bytes), target.modified};
 }
+// Whether `file` is still what a snapshot says, by its kind, identity, size and time. Reads no content.
+inline bool isStill(const journal::TargetSnapshot& file) {
+    std::error_code error;
+    const auto now = glancelot::detail::readTarget(assets::detail::nativePath(file.path), error); // also at a very long path
+    return now && now->kind == file.kind && now->link == file.link && now->identity == file.identity && qint64(now->bytes) == file.bytes && now->modified == file.modified;
+}
 
 // The replace step of an in-place write, after sealPreimage (contract, protocol step 7). What the replace moved aside goes only after
 // the replace succeeded: after a failure, the held file may be the only copy of the original, whatever has its name by then.
@@ -110,7 +162,12 @@ inline journal::TargetSnapshot snapshotOf(const MutationTarget& target) {
 // Record the item's outcome next, whatever this returns. True with a text in `error`: the new content is in place, but it can't
 // count as saved: the drive reported an error, now or before for that folder, or nobody could ask. What was moved aside stays then. Don't
 // record that as Done. Without a backup name nothing is moved aside, and only an error that is reported now gives a text.
-bool replaceInPlace(journal::Operation& operation, const journal::ItemIntent& intent, QString* error = nullptr, bool* originalDisplaced = nullptr);
+// Another program, such as a virus scanner, may have a file open for a moment. This waits for it, also for the new copy, `patience`
+// milliseconds at most, which it counts down (copy_safety::patienceMs without it), and only while the target is the file that was
+// sealed. After success, a file at the backup name is one that couldn't be removed: another program's version, or the original that is
+// still in use. Its content tells which.
+bool replaceInPlace(journal::Operation& operation, const journal::ItemIntent& intent, QString* error = nullptr, bool* originalDisplaced = nullptr,
+                    const std::stop_token& stop = {}, int* patience = nullptr);
 
 // One operation as a service records it. Worker thread only. The order is the contract's: intents are durable before their items
 // run, and outcomes follow, at the latest with the next batch.

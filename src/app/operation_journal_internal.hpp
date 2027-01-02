@@ -32,6 +32,7 @@ enum class Point {
     MoveBackLinked,  // POSIX: the original name exists again, the held name is not unlinked yet
     OutcomeDurable,  // reconcile has recorded outcomes and has not removed the preimages it no longer needs
     MakeRoom,        // the whole journal is about to be measured
+    AskOwners,       // all records were read, and now each one that runs is asked whether its window is still there
     Scan,            // a record is about to be read from start to end
     Compare,         // part of a held file was read, to compare it before it is removed
 };
@@ -40,6 +41,9 @@ void setHookForTesting(Hook hook);
 bool hook(Point point, const QString& path);
 struct Limits { qint64 operationBytes{kMaxOperationFileBytes}, journalBytes{kMaxJournalBytes}; int retained{kMaxRetainedOperations}; };
 Limits& limits();   // tests lower these before opening a journal
+// Sidecar writes have a limit of their own, this many times `retained`. Culling makes one for each key press, a thousand in an evening,
+// and they must not push the copies, moves and deletions out of the history.
+inline constexpr int kSidecarWritesPerOther = 5;
 
 inline constexpr qint64 kMaxLineBytes = 4 << 20;   // eight 32767-character paths, escaped
 
@@ -119,8 +123,10 @@ public:
     bool create(const QString& path);
     bool open(const QString& path, qint64 goodBytes);   // cuts off a torn last line
     Status append(const QByteArray& lines, bool sync = true);   // written and synced; without `sync`, the next one that syncs covers it
+    void close() { file_.close(); }                     // until the next append. Only while the operation's lock is held
     qint64 size() const { return size_; }
 private:
+    bool openFile();
     QFile file_;
     qint64 size_{};
     bool broken_{true};
@@ -146,6 +152,15 @@ public:
     using Preimages = QHash<quint64, std::vector<Preimage>>;
     // On the disk, by operation. `whole` is false when the folder couldn't be listed to its end: then there may be more.
     Preimages preimages(std::optional<quint64> only = {}, bool* whole = nullptr) const;
+    // One listing of the journal's folder, with the size and time of each record. They may be older than what entry() sees: Windows
+    // keeps them for a file that another program has open, so they say nothing about a record that is still being written.
+    struct Folder {
+        struct Record { quint64 id{}; qint64 bytes{-1}, stamp{-1}; };
+        std::vector<Record> records;
+        Preimages preimages;
+        bool whole{};
+    };
+    Folder folder() const;
     // Whether the item with this copy has no clear result, or can't be read: such a copy may be the last one.
     static bool openItem(const Scan& scan, qint64 index);
     // A preimage no intent names: the end of the record is lost. Needs a free operation lock.
@@ -154,13 +169,18 @@ public:
                    std::shared_ptr<const Scan> scan;        // only while it needs attention or runs
                    bool sure{}; };                          // as in lastScan
     Entry entry(quint64 id);                            // from the index when the file hasn't changed since
-    // Prunes the oldest prunable operations until at most `retained` are left and `need` more bytes fit, then calls `commit` under
-    // journal.lock with what is free beyond `need`. LimitExceeded when they don't fit without deleting something still needed.
-    Status withRoom(qint64 need, int timeoutMs, const std::function<Status(qint64 spare)>& commit);
+    std::optional<Entry> known(quint64 id, qint64 bytes, qint64 stamp);     // from the index, while the file has this size and time
+    // Prunes the oldest prunable operations until at most `retained` are left, sidecar writes counted apart, and `need` more bytes fit,
+    // for which sidecar writes go before all others. Calls `commit` under journal.lock with what is free beyond `need`.
+    // LimitExceeded when they don't fit without deleting something still needed.
+    // Sidecar writes that run have their place among the retained ones already, and so has the one that `commit` starts with
+    // `startsSidecarWrite`. So nothing has to be measured when one ends, also when several windows write at once.
+    Status withRoom(qint64 need, int timeoutMs, const std::function<Status(qint64 spare)>& commit, bool startsSidecarWrite = false);
     // The only place that deletes a record. It decides from the operation file itself. `owner` is the operation's lock.
     enum class Why { Prune, Dismiss, Discard };
     bool remove(quint64 id, std::unique_ptr<FileLock> owner, Why why);
-    bool mayRemove(quint64 id, const Scan& scan, Why why) const;
+    // `kept`: its copies, from a whole listing that was made while nobody could run the operation. Without them it lists the folder.
+    bool mayRemove(quint64 id, const Scan& scan, Why why, const std::vector<Preimage>* kept = nullptr) const;
     void saveIndex();                                   // needs journal.lock
     static qint64 estimate(const OperationHeader& header);
     static OperationSummary summarize(quint64 id, const Scan& scan);
@@ -174,6 +194,7 @@ public:
     // when this was read.
     struct { quint64 id{}; qint64 stamp{-1}; std::shared_ptr<const Scan> scan; bool sure{}; } lastScan;
 private:
+    Folder listFolder(std::optional<quint64> only, bool records) const;
     void loadIndex();                                   // needs the mutex
 };
 // Exclusive use of one operation whose owner is gone. Its torn last line is cut off.
@@ -182,9 +203,44 @@ struct Claim {
     std::unique_ptr<FileLock> lock;
     Scan scan;
     Log log;
+    MutationTarget at{};                        // the record right before it was read, and its copies. Only while a KnownRecord lives
+    std::vector<Core::Preimage> kept{};
     explicit operator bool() const { return status.code == Code::Ok; }
 };
-std::unique_ptr<Claim> claim(const Core& core, quint64 id);
+// What trashBackup knows of the record that it read or added to last. It lives on the stack of a worker that sends many files of one
+// record to the trash, and serves that thread only: reading all of a record for each of its files takes longer with the square of their
+// number. It is used only while the record is the same file, with the same size, time and last line. Otherwise all of it is read again.
+// Nothing is left of it after an error of the record or its lock. That the trash refuses a file says nothing about the record.
+class KnownRecord {
+public:
+    KnownRecord();
+    ~KnownRecord();
+    KnownRecord(const KnownRecord&) = delete;
+    KnownRecord& operator=(const KnownRecord&) = delete;
+    static KnownRecord* here();                                 // the one of this thread, or null
+    bool isStill(const Core& core, quint64 id) const;           // for a change, ask while the operation's lock is held
+    bool copyIsStill(quint32 index) const;                      // the kept copy of this item is as it was listed, or there is none as before
+    // Both with the operation's lock held, and both keep nothing when the record isn't exactly what is expected.
+    void wasRead(const Core& core, quint64 id, const Claim& claim);
+    void wasAdded(const Core& core, quint64 id, const Claim& claim, const QByteArray& entry);     // once the log is closed
+    void forget() { scan_.reset(); }
+    const std::shared_ptr<const Scan>& scan() const { return scan_; }
+    const std::vector<Core::Preimage>& kept() const { return kept_; }
+    const MutationTarget& at() const { return at_; }
+private:
+    const Core* core_{};
+    quint64 id_{};
+    MutationTarget at_;
+    QByteArray last_;                                           // the last line, with its end
+    std::shared_ptr<const Scan> scan_;
+    std::vector<Core::Preimage> kept_;
+};
+// The same file with the same size and time. False when its drive has no file numbers.
+bool sameFile(const MutationTarget& a, const MutationTarget& b);
+// `listed` and `folder`: what an earlier listing says about it. It is believed only for a finished record that hasn't changed since.
+// `item`: for trashBackup only, the item it is about. Then this thread's KnownRecord is used, if there is one.
+std::unique_ptr<Claim> claim(const Core& core, quint64 id, const Core::Folder::Record* listed = nullptr, const Core::Folder* folder = nullptr,
+                             std::optional<quint32> item = {});
 // Files that only this record points to, of the items it can't show to be finished: at a held name, or a partial copy whose source
 // isn't proven untouched. Reads on past damage. Looks at the user's drives.
 // own: the path is the item's own, not a hidden one. otherDrive: BackupFinding::otherDrive.

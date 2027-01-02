@@ -20,6 +20,9 @@ class ImageCanvas : public QQuickRhiItem {
     Q_PROPERTY(int rotation READ rotation NOTIFY viewChanged)
     Q_PROPERTY(QColor background READ background WRITE setBackground NOTIFY appearanceChanged)
     Q_PROPERTY(bool checkerboard READ checkerboard WRITE setCheckerboard NOTIFY appearanceChanged)
+    // What lies behind the photo, as one value: "checker" or a colour as #rrggbb. The command steps through the presets and
+    // says what was picked; who keeps the choice sets this property (UX-07).
+    Q_PROPERTY(QString backdrop READ backdrop WRITE setBackdrop NOTIFY appearanceChanged)
     Q_PROPERTY(bool nearest READ nearest WRITE setNearest NOTIFY appearanceChanged)
     Q_PROPERTY(QString rendererError READ rendererError NOTIFY rendererErrorChanged)
     // Opt-in for canvases in windows that are hidden while unused (the F040 reference window). Qt keeps a hidden
@@ -46,6 +49,8 @@ public:
     void setBackground(QColor color);
     bool checkerboard() const { return m_checkerboard; }
     void setCheckerboard(bool value);
+    QString backdrop() const { return m_checkerboard ? QStringLiteral("checker") : m_background.name(QColor::HexRgb); }
+    void setBackdrop(const QString& value);
     bool nearest() const { return m_nearest; }
     void setNearest(bool value);
     QString rendererError() const { return m_rendererError; }
@@ -91,6 +96,7 @@ signals:
     void imageChanged();
     void viewChanged();
     void appearanceChanged();
+    void backdropPicked(const QString& choice);
     void rendererErrorChanged();
     void loupeChanged();
     void zoomLockChanged();

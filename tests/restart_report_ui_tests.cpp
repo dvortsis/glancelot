@@ -1063,7 +1063,11 @@ private slots:
         // It begins with what happened, also after the list was read again, until the person moves.
         settle();
         QVERIFY(atTop());
-        emit fake->keptChanged();
+        QVariantList again = fake->kept;
+        QVariantMap second = again.at(1).toMap();
+        second["state"] = QString("changed");                    // or else the list isn't built again
+        again[1] = second;
+        fake->set(again);
         settle();
         QVERIFY(atTop());
         QTRY_VERIFY_WITH_TIMEOUT(window.contains(sceneRect(item("restartClose"))), kWait);
@@ -1084,6 +1088,62 @@ private slots:
         (void)h->window->grabWindow();
         QTRY_VERIFY_WITH_TIMEOUT(shown("restartCheckAgain"), kWait);
         QTRY_VERIFY_WITH_TIMEOUT(window.contains(sceneRect(item("restartClose"))) && window.contains(sceneRect(item("restartCheckAgain"))), kWait);
+    }
+    // Right after the window opened, its first row is still far below the list, and the last of the row's buttons is one key away.
+    void aButtonComesIntoSightWithTheFocus() {
+        Longer longer;
+        const auto back = qScopeGuard([&] { QCoreApplication::removeTranslator(&longer); h->engine.retranslate(); });
+        QVERIFY(QCoreApplication::installTranslator(&longer));
+        h->engine.retranslate();
+        h->window->resize(kSmall);
+        h->viewer.setProperty("textScale", 2.0);
+        h->viewer.setProperty("largeTargets", true);
+        QTRY_COMPARE_WITH_TIMEOUT(h->window->size(), kSmall, kWait);
+        fake->state = "partly";                                             // one more long note above the row
+        fake->set({row("file", "free", "a photo with quite a long name that has to go somewhere.jpg"), row("file", "occupied", "b.jpg")});
+        openByNotice(interrupted(2));
+        settle();
+        QVERIFY(atTop());
+        const auto inSight = [&](const QString& id) { return sceneRect(list()).adjusted(-1, -1, 1, 1).contains(sceneRect(button(id))); };
+        for (int i = 0; i < 10 && !(button("trash") && button("trash")->hasActiveFocus()); ++i) QTest::keyClick(h->window, Qt::Key_Backtab, Qt::ShiftModifier);
+        for (const char* id : {"trash", "show", "putBack"}) {
+            QTRY_VERIFY2_WITH_TIMEOUT(button(id) && button(id)->hasActiveFocus(), id, kWait);
+            settle();
+            QVERIFY2(inSight(id), id);
+            QTest::keyClick(h->window, Qt::Key_Backtab, Qt::ShiftModifier);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(current()->hasActiveFocus(), kWait);       // and then the row, which is higher than the list, from its beginning
+        settle();
+        QVERIFY(current()->height() > list()->height());
+        QVERIFY(qAbs(sceneRect(current()).top() - sceneRect(list()).top()) < 1);
+    }
+    // What an action says comes below the list and takes some of its height. What has the focus stays in sight.
+    void aResultLeavesTheFocusInSight_data() {
+        QTest::addColumn<QString>("id");
+        QTest::newRow("a button") << QString("show");
+        QTest::newRow("the row") << QString("trash");
+    }
+    void aResultLeavesTheFocusInSight() {
+        QFETCH(QString, id);
+        h->window->resize(kSmall);
+        QTRY_COMPARE_WITH_TIMEOUT(h->window->size(), kSmall, kWait);
+        openWith({row("file", "occupied", "a.jpg", {{"path", "/photos/" + QString("a folder with a long name/").repeated(40) + "a.jpg"}}), row("file", "occupied", "b.jpg")});
+        press("restart-" + id);
+        QVERIFY(fake->calls.last().startsWith(id));
+        settle();
+        const qreal before = list()->height();
+        QVERIFY(current()->height() > before);
+        if (id == "show") emit fake->shown(fake->last, false);
+        else fake->answer({{"ok", false}, {"code", "notTrashed"}});
+        QTRY_VERIFY_WITH_TIMEOUT(shown("restartStatus") && list()->height() < before, kWait);
+        settle();
+        if (id == "show") {
+            QVERIFY(button("show")->hasActiveFocus());
+            QVERIFY(sceneRect(list()).adjusted(-1, -1, 1, 1).contains(sceneRect(button("show"))));
+        } else {
+            QVERIFY(current()->hasActiveFocus());
+            QVERIFY(qAbs(sceneRect(current()).top() - sceneRect(list()).top()) < 1);
+        }
     }
     // Beside an open panel only a narrow part of a small window is free. The text gets all of it, with the buttons below, and can be scrolled.
     void theNoticeFitsBesideAPanel_data() {

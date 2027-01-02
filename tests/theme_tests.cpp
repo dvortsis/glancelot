@@ -45,6 +45,7 @@ private slots:
     void corruptPreferencesRemainByteIdentical();
     void unavailableConfigIsSessionOnly();
     void topBarRolesMeetContrastInEveryVariant();
+    void focusRingAndChangedDotMeetContrastInEveryVariant();
     void nativeTitleBarColorsFollowTokens();
     void nativeTitleBarAppliesOnWindows();
 private:
@@ -186,6 +187,24 @@ void ThemeTests::topBarRolesMeetContrastInEveryVariant() {
     }
     QCOMPARE(variants,80);
     qInfo("border/surface separator contrast across %d variants: min %.2f, max %.2f",variants,borderMin,borderMax);
+}
+
+// CONTRAST-AFTER-E6: the roles that the focus ring of a filled button (text) and the changed-setting dot (primary) are drawn with.
+// That they are drawn with these, and where, is in contrast_ui_tests.
+void ThemeTests::focusRingAndChangedDotMeetContrastInEveryVariant() {
+    QTemporaryDir dir; QVERIFY(dir.isValid()); qputenv("GLANCELOT_CONFIG_DIR",dir.path().toUtf8());
+    ThemeManager manager; int variants=0;
+    for(const auto& entry:manager.families())for(bool dark:{false,true}) {
+        const auto id=entry.toMap().value("id").toString();
+        const auto palette=manager.preview(id,dark);
+        const auto require=[&](const char* mark,const char* around) {
+            const auto ratio=contrast(QColor(palette.value(QLatin1String(mark)).toString()),QColor(palette.value(QLatin1String(around)).toString()));
+            QVERIFY2(ratio>=3,qPrintable(id+(dark?" dark ":" light ")+mark+"/"+around+" "+QString::number(ratio,'f',2)));
+        };
+        require("text","surface"); require("text","background"); require("primary","surface");
+        ++variants;
+    }
+    QCOMPARE(variants,80);
 }
 
 void ThemeTests::nativeTitleBarColorsFollowTokens() {

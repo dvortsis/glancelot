@@ -49,6 +49,7 @@ if(GLANCELOT_BUILD_VIEWER)
     src/app/display_manager.cpp include/glancelot/display_manager.hpp
     src/app/asset_group.cpp include/glancelot/asset_group.hpp src/app/asset_group_internal.hpp # B1
     src/app/numbered_name.cpp src/app/numbered_name.hpp # B1
+    src/app/asset_snapshot.cpp src/app/file_name_rules.cpp # apart from the services, so that the decoder stays small
     # E1: RESOURCE-LEDGER
     src/app/resource_ledger.cpp include/glancelot/resource_ledger.hpp src/app/resource_ledger_setup.hpp)
   target_include_directories(glancelot_platform PUBLIC include)
@@ -341,6 +342,7 @@ if(GLANCELOT_BUILD_VIEWER)
     set_tests_properties(monitor_output PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
     include(cmake/RecoveryTests.cmake)
     include(cmake/TabsRecoveryTests.cmake)
+    include(cmake/CloseCleanSlowTests.cmake) # CLOSE-CLEAN-SLOW
     include(cmake/Phase2ContractTests.cmake)
   endif()
   # MONITOR-CUSTOM-01 production wiring is required independently of BUILD_TESTING.
@@ -369,6 +371,8 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/BudgetSelfTest.cmake) # GATE-HERMETIC
   include(cmake/FailedOpenTests.cmake) # FAILED-OPEN-CLEAR
   include(cmake/XmpTests.cmake) # C1A
+  include(cmake/SidecarTests.cmake) # C1B; also adds src/app/sidecar_service.cpp to glancelot_platform
+  include(cmake/KeptFilesClearTests.cmake) # KEPT-FILES-CLEAR; needs the helper of OperationJournalTests.cmake
   include(cmake/DiagnosticsTests.cmake) # DIAG
   include(cmake/TabFileNameTests.cmake) # TAB-FILE-NAME
   include(cmake/InfoPaneTests.cmake) # INFO-PANE-FIX
@@ -385,7 +389,10 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/RatingBadgeTests.cmake) # RATING-BADGE
   include(cmake/DialogFrameTests.cmake) # DIALOG-FRAME
   include(cmake/AboutPageTests.cmake) # ABOUT-PAGE
+  include(cmake/BackdropKeepTests.cmake) # BACKGROUND-PRESET-KEEP
   include(cmake/OpenInFileManagerTests.cmake) # OPEN-IN-FILE-MANAGER
+  include(cmake/ExportQuestionTests.cmake) # EXPORT-QUESTION-TIMING
+  include(cmake/ContrastUiTests.cmake) # CONTRAST-AFTER-E6
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   if(NOT GLANCELOT_FUZZ) # the fuzz target opens no images

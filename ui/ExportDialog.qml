@@ -203,6 +203,7 @@ Item {
         title: flow.phase === "done" ? qsTr("Export finished") : qsTr("Export selection")
         // Escape cancels a running export and answers the replace question with no.
         escapeAction: flow.phase === "running" || flow.phase === "replace" ? flow.cancelOrBack : null
+        working: flow.phase === "running"
         closable: flow.phase !== "running" // a running export is cancelled, never dismissed
         initialFocus: destinationField
         body: details
@@ -338,6 +339,7 @@ Item {
                                 Accessible.name: qsTr("Save to")
                                 Accessible.description: flow.errorText
                                 onTextEdited: flow.clearMessages()
+                                Keys.forwardTo: [dialog.firstMomentKeys] // it gets the focus when an export fails
                                 Keys.onReturnPressed: event => { if (!event.isAutoRepeat) flow.startExport(false) }
                                 Keys.onEnterPressed: event => { if (!event.isAutoRepeat) flow.startExport(false) }
                             }

@@ -1757,7 +1757,7 @@ struct CopyMoveService::Private {
                 sweptFolders.insert(folder);
             }
             ++copy_safety::sweepsPendingForTesting;
-            // What a record names stays; reconcile takes care of it. This owns all it uses, so it can outlive the service and the journal.
+            // What a record names stays; reconcile takes care of it. Without a journal nothing is removed. This owns all it uses, so it can outlive the service and the journal.
             sweepPool->start([folder, unnamed = mutation_journal::unnamedNow(), stop = sweepStop.get_token()] {
                 copy_safety::removeStaleTemporaries(folder, unnamed, stop);
                 --copy_safety::sweepsPendingForTesting;
