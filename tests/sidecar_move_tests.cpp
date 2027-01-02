@@ -23,6 +23,7 @@ using namespace glancelot;
 using copy_safety::FaultPoint;
 using cstest::entriesIn;
 using cstest::writeBytes;
+using journal::OperationJournal;
 using Mode = CopyMoveService::TransferMode;
 
 namespace {

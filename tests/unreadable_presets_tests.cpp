@@ -85,7 +85,7 @@ private slots:
         QCOMPARE(config.keptValue(), damaged);
         QVERIFY(!config.root().contains("layoutPresets")); QCOMPARE(config.root().value("wheel").toString(), QString("pan"));
         const QString text = said(viewer);
-        QVERIFY2(config.named(text), qPrintable(text)); QVERIFY2(!text.contains("reset", Qt::CaseInsensitive), qPrintable(text));
+        QVERIFY2(config.named(text), qPrintable(text)); QVERIFY2(!text.contains(QRegularExpression("\\breset", QRegularExpression::CaseInsensitiveOption)), qPrintable(text));
         QCOMPARE(said(viewer), QString()); // once
         PaneLayout layout; layout.setSlot(1);
         QCOMPARE(layout.presetNames(), kBuiltIn);

@@ -12,7 +12,7 @@
 using cloud_test::Place;
 using glancelot::detail::OnlineFetch;
 namespace {
-constexpr int kWait = 30000;
+constexpr int kWait = 15000;
 constexpr int kNever = 10 * 60 * 1000; // a rest that no test waits out
 
 // As ThumbnailService: no preview for a photo that is only online, until it is here.
@@ -33,12 +33,14 @@ class CloudFilesUiTests final : public QObject {
     Q_OBJECT
     static QString leaf(const QString& path) { return path.section('/', -1); }
     static QString cursor(Harness& h) { return leaf(h.fileGrid.pathAt(h.fileGrid.cursorRow())); }
-    static bool settled(Harness& h) { return !h.viewer.navigating() && !h.fileGrid.loading() && !named(h.window, "photoGrid")->property("placeCursor").toBool(); }
+    // The grid places its cursor only while it is on screen (PhotoGrid.reveal()). Hidden, as in the photo view, it just waits for that.
+    static bool gridSettled(Harness& h) { auto* grid = named(h.window, "photoGrid"); return grid->isVisible() && !h.viewer.navigating() && !h.fileGrid.loading() && !grid->property("placeCursor").toBool(); }
+    static bool settled(Harness& h) { return named(h.window, "photoGrid")->isVisible() ? gridSettled(h) : !h.viewer.navigating(); }
     static bool shows(Harness& h, const QString& path) {
         return QTest::qWaitFor([&] { return h.viewer.isCurrentImage(path) && h.viewer.imageReady() && !h.viewer.loading() && settled(h); }, kWait);
     }
     static bool offers(Harness& h, const QString& path) {
-        return QTest::qWaitFor([&] { return h.viewer.isCurrentImage(path) && !h.viewer.imageReady() && !h.viewer.loading() && h.viewer.status().contains("only online") && settled(h); }, kWait);
+        return QTest::qWaitFor([&] { return h.viewer.isOpenPhoto(path) && !h.viewer.imageReady() && !h.viewer.loading() && h.viewer.status().contains("only online") && settled(h); }, kWait);
     }
     static QString now(Harness& h) { return leaf(h.viewer.filePath()) + ": " + h.viewer.status() + ", cursor on " + cursor(h); }
 #define VERIFY_SHOWS(h, path) QVERIFY2(shows(h, path), qPrintable(now(h)))
@@ -51,7 +53,7 @@ class CloudFilesUiTests final : public QObject {
         h.viewer.open(place.path(1)); VERIFY_SHOWS(h, place.path(1));
         QVERIFY(activate(h));
         h.viewer.trigger("view-combined");
-        QTRY_VERIFY_WITH_TIMEOUT(flag(h, "combinedMode") && settled(h) && cursor(h) == "p1.png", kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(flag(h, "combinedMode") && gridSettled(h) && cursor(h) == "p1.png", kWait);
         QVERIFY(QMetaObject::invokeMethod(h.window, "focusPane", Q_ARG(QVariant, QVariant("grid"))));
         QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridScope"), kWait);
     }
@@ -113,7 +115,7 @@ private slots:
         QCOMPARE(place.fetches(), QStringList{"p2.png"}); QVERIFY(flag(h, "gridScope")); // the keys stay where they are
         // The cursor only passes p3.
         OnlineFetch::restMs = kNever;
-        QTest::keyClick(h.window, Qt::Key_Right); QTRY_VERIFY_WITH_TIMEOUT(h.viewer.isCurrentImage(place.path(3)) && place.refused(3), kWait);
+        QTest::keyClick(h.window, Qt::Key_Right); QTRY_VERIFY_WITH_TIMEOUT(h.viewer.isOpenPhoto(place.path(3)) && place.refused(3), kWait);
         QTest::keyClick(h.window, Qt::Key_Right); VERIFY_SHOWS(h, place.path(4));
         QCOMPARE(place.fetches(), QStringList{"p2.png"});
     }
@@ -124,7 +126,7 @@ private slots:
         h.window->resize(1180, 780); h.viewer.setFilmstripVisible(false);
         h.viewer.open(start.filePath("s.png")); VERIFY_SHOWS(h, start.filePath("s.png"));
         QVERIFY(activate(h)); h.viewer.trigger("view-combined");
-        QTRY_VERIFY_WITH_TIMEOUT(flag(h, "combinedMode") && settled(h), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(flag(h, "combinedMode") && gridSettled(h), kWait);
         OnlineFetch::restMs = 0;
         h.viewer.navigateDirectory(place.media.path());
         VERIFY_OFFERS(h, place.path(1));
@@ -144,8 +146,27 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(cursor(h), QString("p2.png"), kWait);
         QCOMPARE(place.fetches(), QStringList());
         QQuickItem* tile = nullptr; QTRY_VERIFY_WITH_TIMEOUT((tile = tileOf(h, h.fileGrid.pathAt(h.fileGrid.cursorRow()))) != nullptr, kWait);
+        OnlineFetch::restMs = kNever; // the photo is open already, so this is no step past it, and the download begins at once
         QTest::mouseClick(h.window, Qt::LeftButton, Qt::NoModifier, sceneCenter(tile));
         VERIFY_SHOWS(h, place.path(2)); QCOMPARE(place.fetches(), QStringList{"p2.png"});
+    }
+    // Enter goes to the photo under the cursor. A download that is on its way goes on. A photo that couldn't be shown is read again.
+    void enterTakesTheOpenPhoto() {
+        Place place(3); place.away(2); place.mode("hold"); QVERIFY(place.media.isValid() && cloud_test::put(place.path(3), "not a photo"));
+        const cloud_test::HookScope hooks(place.hooks); Harness h;
+        startBoth(h, place); if (QTest::currentTestFailed()) return;
+        const auto enter = [&] { QTest::keyClick(h.window, Qt::Key_Return); return QTest::qWaitFor([&] { return !flag(h, "gridScope"); }, kWait); };
+        QTest::keyClick(h.window, Qt::Key_Right);
+        QTRY_VERIFY2_WITH_TIMEOUT(flag(h, "fetching") && place.fetching(), qPrintable(now(h)), kWait);
+        QVERIFY(enter());
+        place.mode({}); VERIFY_SHOWS(h, place.path(2));
+        QCOMPARE(place.fetches(), QStringList{"p2.png"}); // it didn't begin anew
+        QVERIFY(QMetaObject::invokeMethod(h.window, "focusPane", Q_ARG(QVariant, QVariant("grid")))); QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridScope"), kWait);
+        QTest::keyClick(h.window, Qt::Key_Right);
+        const auto failed = [&] { return h.viewer.isOpenPhoto(place.path(3)) && !h.viewer.loading() && !h.viewer.imageReady() && settled(h); };
+        QTRY_VERIFY2_WITH_TIMEOUT(failed(), qPrintable(now(h)), kWait);
+        const auto reads = place.of("decode").count("p3.png");
+        QVERIFY(enter()); QTRY_VERIFY2_WITH_TIMEOUT(place.of("decode").count("p3.png") > reads && failed(), qPrintable(now(h)), kWait);
     }
     void escapeStopsTheDownloadFirst_data() { QTest::addColumn<QString>("where"); QTest::newRow("grid") << "grid"; QTest::newRow("preview") << "preview"; QTest::newRow("photo view") << "photo"; }
     void escapeStopsTheDownloadFirst() {
@@ -183,7 +204,7 @@ private slots:
             h.monitor.setControllerWindow(h.window);
             QVERIFY(h.monitor.detachPane("preview", h.viewer.displayManager()->displays().first().id));
             QTRY_VERIFY_WITH_TIMEOUT(button->window() && button->window() != h.window, kWait);
-            h.viewer.trigger("view-grid"); QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridMode") && settled(h), kWait);
+            h.viewer.trigger("view-grid"); QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridMode") && gridSettled(h), kWait);
         }
         if (both) QTest::keyClick(h.window, Qt::Key_Right); else h.viewer.next();
         QTRY_VERIFY2_WITH_TIMEOUT(flag(h, "fetching") && button->isVisible(), qPrintable(now(h)), kWait);
@@ -263,7 +284,7 @@ private slots:
         QVERIFY(activate(h)); focusCanvas(h);
         QVERIFY(QMetaObject::invokeMethod(h.window, "setSlideshowSeconds", Q_ARG(QVariant, 1)));
         h.viewer.trigger("slideshow"); QTRY_VERIFY_WITH_TIMEOUT(flag(h, "slideshowOn"), kWait);
-        QTRY_VERIFY2_WITH_TIMEOUT(h.viewer.isCurrentImage(place.path(2)) && !place.fetches().isEmpty(), qPrintable(now(h)), kWait);
+        QTRY_VERIFY2_WITH_TIMEOUT(h.viewer.isOpenPhoto(place.path(2)) && !place.fetches().isEmpty(), qPrintable(now(h)), kWait);
         QTRY_VERIFY2_WITH_TIMEOUT(h.viewer.isCurrentImage(place.path(3)) && h.viewer.imageReady(), qPrintable(now(h)), kWait);
         QCOMPARE(place.fetches(), QStringList{"p2.png"}); QTRY_VERIFY_WITH_TIMEOUT(!place.fetching(), kWait);
     }
