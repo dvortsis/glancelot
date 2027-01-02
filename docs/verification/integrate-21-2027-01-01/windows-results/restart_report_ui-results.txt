@@ -1,0 +1,186 @@
+********* Start testing of RestartReportUiTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+QWARN  : RestartReportUiTests::initTestCase() QFontDatabase: Cannot find font directory <runner>/_tool/glancelot-qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+PASS   : RestartReportUiTests::initTestCase()
+QWARN  : RestartReportUiTests::theWindowLoadsOnlyWhenItIsNeeded() No QRhi found for window 0x201f9ab2470, QQuickRhiItem will not be functional
+QWARN  : RestartReportUiTests::theWindowLoadsOnlyWhenItIsNeeded() No QRhi found for window 0x201f9ab2470, QQuickRhiItem will not be functional
+PASS   : RestartReportUiTests::theWindowLoadsOnlyWhenItIsNeeded()
+PASS   : RestartReportUiTests::theStandInHasWhatTheRealServiceHas()
+PASS   : RestartReportUiTests::theCommandIsOffOnlyWhenNothingIsKept(nothing kept)
+PASS   : RestartReportUiTests::theCommandIsOffOnlyWhenNothingIsKept(a file is kept)
+PASS   : RestartReportUiTests::theCommandIsOffOnlyWhenNothingIsKept(a result is unclear)
+PASS   : RestartReportUiTests::theCommandIsOffOnlyWhenNothingIsKept(something couldn't be read)
+PASS   : RestartReportUiTests::theCommandIsOffOnlyWhenNothingIsKept(not checked yet)
+PASS   : RestartReportUiTests::theCommandIsOffOnlyWhenNothingIsKept(can't be read)
+PASS   : RestartReportUiTests::theCommandIsOffOnlyWhenNothingIsKept(no service)
+QWARN  : RestartReportUiTests::keysDoNothingBehindTheWindow() No QRhi found for window 0x201f9ab2470, QQuickRhiItem will not be functional
+PASS   : RestartReportUiTests::keysDoNothingBehindTheWindow()
+PASS   : RestartReportUiTests::itSaysThatItIsChecking()
+PASS   : RestartReportUiTests::itCanBeClosedWhileADriveHangs()
+PASS   : RestartReportUiTests::theListCannotBeRead()
+PASS   : RestartReportUiTests::aListThatMayLackSomethingSaysSo()
+PASS   : RestartReportUiTests::whatIsSaidAfterTheWindowClosed(trashed)
+PASS   : RestartReportUiTests::whatIsSaidAfterTheWindowClosed(not trashed)
+PASS   : RestartReportUiTests::whatIsSaidAfterTheWindowClosed(no trash there)
+PASS   : RestartReportUiTests::whatIsSaidAfterTheWindowClosed(a path too long for the trash)
+PASS   : RestartReportUiTests::whatIsSaidAfterTheWindowClosed(back, but not finished)
+PASS   : RestartReportUiTests::whatIsSaidAfterTheWindowClosed(won't come up)
+PASS   : RestartReportUiTests::whatIsSaidAfterTheWindowClosed(no copy saved)
+PASS   : RestartReportUiTests::whatIsSaidAfterTheWindowClosed(a copy saved, not confirmed)
+PASS   : RestartReportUiTests::whatIsLeftIsSaidInANotice(one file)
+PASS   : RestartReportUiTests::whatIsLeftIsSaidInANotice(files)
+PASS   : RestartReportUiTests::whatIsLeftIsSaidInANotice(one change)
+PASS   : RestartReportUiTests::whatIsLeftIsSaidInANotice(changes)
+PASS   : RestartReportUiTests::whatIsLeftIsSaidInANotice(both)
+PASS   : RestartReportUiTests::closingTheNoticeCountsAsSeen(its button)
+PASS   : RestartReportUiTests::closingTheNoticeCountsAsSeen(Escape on it)
+PASS   : RestartReportUiTests::closingTheNoticeCountsAsSeen(Escape on Show)
+PASS   : RestartReportUiTests::theCommandTakesTheNoticeAway()
+PASS   : RestartReportUiTests::nothingLeftIsSaidOnce(all done)
+PASS   : RestartReportUiTests::nothingLeftIsSaidOnce(in part)
+PASS   : RestartReportUiTests::nothingLeftIsSaidOnce(a folder, in part)
+PASS   : RestartReportUiTests::nothingLeftIsSaidOnce(a folder, nothing yet)
+PASS   : RestartReportUiTests::nothingLeftIsSaidOnce(a folder, all done)
+PASS   : RestartReportUiTests::nothingLeftIsSaidOnce(not all is known)
+PASS   : RestartReportUiTests::nothingLeftIsSaidOnce(very many)
+PASS   : RestartReportUiTests::nothingLeftIsSaidOnce(a file is back)
+PASS   : RestartReportUiTests::nothingLeftIsSaidOnce(files are back)
+PASS   : RestartReportUiTests::aFolderThatWasDoneInPart()
+PASS   : RestartReportUiTests::escapeGoesOnToTheNextNotice(this one comes first)
+PASS   : RestartReportUiTests::escapeGoesOnToTheNextNotice(the other one comes first)
+QWARN  : RestartReportUiTests::tabGoesThroughTheNotice() No QRhi found for window 0x201f9ab2470, QQuickRhiItem will not be functional
+PASS   : RestartReportUiTests::tabGoesThroughTheNotice()
+QWARN  : RestartReportUiTests::itWaitsForAnotherDialog() No QRhi found for window 0x201f9ab2470, QQuickRhiItem will not be functional
+PASS   : RestartReportUiTests::itWaitsForAnotherDialog()
+PASS   : RestartReportUiTests::aMinimizedWindowHasShownNothing()
+PASS   : RestartReportUiTests::filesComeFirst()
+PASS   : RestartReportUiTests::aFullJournalOpensItOnce()
+PASS   : RestartReportUiTests::aFullJournalWaitsForAnOpenMenu()
+PASS   : RestartReportUiTests::eachRowOffersWhatIsPossible(name is free)
+PASS   : RestartReportUiTests::eachRowOffersWhatIsPossible(name is taken)
+PASS   : RestartReportUiTests::eachRowOffersWhatIsPossible(another file)
+PASS   : RestartReportUiTests::eachRowOffersWhatIsPossible(damaged record of a file)
+PASS   : RestartReportUiTests::eachRowOffersWhatIsPossible(unfinished copy)
+PASS   : RestartReportUiTests::eachRowOffersWhatIsPossible(last copy)
+PASS   : RestartReportUiTests::eachRowOffersWhatIsPossible(earlier version)
+PASS   : RestartReportUiTests::eachRowOffersWhatIsPossible(damaged record)
+PASS   : RestartReportUiTests::eachRowOffersWhatIsPossible(drive is away)
+PASS   : RestartReportUiTests::eachRowOffersWhatIsPossible(drive is away, seen)
+PASS   : RestartReportUiTests::eachRowOffersWhatIsPossible(another drive is there)
+PASS   : RestartReportUiTests::eachRowOffersWhatIsPossible(copies not known)
+PASS   : RestartReportUiTests::eachRowOffersWhatIsPossible(damaged record, copies not known)
+PASS   : RestartReportUiTests::eachRowOffersWhatIsPossible(in use)
+PASS   : RestartReportUiTests::eachRowOffersWhatIsPossible(unclear)
+PASS   : RestartReportUiTests::eachRowOffersWhatIsPossible(unclear, not checked)
+PASS   : RestartReportUiTests::discardIsNotOfferedWhileTheRecordIsNeeded()
+PASS   : RestartReportUiTests::discardWaitsWithTheRestOfItsChange()
+PASS   : RestartReportUiTests::aFileThatCannotBeShownIsNamed(the row is still there)
+PASS   : RestartReportUiTests::aFileThatCannotBeShownIsNamed(the row is gone meanwhile)
+PASS   : RestartReportUiTests::aLateAnswerFromTheFileManagerIsNoNews(shown)
+PASS   : RestartReportUiTests::aLateAnswerFromTheFileManagerIsNoNews(closed)
+PASS   : RestartReportUiTests::aLateAnswerFromTheFileManagerIsNoNews(reopened)
+PASS   : RestartReportUiTests::aLateAnswerFromTheFileManagerIsNoNews(repeated)
+PASS   : RestartReportUiTests::aLateAnswerFromTheFileManagerIsNoNews(acted)
+PASS   : RestartReportUiTests::theActionNamesTheRow()
+PASS   : RestartReportUiTests::theFocusGoesToTheRowThatFollows()
+PASS   : RestartReportUiTests::aDoubleClickActsOnOneRow()
+PASS   : RestartReportUiTests::keysWorkAfterADoubleClickOnARow()
+PASS   : RestartReportUiTests::whatAnActionSays(don't show again)
+PASS   : RestartReportUiTests::whatAnActionSays(not finished)
+PASS   : RestartReportUiTests::whatAnActionSays(changed)
+PASS   : RestartReportUiTests::whatAnActionSays(no trash)
+PASS   : RestartReportUiTests::whatAnActionSays(no trash, pathTooLong)
+PASS   : RestartReportUiTests::whatAnActionSays(no trash, pathInsideTooLong)
+PASS   : RestartReportUiTests::whatAnActionSays(no trash, link)
+PASS   : RestartReportUiTests::whatAnActionSays(no trash, unsupportedPath)
+PASS   : RestartReportUiTests::whatAnActionSays(no trash, notChecked)
+PASS   : RestartReportUiTests::whatAnActionSays(name taken meanwhile)
+PASS   : RestartReportUiTests::whatAnActionSays(in use)
+PASS   : RestartReportUiTests::whatAnActionSays(something new)
+PASS   : RestartReportUiTests::whatAnActionSays(trashed)
+PASS   : RestartReportUiTests::anActionThatCannotStartSaysSo()
+PASS   : RestartReportUiTests::savingACopy()
+PASS   : RestartReportUiTests::discardAsksFirst(an earlier version)
+PASS   : RestartReportUiTests::discardAsksFirst(an earlier version, and an open copy)
+PASS   : RestartReportUiTests::discardAsksFirst(one copy)
+PASS   : RestartReportUiTests::discardAsksFirst(several copies)
+PASS   : RestartReportUiTests::discardPromisesNothingAboutAFileItForgets(no name)
+PASS   : RestartReportUiTests::discardPromisesNothingAboutAFileItForgets(unclear, a name)
+PASS   : RestartReportUiTests::discardPromisesNothingAboutAFileItForgets(unclear, several names)
+PASS   : RestartReportUiTests::discardPromisesNothingAboutAFileItForgets(unclear, not all could be looked at)
+PASS   : RestartReportUiTests::discardPromisesNothingAboutAFileItForgets(open, a name)
+PASS   : RestartReportUiTests::discardPromisesNothingAboutAFileItForgets(open, several names)
+PASS   : RestartReportUiTests::discardPromisesNothingAboutAFileItForgets(open, not all could be looked at)
+PASS   : RestartReportUiTests::discardPromisesNothingAboutAFileItForgets(done, a name)
+PASS   : RestartReportUiTests::discardPromisesNothingAboutAFileItForgets(done, several names)
+PASS   : RestartReportUiTests::discardPromisesNothingAboutAFileItForgets(done, not all could be looked at)
+PASS   : RestartReportUiTests::whatCannotBeReadNeedsASecondYes()
+PASS   : RestartReportUiTests::theQuestionStaysWithItsRow()
+PASS   : RestartReportUiTests::discardThatIsRefusedNamesThePlace(away)
+PASS   : RestartReportUiTests::discardThatIsRefusedNamesThePlace(another drive)
+PASS   : RestartReportUiTests::discardThatIsRefusedNamesThePlace(found)
+PASS   : RestartReportUiTests::everyRowOfALongListIsInReach()
+QWARN  : RestartReportUiTests::itOpensAtItsBeginning() No QRhi found for window 0x201f9ab2470, QQuickRhiItem will not be functional
+PASS   : RestartReportUiTests::itOpensAtItsBeginning()
+PASS   : RestartReportUiTests::itFitsASmallWindowWithLargeText(100 %)
+PASS   : RestartReportUiTests::itFitsASmallWindowWithLargeText(200 %)
+PASS   : RestartReportUiTests::itFitsASmallWindowWithLargeText(200 %, large targets and longer texts)
+QINFO  : RestartReportUiTests::aButtonComesIntoSightWithTheFocus(right after the window opened) the list has the row
+QINFO  : RestartReportUiTests::aButtonComesIntoSightWithTheFocus(right after the window opened) trash: the row was at 454 and is at 454, the list shows 929 to 1091
+QINFO  : RestartReportUiTests::aButtonComesIntoSightWithTheFocus(right after the window opened) show: the row was at 454 and is at 454, the list shows 929 to 1091
+QINFO  : RestartReportUiTests::aButtonComesIntoSightWithTheFocus(right after the window opened) putBack: the row was at 454 and is at 454, the list shows 929 to 1091
+PASS   : RestartReportUiTests::aButtonComesIntoSightWithTheFocus(right after the window opened)
+QINFO  : RestartReportUiTests::aButtonComesIntoSightWithTheFocus(after the list was read again) the list doesn't have the row
+QINFO  : RestartReportUiTests::aButtonComesIntoSightWithTheFocus(after the list was read again) trash: the row was at 675 and is at 454, the list shows 929 to 1091
+QINFO  : RestartReportUiTests::aButtonComesIntoSightWithTheFocus(after the list was read again) show: the row was at 675 and is at 454, the list shows 929 to 1091
+QINFO  : RestartReportUiTests::aButtonComesIntoSightWithTheFocus(after the list was read again) putBack: the row was at 675 and is at 454, the list shows 929 to 1091
+PASS   : RestartReportUiTests::aButtonComesIntoSightWithTheFocus(after the list was read again)
+QINFO  : RestartReportUiTests::aButtonComesIntoSightWithTheFocus(scrolled far down) the list doesn't have the row
+QINFO  : RestartReportUiTests::aButtonComesIntoSightWithTheFocus(scrolled far down) trash: the row was at 17941 and is at 17941, the list shows 17941 to 18165
+QINFO  : RestartReportUiTests::aButtonComesIntoSightWithTheFocus(scrolled far down) show: the row was at 17941 and is at 17941, the list shows 17941 to 18165
+QINFO  : RestartReportUiTests::aButtonComesIntoSightWithTheFocus(scrolled far down) putBack: the row was at 17941 and is at 17941, the list shows 17941 to 18165
+PASS   : RestartReportUiTests::aButtonComesIntoSightWithTheFocus(scrolled far down)
+QINFO  : RestartReportUiTests::aButtonComesIntoSightWithTheFocus(scrolled far up) the list doesn't have the row
+QINFO  : RestartReportUiTests::aButtonComesIntoSightWithTheFocus(scrolled far up) trash: the row was at 25140 and is at 25140, the list shows 25084 to 25308
+QINFO  : RestartReportUiTests::aButtonComesIntoSightWithTheFocus(scrolled far up) show: the row was at 25140 and is at 25140, the list shows 25084 to 25308
+QINFO  : RestartReportUiTests::aButtonComesIntoSightWithTheFocus(scrolled far up) putBack: the row was at 25140 and is at 25140, the list shows 25084 to 25308
+PASS   : RestartReportUiTests::aButtonComesIntoSightWithTheFocus(scrolled far up)
+QWARN  : RestartReportUiTests::aListComesToRestWithTheFocusOnARow() No QRhi found for window 0x201f9ab2470, QQuickRhiItem will not be functional
+QWARN  : RestartReportUiTests::aListComesToRestWithTheFocusOnARow() No QRhi found for window 0x201f9ab2470, QQuickRhiItem will not be functional
+QWARN  : RestartReportUiTests::aListComesToRestWithTheFocusOnARow() No QRhi found for window 0x201f9ab2470, QQuickRhiItem will not be functional
+QWARN  : RestartReportUiTests::aListComesToRestWithTheFocusOnARow() No QRhi found for window 0x201f9ab2470, QQuickRhiItem will not be functional
+QWARN  : RestartReportUiTests::aListComesToRestWithTheFocusOnARow() No QRhi found for window 0x201f9ab2470, QQuickRhiItem will not be functional
+QWARN  : RestartReportUiTests::aListComesToRestWithTheFocusOnARow() No QRhi found for window 0x201f9ab2470, QQuickRhiItem will not be functional
+QWARN  : RestartReportUiTests::aListComesToRestWithTheFocusOnARow() No QRhi found for window 0x201f9ab2470, QQuickRhiItem will not be functional
+PASS   : RestartReportUiTests::aListComesToRestWithTheFocusOnARow()
+QWARN  : RestartReportUiTests::aResultLeavesTheFocusInSight(a button) No QRhi found for window 0x201f9ab2470, QQuickRhiItem will not be functional
+PASS   : RestartReportUiTests::aResultLeavesTheFocusInSight(a button)
+PASS   : RestartReportUiTests::aResultLeavesTheFocusInSight(the row)
+QWARN  : RestartReportUiTests::theNoticeFitsBesideAPanel(the information, 100 %) No QRhi found for window 0x201f9ab2470, QQuickRhiItem will not be functional
+QWARN  : RestartReportUiTests::theNoticeFitsBesideAPanel(the information, 100 %) No QRhi found for window 0x201f9ab2470, QQuickRhiItem will not be functional
+PASS   : RestartReportUiTests::theNoticeFitsBesideAPanel(the information, 100 %)
+QWARN  : RestartReportUiTests::theNoticeFitsBesideAPanel(the information, 200 %) No QRhi found for window 0x201f9ab2470, QQuickRhiItem will not be functional
+QWARN  : RestartReportUiTests::theNoticeFitsBesideAPanel(the information, 200 %) No QRhi found for window 0x201f9ab2470, QQuickRhiItem will not be functional
+PASS   : RestartReportUiTests::theNoticeFitsBesideAPanel(the information, 200 %)
+QWARN  : RestartReportUiTests::theNoticeFitsBesideAPanel(the information, 200 %, large targets and longer texts) No QRhi found for window 0x201f9ab2470, QQuickRhiItem will not be functional
+QWARN  : RestartReportUiTests::theNoticeFitsBesideAPanel(the information, 200 %, large targets and longer texts) No QRhi found for window 0x201f9ab2470, QQuickRhiItem will not be functional
+PASS   : RestartReportUiTests::theNoticeFitsBesideAPanel(the information, 200 %, large targets and longer texts)
+PASS   : RestartReportUiTests::theNoticeFitsBesideAPanel(the folder tree, 100 %)
+PASS   : RestartReportUiTests::theNoticeFitsBesideAPanel(the folder tree, 200 %)
+PASS   : RestartReportUiTests::theNoticeFitsBesideAPanel(the folder tree, 200 %, large targets and longer texts)
+QWARN  : RestartReportUiTests::theKeyboardGoesBackToWhereItWas(from the folder tree, by the notice) No QRhi found for window 0x201f9ab2470, QQuickRhiItem will not be functional
+PASS   : RestartReportUiTests::theKeyboardGoesBackToWhereItWas(from the folder tree, by the notice)
+PASS   : RestartReportUiTests::theKeyboardGoesBackToWhereItWas(from the folder tree, by the command)
+PASS   : RestartReportUiTests::theKeyboardGoesBackToWhereItWas(from the photo, by the notice)
+PASS   : RestartReportUiTests::theKeyboardGoesBackToATreeInItsOwnWindow()
+QWARN  : RestartReportUiTests::nothingIsDrawnOutsideOfTheList(file, above the list) No QRhi found for window 0x201f9ab2470, QQuickRhiItem will not be functional
+PASS   : RestartReportUiTests::nothingIsDrawnOutsideOfTheList(file, above the list)
+PASS   : RestartReportUiTests::nothingIsDrawnOutsideOfTheList(file, below the list)
+PASS   : RestartReportUiTests::nothingIsDrawnOutsideOfTheList(record, above the list)
+PASS   : RestartReportUiTests::nothingIsDrawnOutsideOfTheList(record, below the list)
+QWARN  : RestartReportUiTests::aPhotoIsPutBackThroughTheWindow() No QRhi found for window 0x201f9ab2470, QQuickRhiItem will not be functional
+PASS   : RestartReportUiTests::aPhotoIsPutBackThroughTheWindow()
+PASS   : RestartReportUiTests::cleanupTestCase()
+Totals: 141 passed, 0 failed, 0 skipped, 0 blacklisted, 14415ms
+********* Finished testing of RestartReportUiTests *********
