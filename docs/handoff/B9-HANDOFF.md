@@ -43,7 +43,7 @@ The notice never takes the keyboard. Tab reaches it, and after Restore the keys 
 
 ## Does the tab list block other work?
 
-No. The whole restore needed one function of 27 lines beside `activateTab()`, and no change to how tabs are kept, saved or switched. So TAB-LIST-EXTRACT can stay in 1.1. What argues for it later is only the size of `viewer_controller.cpp`.
+No. The whole restore needed one function of 25 lines beside `activateTab()`, and no change to how tabs are kept, saved or switched. So TAB-LIST-EXTRACT can stay in 1.1. What argues for it later is only the size of `viewer_controller.cpp`.
 
 ## Tests
 
