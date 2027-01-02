@@ -228,6 +228,7 @@ private slots:
         QVERIFY(names->confirmRename(ready.at(0).at(1).toMap()["id"].toULongLong())); QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, kWait);
         QVERIFY(QFile::exists(named) && !QFile::exists(old)); QCOMPARE(inFile(named), 2); // the .xmp file came along
         QTRY_VERIFY_WITH_TIMEOUT(culling->property("keptText").toString().contains("b.png"), kWait);
+        QTRY_VERIFY2_WITH_TIMEOUT(canvasNotice().contains("b.png") && !canvasNotice().contains("a.png"), qPrintable(canvasNotice()), kWait); // and the question says so
         click("deleteNoticeOffer");
         QTRY_COMPARE_WITH_TIMEOUT(inFile(named), 4, kWait); QTRY_VERIFY_WITH_TIMEOUT(keptFiles(settings).isEmpty(), kWait);
         QCOMPARE(entries(place).size(), count); // and none was written for the old name
