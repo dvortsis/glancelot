@@ -159,8 +159,9 @@ QByteArrayList argumentsForQt(const QCommandLineParser& parser) {
     QByteArrayList result;
     for(const auto& name:parser.optionNames()) {
         if(qtFlags.contains(name)){result<<"-"+name.toLocal8Bit();continue;}
+        if(!qtValues.contains(name))continue; // first: Qt warns when an option without a value is asked for it
         const auto value=parser.value(name);
-        if(!qtValues.contains(name)||option.match(value).hasMatch())continue;
+        if(option.match(value).hasMatch())continue;
         if(name=="qmljsdebugger")result<<"-qmljsdebugger="+value.toLocal8Bit();
         else result<<"-"+name.toLocal8Bit()<<value.toLocal8Bit();
     }
