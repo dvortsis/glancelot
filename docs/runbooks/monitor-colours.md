@@ -51,11 +51,18 @@ First do "Prepare once" in the [README](README.md). The build must contain D4.
 ## 5. HDR or automatic colour management
 
 1. Turn on HDR, or automatic colour management, for a monitor that has it.
-2. Look at the photo again, beside the other program.
+2. Go back to Glancelot and wait up to ten seconds. For up to five seconds the colours can be converted twice and look wrong, until Glancelot has noticed the change.
+3. Compare the photo again with the other program.
 
-**You should see:** the same colours as in the other program. Capabilities says "Windows matches the colours to this monitor."
+**You should see:** after that, the same colours as in the other program. Capabilities says "Windows matches the colours to this monitor."
 
-3. Put the setting back to what you noted.
+4. Put the setting back to what you noted.
+
+## 6. Lock and unlock
+
+1. With a photo on a monitor whose profile Glancelot names, press **Windows+L**. Wait ten seconds and sign in again.
+
+**You should see:** the same colours at once. They don't change a few seconds later.
 
 ## Results
 
@@ -66,3 +73,4 @@ First do "Prepare once" in the [README](README.md). The build must contain D4.
 | 3. From one monitor to the other | | | | | |
 | 4. Another profile while the photo is shown | | | | | |
 | 5. HDR or automatic colour management | | | | | |
+| 6. Lock and unlock | | | | | |

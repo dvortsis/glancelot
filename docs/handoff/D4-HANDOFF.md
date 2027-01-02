@@ -3,9 +3,9 @@
 | | |
 | --- | --- |
 | Branch | `claude/d4-monitor-colour`, draft PR 203 with base `lead/integrate-27` |
-| Base | `545f5959778a1f0e730e7ce7c7091550af72494d` of `lead/integrate-27`; its later tip `5952c9a4` is merged in without a conflict, because some of its tests didn't build before |
-| Code | `c686f77e756fadefb8a0c3052ca596bf50cd190c`; only documents follow |
-| Status | Written, not yet compiled. One Linux run and one run with faults are queued; the lead adds their results. A Windows plan is ready |
+| Base | `545f5959778a1f0e730e7ce7c7091550af72494d` of `lead/integrate-27`; its later tips `5952c9a4` and `8771bf9d` are merged in without a conflict |
+| Code | `10ec98329ad3960c7897fcebe14bf2b353328f56`; only documents follow |
+| Status | First review answered. Not yet compiled. One Linux run and one run with faults are queued; the lead adds their results. A Windows plan is ready |
 
 On Windows, a photo is shown in the colours of the monitor it is on, by that monitor's ICC profile: in the main window, a comparison, the reference window, panels in windows of their own and a presentation. Before, only the presentation tried to, and it mostly found no profile.
 
@@ -19,11 +19,12 @@ On Windows, a photo is shown in the colours of the monitor it is on, by that mon
 - **Between two monitors.** Qt gives a window to the monitor that has most of it. The colours change once, 150 ms after the window has stopped moving.
 - **A new profile** is noticed when the app becomes active, when a monitor comes or goes, and every five seconds while a window can be seen. The same answer changes nothing.
 - **Kept tables:** eight, by the profile's content, in normal memory. They outlive a lost graphics card.
-- **The system converts already** (HDR, wide colour, automatic colour management): Glancelot doesn't. If Windows can't say, it doesn't either, and says so.
+- **The system converts already** (HDR, wide colour, automatic colour management): Glancelot doesn't. If Windows has never said, it doesn't either, and says so.
+- **No answer for a moment** (a lock screen, a question of Windows, a sleeping display): the last answer for that monitor stays. It changes only with a new answer, or when the monitor goes.
 - **Profiles that can't be used** (broken, over 4 MiB, not for an RGB display, on a network drive): sRGB, and one sentence in Settings > Capabilities and in the display settings. Nothing on the canvas.
 - Copied and exported photos and sidecars come from the decoded photo and never have a monitor's colours.
 
-The table's 33 places each way are close together in the dark (the square of even steps; the shader takes the root). Worked out by arithmetic, even steps would be off by up to 4.8 of 255 in dark tones for a plain gamma of 2.2, and by 6.6 for 2.4. Now it is about 1.
+The table's 33 places each way are close together in the dark (the square of even steps; the shader takes the root). Worked out by arithmetic, even steps would be off by up to 4.8 of 255 in dark tones for a plain gamma of 2.2, and by 6.6 for 2.4. Now the patch, every grey and the chosen colours are within 1, and nearly all colours within 1. A few nearly black or very saturated ones are off by up to 4 in one channel with a plain gamma (about 180 of 60,000 in a sample with many dark colours). That comes from Qt, which turns linear light into a display's values with 4080 even steps; less than half a step becomes 0. Nobody can see it next to black.
 
 ## Files against the grant
 
@@ -37,6 +38,7 @@ Granted: `src/render/image_canvas.cpp`, `src/app/display_manager.cpp`, `tests/ou
 | `src/app/capability_service.*`, `ui/MonitorSettings.qml`, `translations/glancelot_en_XA.ts` | The sentence for each monitor |
 | `tests/capability_tests.cpp`, `tests/monitor_output_tests.cpp`, `tests/render_reuse_tests.cpp`, `tests/canvas_stage.hpp`, `tests/generated_displays.hpp` | Adapted to the one way. The stage of `render_reuse_tests` moved into a header that both programs use |
 | `docs/SUPPORTED-CAPABILITIES.md`, `docs/runbooks/*` | What is supported; a draft for F5B |
+| `docs/contracts/CAPABILITY.md` | Granted by the lead after the review |
 
 ## Tests
 
@@ -64,9 +66,10 @@ On Windows `output_colour_app` needs the desktop and is skipped elsewhere, like 
 | m | No table after a lost card | `aLostCardKeepsTheColours` |
 | n | The backdrop is changed too | `scalingStaysAsItIs` |
 | o, p | The page or the display settings aren't told | `whatAMonitorDoesWithColours` |
+| q | No answer counts as an answer | `noAnswerChangesNothing` |
 | s | A new profile decodes the photo again | `everyWindowWithAPhoto` |
 
-Failure and cancellation cases: broken, cut-off, oversized, grey and scanner profiles; an answer that is late; a monitor that goes while it is asked about; a lost card, also with a new profile in between.
+Failure and cancellation cases: broken, cut-off, oversized, grey and scanner profiles; an answer that is late; no answer after an earlier one; a monitor that goes while it is asked about; a lost card, also with a new profile in between.
 
 ## Decisions taken
 
@@ -74,14 +77,17 @@ Failure and cancellation cases: broken, cut-off, oversized, grey and scanner pro
 2. **Advanced colour in Windows always means no conversion,** as the brief says. Alternative: use the profile that Windows hands out there.
 3. **The screen sentence belongs to the chosen monitor** in the display settings. The line about the open presentation's colours is gone, since it said the same for one monitor.
 4. **`setOutputColorLut` stays** as an override: a canvas that was given a table no longer follows its monitor.
-5. **A profile within 1 of 255 of sRGB counts as sRGB,** so most normal monitors cost nothing.
-6. **Profiles on network drives aren't read,** because a silent server would hold the thread.
-7. **Not counted in the texture budgets:** 144 KB for each canvas. The presentation keeps its reserve.
+5. **A profile within 1 of 255 of sRGB counts as sRGB,** because such a table changes nothing that can be seen. Few monitors get there: most profiles have a plain gamma of 2.2 and need a table, which costs two texture reads for each pixel.
+6. **The tolerance of the test** is 2 of 255 for the patch, the greys and the chosen colours, and 5 for random colours: the 4 above, and 1 for how coarsely a card reads between places.
+7. **Profiles on network drives aren't read,** because a silent server would hold the thread.
+8. **Not counted in the texture budgets:** 144 KB for each canvas. The presentation keeps its reserve.
 
 ## Limits
 
 - A monitor with *fewer* colours than sRGB can be off by about 12 to 20 of 255 at a few very saturated colours, because the table can't follow a sharp edge between its places. Worked out by arithmetic. A larger table would help; it isn't worth it for 1.0.
-- The first frame on a monitor may be in sRGB for some milliseconds, until its profile is read.
+- The first frames may have other colours for some milliseconds, until the monitor's profile is read: sRGB in the first window, and in a presentation or a panel that opens on a monitor nobody has asked about, those of the monitor it was made on.
+- After HDR or automatic colour management is switched on, colours can be converted twice for up to five seconds, until Glancelot looks again.
+- Every five seconds, while a window can be seen, each profile is read and hashed again on the thread of its own. Comparing path, size and time first would save that. For later.
 - Linux: Qt 6.8 doesn't give the profile, and there is no new dependency. The pages say so.
 - Thumbnails stay in sRGB. **For 1.1:** thumbnails in the monitor's colours, and profiles on Linux (X11 `_ICC_PROFILE`, colord).
 
@@ -91,10 +97,21 @@ Failure and cancellation cases: broken, cut-off, oversized, grey and scanner pro
 - Everything on a real monitor: [runbook](../runbooks/monitor-colours.md).
 - Speed on a real graphics card.
 
-## Open questions for the lead
+## Answers of the lead
 
-1. Windows has a compatibility setting for each program, "Use legacy display ICC color management". With it, an app on an advanced-colour display gets a profile to use. Glancelot doesn't look at it. Fine for 1.0?
-2. `docs/contracts/CAPABILITY.md` (frozen) still says for `colour.output.main` 'Unsupported "no monitor transform on the main canvas" until D4', names `output_color::build` and `output_color::systemProfile`, and "the existing single output-colour worker permit". Proposed: both `colour.output.*` and `display.<id>.icc` come from `MonitorColours` in `src/render/monitor_colour.hpp`. Supported: matched, sRGB or done by the system. Unknown: being read. Unsupported: the rest, with its sentence.
-3. `platformMonitorCode()` in `src/app/display_manager.cpp` compares `QScreen::name()`, the name of the model in Qt 6.8, with the system's device name. It probably never matches. Not changed here, because it takes part in stored display ids.
+1. "Use legacy display ICC color management", a setting of Windows for each program, is ignored in 1.0.
+2. `docs/contracts/CAPABILITY.md` was granted for this packet and is up to date.
+3. `platformMonitorCode()` in `src/app/display_manager.cpp` compares `QScreen::name()`, the name of the model in Qt 6.8, with the system's device name, so it probably never matches. It stays as it is, because it takes part in stored display ids; a row for 1.1.
+4. When the system gives no answer for a moment, the last one stays.
+
+No open questions.
+
+## After the review
+
+[D4-REVIEW.md](https://github.com/dvortsis/glancelot/blob/claude/review-d4/docs/verification/D4-REVIEW.md) asked for changes in the tests:
+
+- `theRealDisplaySystemAllowsAReferenceWindow` is back in `tests/capability_tests.cpp`. It had been removed by mistake, together with the old search for profiles (`theSearchForProfilesEnds`, whose code is gone).
+- `aPhotoMatchesTheReference` allows 5 for random colours only. Worked out again with Qt's steps: 4 at most, in both rows with a plain gamma.
+- "almost sRGB" is now the curve of sRGB as a table of 256 places. Qt doesn't take it for sRGB, which the test checks first, so the comparison within 1 of 255 is reached.
 
 `application-interface-design` was used for the sentence in the display settings.
