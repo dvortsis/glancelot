@@ -324,6 +324,26 @@ private slots:
         }
         QVERIFY2(best < 2200, qPrintable(QString("%1 ms").arg(best)));
     }
+    // A save with many marks takes long. Most of them are saved then, and the next save will be a short one: a new mark doesn't wait for long.
+    void aLargeSaveDoesntHoldTheNextMarkUp() {
+        Rig rig(temp->path());
+        QVERIFY(rig.make(41) && rig.start());
+        rig.held = true;
+        rig.fileMs = 1000;
+        rig.fileHeld = true;
+        QSignalSpy finished(rig.service.get(), &SidecarService::finished);
+        QCOMPARE(rig.culling->mark("rate-4", rig.photos.mid(0, 40)), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(rig.kept().size(), std::size_t(40), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.culling->unsavedKept(), kWait);     // and the controller knows it
+        rig.fileHeld = false;
+        rig.turns.release(19);                                           // two photos each
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 19, kWait);
+        QElapsedTimer time;
+        time.start();
+        QCOMPARE(rig.culling->mark("rate-3", {rig.photos[40]}), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(wordsOf(rig.kept()).contains("p40.jpg stars 3"), kWait);
+        QVERIFY2(time.elapsed() < 3500, qPrintable(QString("%1 ms").arg(time.elapsed())));
+    }
 
     // ---- the last mark of a photo
     // The photo had 3 stars. 5 wait for a sleeping drive and are in the file. Then they are saved, and the person gives 3 again: what the

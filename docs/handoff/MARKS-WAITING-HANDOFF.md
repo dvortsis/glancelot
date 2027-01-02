@@ -13,13 +13,13 @@ Nothing new while marks are saved quickly. Marks that wait longer than a moment,
 
 - Each waiting mark has the time of its first key. Once one has waited for a second, `CullingController` writes all open marks with the `kept_marks::Store` that was there: the same file, the same lock for each window, the same comparison.
 - The interface thread only copies the lines. Comparing with what the person saw, sorting, encoding and writing run on the thread that the file already had.
-- One save at a time. What is asked for meanwhile follows as one save. Between two saves lies at least a second, and ten times as long as the last one took. After a save that didn't work it is half a minute.
+- One save at a time. What is asked for meanwhile follows as one save. Between two saves lies at least a second, and ten times as long as the next one will take, but five seconds at most. After a save that didn't work it is half a minute.
 - While others still wait, what is saved goes from the file after five seconds. When all are saved, the file goes, as before.
 - A file that was written while marks were on their way says `"waiting":true`. Then the next start first looks which of them are saved and leaves those out. Files without the word are offered at once, as before.
 - The last mark of a photo wins. If the file can have an earlier mark of a photo that is marked again, or of its RAW or JPEG half, the file gets the new mark before the sidecar does. A mark waits for the save that has it, and not for a later one. Without a good save the sidecar goes on after two seconds, or later if saves take long, and at once if the drive with the file refuses or hangs.
 - `QSaveFile` writes beside the file and renames, so it is whole or not there. What such a write leaves behind is removed at the next start, only under the lock of that file and only with a name that `QSaveFile` makes.
 
-About 230 lines of program code, comments included.
+About 250 lines of program code, comments included.
 
 ## After the review
 
@@ -28,6 +28,7 @@ About 230 lines of program code, comments included.
 3. The time that a sidecar waits for the file follows the last good save: two seconds, and twice as long as that save took. Before one of that size has been timed, the number of marks that wait is taken instead, at 20 for each millisecond. Never more than ten seconds without anything going on. Before such a save the file rests for as long as the last one took, so the drive has at least half of the time for others.
 4. The test hook counts a write after it has noted what it needs.
 5. A mark that an earlier run has kept counts for the RAW or JPEG half too.
+6. The rest between two saves follows the next save and not the last one (decision of the lead). Its time is estimated from the number of marks that it will have, and from the time and the number of the last good one. So after a very large save, a new mark among few is written down within about a second again. While very many wait, the file is written at most every five seconds, and the time of the save comes on top. What waits for the file before its sidecar is written keeps its own rest, see 3.
 
 ## Decisions taken
 
@@ -37,6 +38,7 @@ About 230 lines of program code, comments included.
 | All open marks are written, not only the old ones | Only those that waited for a second | One save has them all, and the next one comes later |
 | A mark for a photo that the file may name waits for the file | Both at the same time | Else the file could name an earlier mark as the last one. It costs a wait of up to about a second for that sidecar and those behind it, and longer with very many marks. The mark shows at once all the same |
 | The wait follows the time of a save | A fixed time and fewer saves while many marks wait | A save of 2,000 marks took 69 ms, so one of 100,000 takes two to three seconds, and a fixed two seconds would end before it. Fewer saves would make every mark wait longer. The keys don't wait for either: a mark shows at once |
+| In that estimate, the next save is at most the last one plus a millisecond for each 20 marks | Only the time for each mark of the last save | A save with one mark takes 19 ms, nearly all of it for the file itself. Taken for each mark, 100 marks would seem to need two seconds and would rest for the full five |
 | More than 1,000 waiting photos stay one command when a save starts | A new command with each save | The line takes 100,000 photos, and the same large selection marked several times would soon be refused. Such a selection can wait up to ten seconds while a key is held |
 | Only marks that are saved are left out of the offer, and marks that can share a sidecar stay together until all of them are | Leaving out everything that needs no write | The other answers belong to "Save them now", as today |
 | The offer waits for that look for five seconds at most. Then all are offered, and the text is put right when the drive answers | Waiting as long as the drive takes | A sleeping drive must not hide the offer |
@@ -64,7 +66,7 @@ The next plain run also prints it for 50,000. 100 quick marks cost no save on a 
 
 `marks_waiting` runs the controller with the real service, journal and decoder, in folders of a `QTemporaryDir`. It starts itself as a second copy of the app, which ends at a chosen moment or is ended through its own process object.
 
-The fault patch runs one test with one fault each. All of `marks_waiting_fault_1` to `_22` must be red, each by a comparison and not by the limit of 300 s. `marks_waiting_control` must be green: it is red if the program wasn't built.
+The fault patch runs one test with one fault each. All of `marks_waiting_fault_1` to `_23` must be red, each by a comparison and not by the limit of 300 s. `marks_waiting_control` must be green: it is red if the program wasn't built.
 
 | Fault | Taken away | Must be red |
 | --- | --- | --- |
@@ -89,6 +91,7 @@ The fault patch runs one test with one fault each. All of `marks_waiting_fault_1
 | 20 | the other half for a mark of an earlier run | `theFileKnowsThatAnEarlierMarkEnded`, the row with the RAW file |
 | 21 | the wait follows the time of a save | `theFileHasTheLastMark`, the row with a file that takes long |
 | 22 | the wait starts again after a good save | `eachMarkWaitsForItsOwnSave`, the row with a file that takes long |
+| 23 | the rest follows the next save | `aLargeSaveDoesntHoldTheNextMarkUp` |
 
 Without a fault of its own: `whatOneSaveCosts`, which measures. Without a test of its own: the limit of ten seconds, and the 1,000 photos that stay one command.
 

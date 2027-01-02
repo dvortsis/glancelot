@@ -66,7 +66,8 @@ constexpr int kKeptNames = 5;                     // files that one notice names
 constexpr quint64 kNoScanCode = quint64(1) << 32;
 constexpr int kKeepMs = 3000;                     // MARKS-AT-FORCED-EXIT: what the app that closes gives the file with unsaved marks, all in all
 constexpr int kKeepAfterMs = 1000;                // a mark that has waited so long is written into that file. At least so long lies between two saves of it
-constexpr int kKeepShare = 10;                    // and so many times as long as the last one took
+constexpr int kKeepShare = 10;                    // and so many times as long as the next one will take, see restMs()
+constexpr int kKeepMostMs = 5000;                 // but never longer than this
 constexpr int kKeepLessMs = 5000;                 // how soon what is saved by now goes from it, while others still wait
 constexpr int kKeepAgainMs = 30000;               // after a save of it that didn't work
 constexpr int kFileFirstMs = 2000;                // how long a sidecar waits for that file, and longer if its saves take long, see fileFirstMs()
@@ -469,13 +470,13 @@ struct CullingController::Private {
     bool filing{}, fileAgain{};                 // it is being written, and somebody has asked for that once more
     bool keptRefused{};                         // the last time, that didn't work
     bool keptLess{};                            // something that is in it has been saved since
-    qint64 filingAt{}, filedAt{-kKeepAgainMs}, keepGap{kKeepAfterMs}; // when that began and ended, and how long it rests then
+    qint64 filingAt{}, filedAt{-kKeepAgainMs}; // when that began and ended
     // A photo is marked again whose earlier mark may be in the file. Before the later one is written to the sidecar, the file has it too: else
     // the next start could take the earlier one for the last. 0: nothing waits for that.
     quint64 fileFirst{};
     QTimer firstTimer;
     qint64 firstFrom{};                         // since when nothing that waits for it has gone on
-    qint64 keepTook{};                          // how long the last good save of the file took
+    qint64 keepTook{}, keepHad{};               // how long the last good save of the file took, and how many marks it had
     QSet<QString> recent;                       // what can share a sidecar with a photo that was marked since the file was there
     QSet<QString> keptStems;                    // and with one in `keptBefore`
     bool recentMany{};                          // and it can be any other photo
@@ -1386,9 +1387,10 @@ struct CullingController::Private {
             kept_marks::Found found;            // if nobody here has heard of it yet
             if (!before) found = store->found();
             for (const Ended& one : early) kept_marks::endOlder(found.marks, one.photos, one.edit, one.at);
+            const qint64 had = qint64(now.size() + (before ? before->marks : found.marks).size());
             const bool good = store->save(before ? before.get() : &found, toKeep(now), waiting);
             done->set_value();
-            post(link, [this, good, order, ms = took.elapsed()] { filed(good, order, ms); });
+            post(link, [this, good, order, had, ms = took.elapsed()] { filed(good, order, ms, had); });
         });
         if (!closing) return;
         QElapsedTimer waited;
@@ -1396,12 +1398,11 @@ struct CullingController::Private {
         keptLate = written.wait_for(std::chrono::milliseconds(keptLate ? 0 : keepLeft)) != std::future_status::ready;
         keepLeft = std::max<qint64>(0, keepLeft - waited.elapsed());
     }
-    void filed(bool good, quint64 order, qint64 ms) {
+    void filed(bool good, quint64 order, qint64 ms, qint64 had) {
         filing = false;
         keptRefused = !good;
         filedAt = running.elapsed();
-        keepGap = good ? std::max<qint64>(kKeepAfterMs, kKeepShare * ms) : kKeepAgainMs;
-        if (good) { keptUpTo = order; keepTook = ms; emit q->unsavedChanged(); }
+        if (good) { keptUpTo = order; keepTook = ms; keepHad = had; emit q->unsavedChanged(); }
         else keptMore = keptStale = true;
         const bool all = !good || fileFirst <= keptUpTo;
         if (!all) {                             // some are in the file now, and the later ones get their time from here
@@ -1410,6 +1411,17 @@ struct CullingController::Private {
         }
         goOnWriting(all);
         if (std::exchange(fileAgain, false) && !queueClosed) keepUnsaved(); else keepWaiting();
+    }
+    // How long the file rests before it is written for marks that have waited long enough. That follows what the next save will have: after one
+    // with very many marks, a few new ones are soon in the file again. A small save says little about a large one, because most of its time
+    // goes to the file itself, so each mark counts as no more than kMarksPerMs allows.
+    qint64 restMs() const {
+        if (keptRefused) return kKeepAgainMs;
+        qint64 next = waits.size() + qint64(failure.photos.size()) + (keptBefore ? qint64(keptBefore->marks.size()) : 0);
+        for (const Told& part : told) if (part.about == About::Lost) next += qint64(part.photos.size());
+        qint64 ms = next / kMarksPerMs;
+        if (keepHad > 0) ms = std::min(keepTook * next / keepHad, keepTook + ms);
+        return std::clamp<qint64>(kKeepShare * ms, kKeepAfterMs, kKeepMostMs);
     }
     // Writes the file when a mark has waited long enough, or when something has to go from it, and else looks again when that will be so. A
     // mark that is saved in time never gets there.
@@ -1421,8 +1433,8 @@ struct CullingController::Private {
         else {
             std::optional<qint64> since;
             if (lastOrder > keptUpTo) for (const auto& edits : std::as_const(waits)) for (const Wait& one : edits) if (one.order > keptUpTo) since = std::min(since.value_or(one.since), one.since);
-            if (since) due = std::max(*since + kKeepAfterMs - now, keepGap - rested);
-            if (keptLess && keptMore) due = std::min(due.value_or(kKeepAgainMs), std::max<qint64>(kKeepLessMs, keepGap) - rested);
+            if (since) due = std::max(*since + kKeepAfterMs - now, restMs() - rested);
+            if (keptLess && keptMore) due = std::min(due.value_or(kKeepAgainMs), std::max<qint64>(kKeepLessMs, restMs()) - rested);
         }
         if (!due) return;                       // the next mark starts the timer
         if (*due > 0) keepTimer.start(int(*due)); else keepUnsaved();
