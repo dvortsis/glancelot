@@ -2,6 +2,7 @@
 #include "image_canvas.hpp"
 #include "../app/key_rules.hpp"
 #include "graphics_watch.hpp"
+#include "monitor_colour.hpp"
 #include <QQuickWindow>
 #include <QKeyEvent>
 #include <QKeySequence>
@@ -518,6 +519,7 @@ ImageCanvas::ImageCanvas(QQuickItem* parent):QQuickRhiItem(parent) {
         previous=current;
         watchVisibility(current);
         glancelot::render::GraphicsWatch::follow(current);
+        followMonitor(current);
     });
     connect(this,&QQuickRhiItem::effectiveColorBufferSizeChanged,this,[this] { refreshFit(); });
     connect(this,&ImageCanvas::viewChanged,this,&ImageCanvas::askForDetail);
@@ -525,6 +527,14 @@ ImageCanvas::ImageCanvas(QQuickItem* parent):QQuickRhiItem(parent) {
     glancelot::render::GraphicsCard::photos=&ImageCanvas::photosInView;
     glancelot::render::GraphicsCard::changed=[] { for (auto* canvas : QList<ImageCanvas*>(s_canvases)) canvas->followGraphics(); };
     glancelot::render::GraphicsWatch::follow(window()); // a canvas that is made inside a window was told before it could listen
+    followMonitor(window());
+}
+// D4: a canvas without a window keeps the colours of the last one.
+void ImageCanvas::followMonitor(QQuickWindow* current) {
+    auto* const colours=glancelot::render::WindowColours::follow(current);
+    if (!colours) return;
+    const auto take=[this] { if (const auto* now=glancelot::render::WindowColours::of(window()); now && !m_ownColorLut) useColorLut(now->table()); };
+    colours->listen(this,take); take();
 }
 void ImageCanvas::setReleaseWhenHidden(bool value) {
     if (m_releaseWhenHidden==value) return;
@@ -766,7 +776,10 @@ void ImageCanvas::setViewState(const QVariantMap& state) {
     emit viewChanged(); update();
 }
 void ImageCanvas::setOutputColorLut(const QImage& atlas) {
-    if (!atlas.isNull() && (atlas.size()!=QSize(1089,33) || atlas.format()!=QImage::Format_RGBA8888)) return;
+    if (!atlas.isNull() && (atlas.size()!=glancelot::output_color::atlasSize || atlas.format()!=QImage::Format_RGBA8888)) return;
+    m_ownColorLut=true; useColorLut(atlas);
+}
+void ImageCanvas::useColorLut(const QImage& atlas) {
     if (atlas.cacheKey()==m_outputColorLut.cacheKey()) return;
     m_outputColorLut=atlas; update();
 }

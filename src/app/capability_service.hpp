@@ -4,13 +4,13 @@
 #include "capability_probes.hpp"
 #include "glancelot/capability_model.hpp"
 #include "glancelot/display_manager.hpp"
-#include <QHash>
+#include <QPointer>
+#include <QQuickWindow>
 #include <QSet>
 #include <QTimer>
 #include <functional>
 #include <memory>
 
-class QQuickWindow;
 class ViewerController;
 
 namespace glancelot {
@@ -31,7 +31,6 @@ public:
         int decoderDeadlineMs = 5000;
         int sourceDeadlineMs = 2000;
         int sourcePatienceMs = 1000;        // for a free place among the reads; then the question goes ahead without one
-        int profileRetryMs = 500;           // twice as long each time
         std::function<detail::SourceFacts(const QString&)> lookAtSource = detail::lookAtSource; // on a thread
         std::function<SecondaryWindowFacts()> windowFacts;
         std::function<QList<DisplayInfo>()> displays;
@@ -57,8 +56,6 @@ private:
     void publishDisplay();
     void publishSource(const std::optional<detail::SourceFacts>& facts, const QString& reason);
     void ask();
-    void askForProfiles();
-    void retryProfiles();
     void followFolder();
     void lookAtFolder(bool waitedLong = false);
     void endQuestion();
@@ -77,10 +74,7 @@ private:
     // Display
     std::optional<RendererFacts> m_renderer;
     bool m_referenceFailed{};
-    QHash<QString, QString> m_profiles;     // by the system's name of the screen: the name of its colour profile, empty if none was found
-    bool m_askingProfiles{}, m_profilesChanged{};
-    QTimer m_profileRetry;
-    int m_profileTries{};
+    QPointer<QQuickWindow> m_window;        // the main window
     // Source: one question at a time. A newer folder takes the place of the one that waits.
     QString m_folder, m_scope;              // the folder and its key
     quint64 m_question{}, m_lastQuestion{}; // 0: nothing is asked

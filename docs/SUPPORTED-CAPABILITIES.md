@@ -118,7 +118,7 @@ Known format limits:
 | Per-window resume of the last photo, by window opening order | Yes | Each window's last folder and photo are stored in the `glancelot-config` volume; resume after recreating the container is **unverified** | WINDOW-RESUME-01; `docs/verification/DOCKER-BROWSER.md` (its "not verified" list) |
 | Remappable commands, command palette (**Ctrl+Shift+P**), shortcut cheat sheet (**F1**), scoped keyboard/mouse/wheel input, chords and holds | Yes | Yes; keyboard input through noVNC is unverified (DOCKER-BROWSER-01) | `docs/verification/INPUT-02.md`, `SHORTCUTS-HELP-01.md` |
 | 80 built-in themes (40 families, light and dark) | Yes | Yes | `docs/verification/THEMES.md` |
-| Colour | Photos are converted to 8-bit sRGB. A wide-gamut photo (Adobe RGB, Display P3, ProPhoto) is shown within sRGB, so its most saturated colours are reduced. A photo without a profile counts as sRGB. Animation frames and the pages of a multipage TIFF are converted in the same way. The main canvas is SDR and does not use the monitor's ICC profile. | Same | `src/worker/srgb_pixels.hpp`. Release 1.0 stays in sRGB ([decision](decisions/2026-12-22-open-1.0-decisions.md)); COLOR-01 and COLOR-04 are open |
+| Colour | Photos are converted to 8-bit sRGB. A wide-gamut photo (Adobe RGB, Display P3, ProPhoto) is shown within sRGB, so its most saturated colours are reduced. A photo without a profile counts as sRGB. Animation frames and the pages of a multipage TIFF are converted in the same way. On Windows each photo is then shown in the colours of the monitor it is on, by the monitor's ICC profile: in the main window, a comparison, the reference window and a presentation. Where Windows converts the colours itself (HDR, automatic colour management), Glancelot doesn't do it again. Without a usable profile, photos are shown in sRGB, and **Settings → Capabilities** says so. Thumbnails, copied photos and exported photos stay in sRGB. The canvas is SDR. | Photos are converted to sRGB in the same way. The monitor's profile isn't used, because the system doesn't give it to Glancelot; the capability page says so | `src/worker/srgb_pixels.hpp`, `src/render/monitor_colour.hpp`, `tests/output_colour_tests.cpp` with generated displays. Not checked on a real monitor. Release 1.0 stays in sRGB ([decision](decisions/2026-12-22-open-1.0-decisions.md)); COLOR-04 is open |
 
 ### Also delivered
 
@@ -208,8 +208,8 @@ None of the following has been measured on real hardware. Headless and software-
 | Area | Status | Tracked by |
 | --- | --- | --- |
 | Mixed DPI and fractional scaling (125/150/175%) on real monitors; physical 1:1 pixel check | Unverified | VIEW-04, CANVAS-UI, MONITOR-VERIFY-01 |
-| ICC colour management on the main canvas | Not implemented (SDR sRGB only) | COLOR-01; packet D4 |
-| Per-monitor ICC accuracy on the second-display output | Software path only; unverified | MONITOR-VERIFY-01 |
+| Photos in each monitor's own colours on real monitors, in every window | Windows: tested with generated displays only; unverified. Linux: not implemented | COLOR-01; packet F5B; MONITOR-VERIFY-01; [runbook](runbooks/monitor-colours.md) |
+| Thumbnails in the monitor's colours | Not implemented: they stay in sRGB | For 1.1 |
 | HDR output, wide-gamut output, more than 8 bits per colour | Not implemented: photos are converted to 8-bit sRGB | COLOR-02, COLOR-04 |
 | High refresh rate (120/144 Hz) presentation and frame pacing | Unverified | PERF-RENDER; packet D3 |
 | Native Linux on X11 and Wayland compositors, GPU acceleration, other distributions | Unverified; no Wayland plugin in the package | PLATFORM-01, MONITOR-VERIFY-01 |

@@ -12,6 +12,7 @@
 #include "glancelot/viewer_controller.hpp"
 #include "presentation_window.hpp"
 #include "image_canvas.hpp"
+#include "generated_displays.hpp"
 
 class MonitorOutputTests : public QObject {
     Q_OBJECT
@@ -265,13 +266,14 @@ private slots:
 
     void testNativeGpuColorPatch() {
         if (!qEnvironmentVariableIsSet("GLANCELOT_MONITOR_NATIVE_COLOR_PROOF")) QSKIP("Opt-in native GPU readback; headless state tests do not qualify presentation pixels");
+        const GeneratedDisplays monitor("patch",QColorSpace(QColorSpace::DisplayP3).iccProfile());
         glancelot::PresentationWindow window;
         const QRect available=QGuiApplication::primaryScreen()->availableGeometry();
         window.setGeometry(QRect(available.center()-QPoint(200,150),QSize(400,300)));
         auto source=createTestImage(64,64,QColor(180,120,70)); source.setColorSpace(QColorSpace::SRgb);
         const auto expected=source.convertedToColorSpace(QColorSpace::DisplayP3).pixelColor(32,32);
-        window.setPrimaryImage(source); window.setFitMode("fit"); window.setOutputColorProfile(QColorSpace::DisplayP3);
-        QTRY_VERIFY_WITH_TIMEOUT(!window.outputColorAtlas().isNull(),15000);
+        window.setPrimaryImage(source); window.setFitMode("fit");
+        QTRY_VERIFY_WITH_TIMEOUT(!window.primaryCanvas()->outputColorLut().isNull(),15000);
         window.show(); QTRY_VERIFY_WITH_TIMEOUT(window.isExposed(),10000);
         QImage pixels;
         auto matches=[&] {
@@ -334,34 +336,36 @@ private slots:
         qInfo()<<"actual-size physical-pixel ratio"<<dpr<<"source pixels per logical pixel"<<b.x()-a.x();
     }
     void testOutputProfileTransitionsAreBoundedAndLatestWins() {
+        const GeneratedDisplays monitor("transitions",QColorSpace(QColorSpace::DisplayP3).iccProfile());
         glancelot::PresentationWindow window;
         auto source=createTestImage(40,40,QColor(180,120,70)); const auto key=source.cacheKey();
         window.setPrimaryImage(source);
-        window.setOutputColorProfile(QColorSpace::DisplayP3);
-        QTRY_VERIFY_WITH_TIMEOUT(!window.outputColorAtlas().isNull(),15000);
-        QCOMPARE(window.outputColorAtlas().sizeInBytes(),glancelot::output_color::atlasBytes);
+        const auto table=[&] { return window.primaryCanvas()->outputColorLut(); };
+        QTRY_VERIFY_WITH_TIMEOUT(!table().isNull(),15000);
+        QCOMPARE(table().sizeInBytes(),glancelot::output_color::atlasBytes);
+        QCOMPARE(window.secondaryCanvas()->outputColorLut().cacheKey(),table().cacheKey()); // one table for both
         QCOMPARE(window.colorResourceBytes(),glancelot::kPresentationColorReservation);
         QCOMPARE(window.primaryCanvas()->image().cacheKey(),key); // no full-raster copy/mutation
-        window.setOutputColorProfile(QColorSpace::AdobeRgb);
-        window.setOutputColorProfile(QColorSpace::SRgb);
-        QTRY_VERIFY_WITH_TIMEOUT(window.outputColorStatus().startsWith("SDR output profile:"),15000);
-        QVERIFY(window.outputColorAtlas().isNull()); QCOMPARE(window.colorResourceBytes(),glancelot::kPresentationColorReservation);
-        window.setOutputColorProfile({});
-        QTRY_VERIFY_WITH_TIMEOUT(window.outputColorStatus().contains("unavailable"),15000);
-        QVERIFY(window.outputColorAtlas().isNull());
+        monitor.set("transitions",QColorSpace(QColorSpace::AdobeRgb).iccProfile());
+        monitor.set("transitions",QColorSpace(QColorSpace::SRgb).iccProfile());
+        QTRY_VERIFY_WITH_TIMEOUT(window.outputColorStatus().contains("is sRGB"),15000);
+        QVERIFY(table().isNull()); QCOMPARE(window.colorResourceBytes(),glancelot::kPresentationColorReservation);
+        monitor.set("transitions",QByteArray("not a profile"));
+        QTRY_VERIFY_WITH_TIMEOUT(window.outputColorStatus().contains("can't be used"),15000);
+        QVERIFY(table().isNull());
     }
     void testGeneratedColorAtlasMatchesSdrReferencePatches() {
         const QColorSpace srgb(QColorSpace::SRgb),p3(QColorSpace::DisplayP3);
         const auto atlas=glancelot::output_color::makeAtlas(p3);
-        QVERIFY(!atlas.isNull());
+        QVERIFY(atlas && !atlas->isNull());
         const auto transform=srgb.transformationToColorSpace(p3);
+        const auto at=[](int place){return glancelot::output_color::nodeValue(place);};
         for (int r : {0,4,16,24,32}) for (int g : {0,4,16,24,32}) for (int b : {0,4,16,24,32}) {
-            const QColor input(qRound(r*255.0/32),qRound(g*255.0/32),qRound(b*255.0/32));
-            const QColor expected=transform.map(input),actual=atlas.pixelColor(b*33+r,g);
+            const QColor expected=transform.map(QColor(QRgba64::fromRgba64(at(r),at(g),at(b),65535))),actual=atlas->pixelColor(b*33+r,g);
             QVERIFY(qAbs(actual.red()-expected.red())<=1 && qAbs(actual.green()-expected.green())<=1 && qAbs(actual.blue()-expected.blue())<=1);
         }
-        QVERIFY(glancelot::output_color::makeAtlas(srgb).isNull());
-        QVERIFY(glancelot::output_color::makeAtlas({}).isNull());
+        const auto same=glancelot::output_color::makeAtlas(srgb); QVERIFY(same && same->isNull());
+        QVERIFY(!glancelot::output_color::makeAtlas({}));
     }
     void testDismissChordExpiresAndBindingChangesCancelIt() {
         glancelot::DisplayManager dm; QString binding="Ctrl+K, P";

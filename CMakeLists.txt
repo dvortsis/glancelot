@@ -424,6 +424,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/PersistedFormatTests.cmake) # F6
   include(cmake/ViewQualityTests.cmake) # VIEW-05-07
   include(cmake/RenderReuseTests.cmake) # D3
+  include(cmake/OutputColourTests.cmake) # D4
   include(cmake/CloudFilesTests.cmake) # CLOUD-FILES
   include(cmake/Batch26JoinTests.cmake) # batch 26
   include(cmake/QmlMemoryStartTests.cmake) # QML-GC-CRASH
