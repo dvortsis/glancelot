@@ -1,6 +1,8 @@
 # BUILD-ONCE review: PR 183
 
-**Verdict: CHANGES REQUIRED.** One point blocks: on Linux the shared objects are compiled with an option that neither the app nor the test programs had. It is one small block to remove. Two kinds of evidence are also missing before the merge. The choice of what is shared is right for every program of today.
+**Verdict: APPROVED at `46f85060`** (see [Re-review](#re-review)). The rest of this document is the first review, of `b1f6f74c`.
+
+**First verdict: CHANGES REQUIRED.** One point blocks: on Linux the shared objects are compiled with an option that neither the app nor the test programs had. It is one small block to remove. Two kinds of evidence are also missing before the merge. The choice of what is shared is right for every program of today.
 
 - **Reviewer:** a fresh-context local Opus subagent. I implemented none of this packet.
 - **Reviewed:** `git diff caf9d0af8127cdd238e8be5c48a686a5b1041ebd b1f6f74ceadc3f22ad422c03f7c3595cae000df1` on `lead/build-once`.
@@ -92,3 +94,19 @@ Also open:
 
 - **The rest of the Windows tests.** `recovery_process` is red there because an SSH session has no screen (told by the lead); it needs the gate's own run.
 - **The hosted Windows job.** It configures without naming a generator, so presumably with Visual Studio's project files instead of Ninja. Nobody has built this change that way.
+
+## Re-review
+
+**Verdict: APPROVED** for `46f85060c3f130dc6c8e1cec544449eb2eef9dd9`. Same reviewer, a mechanical fix.
+
+- **Reviewed:** `git diff b1f6f74c 46f85060`, one commit, two files. Read only; I ran nothing.
+- **Blocking point 1 is settled.** The block with `-fno-semantic-interposition` and its comment are gone, and so is the handoff's paragraph. The guard header with the poisoned names is now the only option that a shared object gets of its own, and it changes no code. Nothing else in the CMake code changed.
+- **The handoff** names the right base and no longer says that nothing has been built. Its grant check still has `b00fbeb8`, which doesn't matter.
+
+The approval is of the code. The lead checks these results before posting the status:
+
+- the three fault runs on `46f85060`, `mut-scan` by its message;
+- what "Unverified" lists from the Linux run of `b1f6f74c`, and a Linux build and the budget tests of this head;
+- the build times before the change, on `caf9d0af`.
+
+Decided by the lead: notes 1 to 3 and 6 become a follow-up row, note 4 isn't taken now, and for note 8 this packet may land before PARALLEL-TESTS.
