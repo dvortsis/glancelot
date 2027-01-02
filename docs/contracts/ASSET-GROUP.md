@@ -95,7 +95,7 @@ On a delete (C2B), a companion that stays because a file needs it has the `exclu
 | LosslessTransform (D7) | None: always FileOnly | Sidecar orientation fields are C1 and D7 scope |
 
 **Which sidecars a delete takes (C2B, the lead's decision, January 1, 2027).** A sidecar goes only when no file is left that it belongs to. Every file in the folder that isn't a sidecar and isn't really going counts, whatever its format and whatever the reason that it stays. So `IMG.xmp` stays beside an `IMG.tif` that is left out.
-- One class says it, `SidecarRule` in `file_operation_service.cpp`, and it is asked twice. For the plan, so that the question and its number are true. And again after the files of a folder went, right before its sidecars go. Each time the folder is read once, on the worker. If it can't be read, its sidecars stay.
+- One class says it, `SidecarRule` in `src/app/sidecar_rule.hpp`, and it is asked twice. For the plan, so that the question and its number are true. And again after the files of a folder went, right before its sidecars go. Each time the folder is read once, on the worker. If it can't be read, its sidecars stay.
 - So the plan has the sidecars of a folder after the last of its files.
 - A file that another program keeps beside a photo never has a sidecar, so it holds none back: `.aae` (Apple's edits), `.thm` (a camera's small picture), `.pp3` (RawTherapee), `.dop` (DxO PhotoLab) and `.xmp` itself. Any other ending is unknown and does (SIDECARS).
 - In a Live Photo whose video isn't part of the command, `IMG.xmp` counts as the picture's, and `IMG.mov.xmp` stays with the video.

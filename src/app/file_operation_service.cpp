@@ -10,6 +10,7 @@
 #include "asset_group_internal.hpp"
 #include "mutation_journal.hpp"
 #include "platform_trash.hpp"
+#include "sidecar_rule.hpp"
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -19,7 +20,6 @@
 #include <QTimer>
 #include <QtConcurrent/QtConcurrentRun>
 #include <algorithm>
-#include <compare>
 #include <map>
 #include <optional>
 #include <set>
@@ -251,7 +251,8 @@ SeenFile expectedOf(const fs::path& path, const SeenFiles& seen) {
 }
 // ---- C2B: photos with their own sidecars
 const QString kSidecars = QStringLiteral("sidecars");
-bool isPhoto(const fs::path& path) { return assets::detail::namedAsPhoto(path) || isSupportedImage(path); }
+using assets::detail::isSidecar;
+using assets::detail::SidecarRule;
 // Of the companions, only the sidecars go. The others are listed as what stays.
 void leaveOthers(assets::Expansion& expansion) {
     std::erase_if(expansion.included, [&expansion](const assets::Planned& one) {
@@ -260,101 +261,6 @@ void leaveOthers(assets::Expansion& expansion) {
         else ++expansion.excludedNotListed;
         return true;
     });
-}
-// ---- Which sidecars stay
-bool isSidecar(const MutationTarget& target) { return target.kind == TargetKind::File && assets::detail::namedAsSidecar(target.path); }
-// A sidecar goes only when no file is left that it may belong to, whatever the format of that file and whatever the reason that it stays.
-// look() finds these files. It is asked for the plan, so that the question and its number are true, and again right before the sidecars
-// of a folder go. Both times it reads the folder itself, once, because no list of formats has every file that can have a sidecar.
-class SidecarRule {
-public:
-    // `wholeFolder`: the command takes what belongs with its files, so every file in the folder counts. Else the person named each file,
-    // and a sidecar stays only for one of these.
-    SidecarRule(const std::vector<MutationTarget>& targets, bool wholeFolder) : wholeFolder_(wholeFolder) {
-        for (const auto& target : targets) if (isSidecar(target)) {
-            wanted_[assets::detail::sidecarKeyOf(target.path)];
-            folders_.try_emplace(target.path.parent_path(), target.path.filename());
-        }
-        if (!empty()) for (const auto& target : targets) if (target.kind == TargetKind::File && !isSidecar(target)) asked(target.path, true);
-    }
-    bool empty() const { return wanted_.empty(); }
-    const std::map<fs::path, fs::path>& folders() const { return folders_; } // that have sidecars of the command, with one of them
-    // A file of this command. False when it needs none of the sidecars.
-    bool asked(const fs::path& file, bool goes) {
-        if (assets::detail::neverHasSidecar(file)) return false;
-        const auto keys = assets::detail::sidecarKeysOf(file);
-        bool needs = false;
-        for (const std::string& key : keys) if (const auto one = wanted_.find(key); one != wanted_.end()) {
-            needs = one->second.asked = true;
-            one->second.photo = one->second.photo || (goes && isPhoto(file));
-        }
-        if (needs) asked_.insert(keys[0]);
-        if (needs && goes) going_.insert(file.native());
-        return needs;
-    }
-    bool hasAsked(const fs::path& sidecar) const { const auto one = wanted_.find(assets::detail::sidecarKeyOf(sidecar)); return one != wanted_.end() && one->second.asked; }
-    // A file that the plan leaves out. The same file under the same name may be in the plan all the same, when it was asked for twice.
-    void leftOut(const fs::path& file, assets::detail::LeftInPlace& left) const {
-        const auto keys = assets::detail::sidecarKeysOf(file);
-        if ((wanted_.contains(keys[0]) || wanted_.contains(keys[1])) && !goes(file, keys[0]) && !isFolder(file)) left.photo(file, true);
-    }
-    // One listing. Every file in the folder that needs one of the sidecars is noted in `left`; for the plan, without those that go. False
-    // when the folder couldn't be read to its end.
-    bool look(const fs::path& folder, bool forPlan, assets::detail::LeftInPlace& left, const std::stop_token& cancel) {
-        const bool read = assets::detail::activeLookupBackend().readDirectory(folder, [&](const assets::ListingInput& entry) {
-            if (cancel.stop_requested()) return false;
-            if (assets::detail::namedAsSidecar(entry.path)) {
-                if (const auto one = wanted_.find(assets::detail::sidecarKeyOf(entry.path)); one != wanted_.end()) one->second.listed = true;
-                return true;
-            }
-            if (assets::detail::neverHasSidecar(entry.path)) return true;
-            const auto keys = assets::detail::sidecarKeysOf(entry.path);
-            const auto stem = wanted_.find(keys[1]);
-            if (stem == wanted_.end() && !wanted_.contains(keys[0])) return true;
-            const bool own = asked_.contains(keys[0]);
-            if (forPlan ? goes(entry.path, keys[0]) : !wholeFolder_ && !own) return true;
-            if (!entry.regularFile && isFolder(entry.path)) return true;
-            // IMG.xmp is the photo's. A video beside it that the command doesn't take has only IMG.mov.xmp.
-            left.photo(entry.path, true, !own && stem != wanted_.end() && stem->second.photo && assets::detail::namedAsVideo(entry.path));
-            return true;
-        });
-        return read && !cancel.stop_requested();
-    }
-    // Whether the last look saw the sidecar itself. A folder that may not be read can look like an empty one.
-    bool listed(const fs::path& sidecar) const { const auto one = wanted_.find(assets::detail::sidecarKeyOf(sidecar)); return one != wanted_.end() && one->second.listed; }
-private:
-    static bool isFolder(const fs::path& path) { const auto now = assets::detail::activeLookupBackend().snapshot(path); return now && now->kind == TargetKind::Folder; }
-    bool goes(const fs::path& file, const std::string& key) const {
-        if (going_.contains(file.native())) return true;
-        if (!asked_.contains(key)) return false;             // and here it is called that in another case: the same file, or another one
-        const auto folder = folders_.find(file.parent_path());
-        return folder != folders_.end() && !assets::detail::activeLookupBackend().caseSensitive(folder->first, folder->second);
-    }
-    struct Wanted { bool asked{}, photo{}, listed{}; };      // whether a file of the command has it, and whether that is a photo that goes
-    bool wholeFolder_;
-    std::unordered_map<std::string, Wanted> wanted_;         // the sidecars of the command, by what they are called
-    std::map<fs::path, fs::path> folders_;
-    std::unordered_set<std::string> asked_;                  // the files of the command that have one of them, in any case
-    std::unordered_set<fs::path::string_type> going_;        // and as they are written
-};
-// The sidecars of a folder right after the last file that goes from it, so that one look in between tells what is left there.
-void putInOrder(std::vector<MutationTarget>& targets) {
-    if (std::none_of(targets.begin(), targets.end(), isSidecar)) return;
-    std::unordered_map<fs::path::string_type, std::size_t> last;
-    for (std::size_t i = 0; i < targets.size(); ++i) if (!isSidecar(targets[i])) last[targets[i].path.parent_path().native()] = i;
-    struct Place { std::size_t after; bool sidecar; std::size_t was; auto operator<=>(const Place&) const = default; };
-    std::vector<Place> places;
-    places.reserve(targets.size());
-    for (std::size_t i = 0; i < targets.size(); ++i) {
-        const bool sidecar = isSidecar(targets[i]);
-        const auto file = sidecar ? last.find(targets[i].path.parent_path().native()) : last.end();
-        places.push_back({file == last.end() ? i : file->second, sidecar, i});
-    }
-    std::sort(places.begin(), places.end());
-    std::vector<MutationTarget> ordered;
-    ordered.reserve(targets.size());
-    for (const Place& place : places) ordered.push_back(std::move(targets[place.was]));
-    targets = std::move(ordered);
 }
 // Takes the files, and a sidecar only when none of its files is left. Each file of the command must have gone by this command too.
 class FilesThenSidecars final : public TrashBackend {
@@ -531,7 +437,7 @@ ScopedPlan buildPlan(std::vector<fs::path> requested, const QString& scopeName, 
         for (const auto& rejected : result.plan.rejected) named.insert(rejected.path);
         std::erase_if(refused, [&](const RejectedTarget& r) { return named.contains(r.path); });
         result.plan.rejected.insert(result.plan.rejected.begin(), refused.begin(), refused.end());
-        putInOrder(result.plan.targets);
+        assets::detail::putInOrder(result.plan.targets, [](const MutationTarget& target) -> const MutationTarget& { return target; });
         return result;
     }
 }
