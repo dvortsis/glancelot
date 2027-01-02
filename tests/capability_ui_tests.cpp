@@ -8,7 +8,9 @@
 #include <QColorSpace>
 #include <QDataStream>
 #include <QDirIterator>
+#include <QFont>
 #include <QSignalSpy>
+#include <QtMath>
 #include <algorithm>
 #include <cstdio>
 
@@ -203,6 +205,14 @@ private slots:
             int headings = 0, tall = 0; QQuickItem* before = nullptr; // the first line of the group before
             h.window->resize(540, 360); h.viewer.setTextScale(scale); QVERIFY(activate(h)); QVERIFY(openPage(h));
             QTRY_VERIFY_WITH_TIMEOUT(h.window->activeFocusItem() && h.window->activeFocusItem()->property("text").toString() == "Capabilities", kWait);
+            if (scale > 1) { // the name of a monitor takes more lines than the page has, whatever font the system gives
+                const QString id = "capabilityRow-display.ID-XB271HU.refresh"; QTRY_VERIFY_WITH_TIMEOUT(item(h, id), kWait);
+                const auto texts = visibleItems(item(h, id));
+                const auto label = std::find_if(texts.begin(), texts.end(), [](QQuickItem* at) { return at->property("text").toString().startsWith("Refresh rate"); }); QVERIFY(label != texts.end());
+                const int letters = (*label)->property("font").value<QFont>().pixelSize(); QVERIFY(letters > 0); // no line is lower than that
+                h.facts.displays[1].model = QStringList(qCeil(scroller(*label)->height() / letters) + 1, "XB271HU").join('\n'); emit h.viewer.displayManager()->displaysChanged();
+                QTRY_VERIFY_WITH_TIMEOUT(item(h, id)->height() > scroller(item(h, id))->height(), kWait);
+            }
             for (const char* group : kGroups) {
                 const auto expected = rows(h, group); QVERIFY(expected.size() > 1);
                 const auto here = [&] { return expected.contains(h.window->activeFocusItem()); };
