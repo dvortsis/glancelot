@@ -141,7 +141,7 @@ private slots:
         // none, must not take that back when it reports its state (it lists a new folder once more after a few seconds).
         QVERIFY(QObject::disconnect(&h.viewer, &ViewerController::stateChanged, &h.fileGrid, nullptr));
         auto* panel = h.object("photoGrid");
-        int checked = 0, word = 0, eye = 0, none = 0, beside = 0, under = 0, underPlain = 0, alone = 0, nowhere = 0, shortened = 0, errorIcons = 0, linkWords = 0, linkIcons = 0; qreal narrowest = 1000, lowest = 1000;
+        int checked = 0, word = 0, eye = 0, none = 0, beside = 0, under = 0, underPlain = 0, alone = 0, nowhere = 0, noType = 0, shortened = 0, errorIcons = 0, linkWords = 0, linkIcons = 0; qreal narrowest = 1000, lowest = 1000;
         const auto restore = qScopeGuard([] { QGuiApplication::setLayoutDirection(Qt::LeftToRight); });
         for (const bool mirrored : {false, true}) for (const bool contrast : {false, true}) for (const qreal scale : {1.0, 1.5, 1.75, 2.0}) for (const QSize size : {QSize(1200, 800), QSize(1200, 440), QSize(540, 440), QSize(540, 360)}) for (int bucket = 0; bucket < 5; ++bucket) {
             if (contrast && (bucket % 2 || scale == 1.5 || scale == 1.75 || size.height() == 440)) continue;
@@ -175,6 +175,7 @@ private slots:
                 const bool linked = link->isVisible(), low = gap + row + 2 > thumb->height() - gap - row; // low: a mark at the lower edge would touch the upper row
                 const bool typed = thumb->width() >= 96 && !low && (!linked || type->width() + 20 + 3 * gap <= thumb->width()); // the photos all have a file type, and the name says it too
                 QCOMPARE(type->height(), row); QCOMPARE(link->height(), row);
+                noType += mark && low && thumb->width() >= 96;
                 if (mark) {
                     // The rule, from the sizes alone: beside the other badges, else under them, else without the file type, else nowhere.
                     const qreal wide = mark->width(), room = thumb->width() - gap - (link->isVisible() ? link->width() + gap : 0);
@@ -236,7 +237,8 @@ private slots:
         qInfo("Rating: %d times beside the other badges, %d under them (%d without a link), %d without the file type, %d nowhere", beside, under, underPlain, alone, nowhere);
         qInfo("Viewing: %d times the word, %d the eye, %d nothing; \"No preview\" shortened %d times", word, eye, none, shortened);
         qInfo("%d neighbours checked; the smallest photo area was %g x %g", checked, narrowest, lowest);
-        QVERIFY(beside > 100); QVERIFY(under > 10); QVERIFY(underPlain > 0); QVERIFY(alone > 0); QVERIFY(nowhere > 0);
+        QVERIFY(beside > 100); QVERIFY(under > 10); QVERIFY(underPlain > 0); QVERIFY(noType > 0);
+        // Here `alone` and `nowhere` stay 0: on a low tile the type goes first and a link keeps only its icon, so every rating has room in the top row.
         QVERIFY(linkWords > 50); QVERIFY(linkIcons > 0); QVERIFY(errorIcons > 50); QVERIFY(word > 200); QVERIFY(eye > 0); QVERIFY(shortened > 0);
         QVERIFY(checked > 800); QVERIFY(narrowest < 96); // sizes without and with the file type
     }

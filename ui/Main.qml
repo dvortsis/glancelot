@@ -1624,8 +1624,11 @@ ApplicationWindow {
             // E6: between the bars, which lie over the photo's pane. Where not all of it fits, the picture goes first, then the line
             // under the name, then the name. What to do stays. The sums leave out what they decide about, so there is no binding loop.
             readonly property var area: app.isDetached("preview") ? app.paneRect("preview") : app.workspace._clear
-            readonly property real spare: area.height - (emptyActions.visible ? emptyActions.implicitHeight + emptyActions.Layout.topMargin : 0)
-                - (emptyHint.visible ? emptyHint.implicitHeight + Theme.gapSm + spacing : 0) - (emptyTitle.visible ? emptyTitle.implicitHeight + spacing : 0) - (emptyReason.visible ? emptyReason.implicitHeight + spacing : 0)
+            readonly property bool low: area.height < 384 // less air, so that a small window shows more of it
+            readonly property real most: Math.max(0, area.height - 2 * Theme.gapXs)
+            readonly property real spare: most - (emptyActions.visible ? emptyActions.implicitHeight + emptyActions.Layout.topMargin : 0)
+                - (emptyHint.visible ? Math.ceil(emptyHint.implicitHeight) + emptyHint.Layout.topMargin + spacing : 0)
+                - (emptyTitle.visible ? Math.ceil(emptyTitle.implicitHeight) + spacing : 0) - (emptyReason.visible ? Math.ceil(emptyReason.implicitHeight) + spacing : 0)
             readonly property real nameHeight: Math.ceil(displayMetrics.height * 1.1) + Theme.gapSm + spacing
             readonly property real lineHeight: Math.ceil(titleMetrics.height * Math.ceil(lineMetrics.advanceWidth / Math.max(1, width))) + spacing
             readonly property bool showsName: !compactContent && mode === "welcome" && spare >= nameHeight
@@ -1662,7 +1665,7 @@ ApplicationWindow {
                 return Math.max(from, Math.min(pane.y + (pane.height - drawn) / 2, to)) - (height - drawn) / 2
             }
             spacing: Theme.gapSm
-            scale: implicitHeight <= area.height ? 1 : Math.max(0.5, (area.height - 2 * Theme.gapXs) / implicitHeight) // E4: large text in a small window
+            scale: implicitHeight <= most ? 1 : Math.max(0.5, most / implicitHeight) // E4: large text in a small window
             // Not over a photo: a folder that is lost has no list any more, and its photo stays on screen (RecoveryState says what is wrong).
             visible: !app.gridMode && !app.combinedMode && viewer.fileCount === 0 && !viewer.imageReady && !viewer.loading && !app.openFailed
             width: Math.max(0, Math.min(Math.round(440 * Math.max(1, Theme.textScale)), area.width - 2 * Theme.gapMd))
@@ -1721,7 +1724,7 @@ ApplicationWindow {
             }
             Image {
                 objectName: "emptyStatePicture"
-                readonly property int wanted: app.height < 480 ? 72 : 144
+                readonly property int wanted: emptyState.low ? 72 : 144
                 visible: emptyState.pictureRoom >= 72
                 Layout.alignment: Qt.AlignHCenter
                 Layout.preferredWidth: emptyState.pictureRoom >= wanted ? wanted : 72
@@ -1761,7 +1764,7 @@ ApplicationWindow {
             GridLayout {
                 id: emptyActions
                 Layout.alignment: Qt.AlignHCenter
-                Layout.topMargin: emptyState.compactContent ? 0 : Theme.gapLg
+                Layout.topMargin: emptyState.compactContent ? 0 : emptyState.low ? Theme.gapSm : Theme.gapLg
                 Layout.maximumWidth: emptyState.width
                 visible: emptyState.mode !== "quiet"
                 columns: !emptyOpen.wanted || emptyAction.implicitWidth + emptyOpen.implicitWidth + columnSpacing <= emptyState.width ? 2 : 1
@@ -1807,7 +1810,7 @@ ApplicationWindow {
                 textFormat: Text.PlainText
                 objectName: "emptyStateHint"
                 Layout.fillWidth: true
-                Layout.topMargin: Theme.gapSm
+                Layout.topMargin: emptyState.low ? 0 : Theme.gapSm
                 horizontalAlignment: Text.AlignHCenter
                 visible: !emptyState.compactContent && (emptyState.unavailable || emptyState.mode === "welcome")
                 // The last tab left has no other tabs to reassure about.

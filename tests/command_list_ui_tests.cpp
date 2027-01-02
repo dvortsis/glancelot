@@ -369,6 +369,10 @@ private slots:
             if (!QTest::qWaitFor([&] { return problem().isEmpty(); }, kWait)) problems << QString("%1 px at %2%: ").arg(size.width()).arg(int(scale * 100)) + problem();
             if (!QTest::qWaitFor([&] { return markedRowInView(h); }, kWait)) problems << QString("%1 px at %2%: out of view").arg(size.width()).arg(int(scale * 100));
             shot(h, QString("long-%1-%2").arg(size.width()).arg(int(scale * 100)));
+            // Tab goes on to its shortcut. Where that is under the name, it comes into view with the keyboard.
+            press(h, Qt::Key_Tab); press(h, Qt::Key_Tab);
+            auto* shortcut = named(h.window, "shortcutRecorder-reference-pin");
+            if (!QTest::qWaitFor([&] { return shortcut && shortcut->hasActiveFocus() && inside(shortcut, scroller(h)); }, kWait)) problems << QString("%1 px at %2%: the shortcut is out of view").arg(size.width()).arg(int(scale * 100));
             press(h, Qt::Key_Escape); QVERIFY(closed(h));
         }
         h.viewer.setTextScale(1.0);

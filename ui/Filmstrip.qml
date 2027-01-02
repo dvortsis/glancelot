@@ -126,7 +126,9 @@ Rectangle {
             y: 3
             height: strip.vertical ? (strip.compact ? 68 : 84) : ListView.view.height - 6
             padding: 2
-            focusPolicy: Qt.ClickFocus // the way in with Tab is filmstripEntry. Left and Right open the next photo, and the focus follows
+            // The way in with Tab is filmstripEntry, and Left and Right open the next photo with the focus. Only an item that Tab can reach
+            // passes the key on from its own place, so the one that has the keys is such an item.
+            focusPolicy: activeFocus ? Qt.StrongFocus : Qt.ClickFocus
             readonly property bool chosen: strip.isMarked(path)
             Accessible.name: shownName + (isCurrent ? qsTr(", current photo") : "") + (chosen ? qsTr(", selected to compare") : "")
             readonly property bool previewFailed: thumb.status === Image.Error

@@ -296,7 +296,7 @@ Item {
         readonly property bool inBar: bar.shown && bar.y - height - Theme.gapSm < bar.area.y && placeInBar >= 3 * Theme.textSmall
         readonly property int padding: inBar ? Theme.gapXs : Theme.gapMd
         width: inBar ? placeInBar : Math.min(feedbackText.implicitWidth + 2 * padding, bar.area.width - 2 * Theme.gapMd)
-        height: feedbackText.implicitHeight + 2 * Theme.gapXs
+        height: Math.ceil(feedbackLine.height) + 2 * Theme.gapXs // not from the label: its text depends on whether this is in the bar
         x: !inBar ? (bar.width - width) / 2 : flow.x + (overCount >= besideButtons ? stepRow.x + countLabel.x : bar.host.rtl ? 0 : flow.width - width)
         y: inBar ? flow.y + stepRow.y + (stepRow.height - height) / 2 : bar.shown ? -height - Theme.gapSm : bar.height - height
         visible: opacity > 0 && !comparing // it doesn't fade out over the compared photos
@@ -314,8 +314,9 @@ Item {
             textFormat: Text.PlainText
             elide: Text.ElideMiddle
             readonly property string named: bar.host.fillText(qsTr("%1: %2"), [bar.host.shownName(feedback.path), feedback.text])
+            FontMetrics { id: feedbackLine; font: feedbackText.font }
             TextMetrics { id: namedRoom; font: feedbackText.font; text: feedbackText.named }
-            text: feedback.elsewhere && !(feedback.inBar && namedRoom.advanceWidth > feedback.width - 2 * feedback.padding) ? named : feedback.text
+            text: feedback.elsewhere && !(feedback.inBar && namedRoom.advanceWidth > feedback.placeInBar - 2 * Theme.gapXs) ? named : feedback.text
             color: Theme.text
             font.pixelSize: Theme.textSmall
         }

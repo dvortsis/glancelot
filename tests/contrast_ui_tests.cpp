@@ -492,9 +492,17 @@ private slots:
         if (list) {
             QVERIFY(QMetaObject::invokeMethod(h->object("settingsDialog"), "openSection", Q_ARG(QVariant, QStringLiteral("browsing")), Q_ARG(QVariant, false)));
             QTRY_VERIFY_WITH_TIMEOUT(h->object("settingsDialog")->property("opened").toBool() && item(menu), kWait);
+            // The dialog gives the focus to the button of the section a moment later.
+            QTRY_VERIFY_WITH_TIMEOUT(h->window->activeFocusItem() && h->window->activeFocusItem()->property("text").toString() == "Browsing", kWait);
             item(menu)->forceActiveFocus(Qt::TabFocusReason);
+            QVERIFY(item(menu)->hasActiveFocus());
             QTest::keyClick(h->window, Qt::Key_Space);
         } else if (menu == "folderRowMenu") h->object("folderRowMenu")->setProperty("path", files.path()); // its rows need a folder
+        if (menu == "gridContextMenu") { // its rows are on only while the grid has the keys, and the test before left it
+            showGrid(); if (QTest::currentTestFailed()) return;
+            QMetaObject::invokeMethod(item("photoGrid"), "focusGrid");
+            QTRY_COMPARE_WITH_TIMEOUT(h->window->property("focusRegion").toString(), QString("grid"), kWait);
+        }
         if (!list) QVERIFY(QMetaObject::invokeMethod(h->object(menu.toUtf8().constData()), "open"));
         QObject* popup = list ? item(menu)->property("popup").value<QObject*>() : h->object(menu.toUtf8().constData());
         QVERIFY(popup);

@@ -8,8 +8,15 @@ ComboBox {
     id: control
     implicitHeight: Theme.controlHeight
     // As wide as its longest choice, so the width stays the same whatever is chosen and the list, which has a check in front, cuts none.
-    implicitContentWidthPolicy: ComboBox.WidestText
-    implicitWidth: Math.min(440, Math.max(176, implicitContentWidth + leftPadding + rightPadding + Theme.gapSm))
+    // Measured here: with a label for its text, ComboBox.WidestText left the box at its least width (Qt 6.8.3).
+    readonly property real widestChoice: {
+        void [choiceMetrics.font, model] // measured again when one of them changes
+        let widest = choiceMetrics.advanceWidth(displayText)
+        for (let i = 0; i < count; ++i) widest = Math.max(widest, choiceMetrics.advanceWidth(textAt(i)))
+        return Math.ceil(widest)
+    }
+    FontMetrics { id: choiceMetrics; font: control.font }
+    implicitWidth: Math.min(440, Math.max(176, widestChoice + leftPadding + rightPadding + Theme.gapSm))
     leftPadding: Theme.gapMd
     rightPadding: Theme.gapSm + Theme.iconSize + Theme.gapSm
     font.pixelSize: Theme.textBody

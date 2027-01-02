@@ -929,8 +929,11 @@ UiDialog {
                                 // The message takes its place a moment later than it is told. Only for the row that the keyboard is on, so that
                                 // a page which the person has moved on stays there.
                                 onHeightChanged: if (shortcut.activeFocus || (choice.item && choice.item.focusedAnswer)) Qt.callLater(revealNews)
+                                readonly property real boxWidth: Math.round(168 * (1 + Math.max(0, Theme.textScale - 1) / 2))
+                                // Large text in a narrow window: the shortcut goes under the name, or the name would be a column of single words.
+                                readonly property bool stacked: width > 0 && width - boxWidth - columnSpacing < 150 * Theme.textScale
                                 width: commandRows.width
-                                columns: 2
+                                columns: stacked ? 1 : 2
                                 columnSpacing: Theme.gapSm
                                 rowSpacing: Theme.gapXs
                                 visible: command !== null
@@ -987,11 +990,12 @@ UiDialog {
                                 ShortcutRecorder {
                                     id: shortcut
                                     objectName: "shortcutRecorder-" + commandRow.commandId
-                                    Layout.preferredWidth: Math.round(168 * (1 + Math.max(0, Theme.textScale - 1) / 2))
+                                    Layout.preferredWidth: commandRow.boxWidth
                                     commandId: commandRow.commandId
                                     commandLabel: commandRow.label
                                     binding: commandRow.command ? commandRow.command.binding : ""
                                     onActiveFocusChanged: if (activeFocus) commandRow.follow()
+                                    onVisualFocusChanged: if (visualFocus && commandRow.stacked) Qt.callLater(commandRow.settings.revealItem, shortcut) // not for a press: it would miss its release
                                     onRecordingChanged: if (recording) commandRow.settings.tellBinding(commandRow.commandId, "", false)
                                     // Saved after these handlers return, because saving changes the command list this row reads.
                                     onCommitted: sequence => Qt.callLater(commandRow.settings.saveBinding, commandRow.commandId, commandRow.label, sequence)
@@ -1008,7 +1012,7 @@ UiDialog {
                                         recorder: shortcut
                                         onFocusedAnswerChanged: if (focusedAnswer) commandRow.settings.revealItem(focusedAnswer)
                                     }
-                                    Layout.columnSpan: 2
+                                    Layout.columnSpan: commandRow.columns
                                     Layout.fillWidth: true
                                     Layout.preferredWidth: 0 // its text must not widen the columns
                                     Layout.leftMargin: Theme.gapMd // under the name of the command
@@ -1019,7 +1023,7 @@ UiDialog {
                                     visible: commandRow.commandId !== "" && commandRow.settings.bindingAt === commandRow.commandId && text.length > 0 && shortcut.wanted === ""
                                     text: commandRow.settings.bindingMessage
                                     color: commandRow.settings.bindingFailed ? Theme.danger : Theme.text
-                                    Layout.columnSpan: 2
+                                    Layout.columnSpan: commandRow.columns
                                     Layout.preferredWidth: 0
                                     Layout.leftMargin: Theme.gapMd
                                 }

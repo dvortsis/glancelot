@@ -15,7 +15,7 @@ ColumnLayout {
     property string failedLink: ""
     property bool detailsCopied: false
     property bool addressCopied: false
-    // Narrow for the text size: the second text of a link goes under the first.
+    // Narrow for the text size: the second text of a link goes under the first, from the edge, so that no address breaks.
     readonly property bool narrow: width < 420 * Theme.textScale
     // What the settings search finds: a label and other words for it. Short lists, because the search also matches letters in order.
     readonly property var searchable: ({
@@ -117,7 +117,8 @@ ColumnLayout {
                 wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                 horizontalAlignment: page.narrow ? Text.AlignLeft : Text.AlignRight
                 Layout.row: page.narrow ? 1 : 0
-                Layout.column: page.narrow ? 1 : 2
+                Layout.column: page.narrow ? 0 : 2
+                Layout.columnSpan: page.narrow ? 2 : 1
                 Layout.fillWidth: page.narrow
                 Layout.maximumWidth: page.narrow ? -1 : page.width / 2
                 Layout.alignment: Qt.AlignVCenter

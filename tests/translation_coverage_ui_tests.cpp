@@ -418,6 +418,7 @@ private slots:
         QStringList photos;for(const auto* name:{"a1.png","a2.png"}){photos<<folder.filePath(name);QVERIFY(picture.save(photos.last()));}
         QFile other(folder.filePath("b1.txt"));QVERIFY(other.open(QIODevice::WriteOnly)&&other.write("words")==5);other.close();
         Harness h("dark",{1280,800});QVERIFY(h.window);QTRY_VERIFY_WITH_TIMEOUT(h.window->isExposed(),10000);
+        QObject::connect(&h.viewer,&ViewerController::stateChanged,&h.filmstrip,[&]{h.filmstrip.sync(h.viewer.snapshot());}); // as app/main.cpp does
         h.viewer.setFilmstripVisible(true);h.viewer.setTreePinned(true);h.viewer.setTreeVisible(true);
         h.viewer.open(photos.first());QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageReady()&&h.viewer.fileCount()==2,15000);
         QStringList data=commandLabels(h.viewer);data<<"Glancelot"<<"a1.png"<<"a2.png"<<"b1.txt"<<"inner"<<media.path()<<QDir::toNativeSeparators(media.path())<<h.viewer.status();
@@ -430,7 +431,10 @@ private slots:
         const auto panel=[&](const char* name){return h.window->findChild<QQuickItem*>(name);};
         QStringList found;
         QVERIFY(panel("folderTree")&&panel("filmstrip")&&panel("photoGrid"));
-        QTRY_VERIFY2_WITH_TIMEOUT(panel("folderTree")->isVisible()&&panel("filmstrip")->isVisible()&&(found=whole(panel("folderTree"),"folder-panel")+whole(panel("filmstrip"),"filmstrip")).isEmpty(),qPrintable(found.join('\n')),10000);
+        QTRY_COMPARE_WITH_TIMEOUT(h.filmstrip.count(),2,10000);
+        const auto awake=[&]{QMetaObject::invokeMethod(h.window,"wakeHud");return panel("folderTree")->isVisible()&&panel("filmstrip")->isVisible();}; // the strip hides with the bars
+        QTRY_VERIFY_WITH_TIMEOUT(awake(),10000);
+        QTRY_VERIFY2_WITH_TIMEOUT(awake()&&(found=whole(panel("folderTree"),"folder-panel")+whole(panel("filmstrip"),"filmstrip")).isEmpty(),qPrintable(found.join('\n')),10000);
         h.window->setProperty("gridMode",true);QTRY_VERIFY_WITH_TIMEOUT(h.grid.count()==4,10000);
         h.grid.setFilter("a",true);h.grid.selectAll();
         QTRY_VERIFY2_WITH_TIMEOUT(h.grid.count()==2&&(found=whole(panel("photoGrid"),"grid-filtered")).isEmpty(),qPrintable(found.join('\n')),10000);
