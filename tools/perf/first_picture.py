@@ -50,15 +50,17 @@ def remove(work, name):
 
 def take_back(source, patch):
     """Applies the patch to a copied source, which is no Git repository. The container has no Git, and Windows no patch."""
-    names = set(re.findall(r"^(?:---|\+\+\+) [ab]/(.+?)\r?$", patch.read_text(encoding="utf-8"), re.M))
-    for name in names:  # a checkout on Windows can have other line ends than the patch
+    # A checkout on Windows can give the patch and the source other line ends, and neither tool would match them.
+    plain = source.parent / "without.patch"
+    plain.write_bytes(patch.read_bytes().replace(b"\r\n", b"\n"))
+    for name in set(re.findall(r"^(?:---|\+\+\+) [ab]/(.+)$", plain.read_bytes().decode("utf-8"), re.M)):
         path = source / name
         if path.resolve().is_relative_to(source) and path.is_file():
             path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n"))
     if shutil.which("git"):
-        command = ["git", "apply", "--whitespace=nowarn", patch]
+        command = ["git", "apply", "--whitespace=nowarn", plain]
     else:
-        command = ["patch", "-p1", "--batch", "--forward", "-i", patch]
+        command = ["patch", "-p1", "--batch", "--forward", "-i", plain]
     run(command, source.parent / "patch.txt", cwd=source, env=os.environ | {"GIT_CEILING_DIRECTORIES": source.parent.as_posix()})
 
 
