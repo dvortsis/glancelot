@@ -124,6 +124,24 @@ private slots:
         QVERIFY(one.before); QCOMPARE(one.before->labelText, first.before->labelText); QCOMPARE(one.before->starsBeforeReject, 4); QVERIFY(one.before->flag == xmp::Flag::Reject);
         QCOMPARE(two.photo, second.photo); QVERIFY(!two.seen.known && !two.before); QVERIFY(two.edit.flag == xmp::Flag::None && two.edit.label && two.edit.label->isEmpty() && !two.edit.stars);
     }
+    // What an earlier version wrote is still read, and written the same way (docs/RELEASING.md, "Files that a later version reads").
+    void theFormatStays() {
+#ifdef Q_OS_WIN
+        const QByteArray folder = "C:/made-up/";
+#else
+        const QByteArray folder = "/made-up/";
+#endif
+        const QByteArray bytes = sealed("{\"folders\":[\"" + folder + "\"],\"left\":2,\"marks\":[{\"at\":1700000000000,\"before\":[3,0,1,\"Red\"],"
+                                        "\"file\":[\"18446744073709551615\",\"2\",\"3\",\"4\",\"-5\",\"6\",true],\"flag\":2,\"folder\":0,\"label\":\"Blue\",\"name\":\"a.jpg\",\"stars\":5}]}");
+        const auto found = kept_marks::decode(bytes);
+        QVERIFY(found); QCOMPARE(found->left, 2); QCOMPARE(found->marks.size(), std::size_t(1));
+        const Mark& one = found->marks[0];
+        QCOMPARE(one.photo, QString::fromUtf8(folder + "a.jpg")); QCOMPARE(one.at, kThen);
+        QVERIFY(one.edit.stars == 5 && one.edit.flag == xmp::Flag::Reject && one.edit.label == QString("Blue"));
+        QVERIFY(one.before && one.before->stars == 3 && one.before->flag == xmp::Flag::Pick && one.before->labelText == "Red");
+        QVERIFY((one.seen == SeenFile{{~std::uint64_t(0), 2}, 3, 4, -5, 6, false, true, true}));
+        QCOMPARE(kept_marks::encode(*found), bytes);
+    }
     void whatIsDamagedIsNotUsed_data() {
         QTest::addColumn<QByteArray>("bytes"); QTest::addColumn<bool>("good");
         const QString folder = QDir::tempPath() + "/";
