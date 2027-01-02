@@ -22,6 +22,7 @@
 #include "culling_controller.hpp"
 #include "directory_scan.hpp"
 #include "kept_marks.hpp"
+#include "main_thread_warnings.hpp"
 #include "meta_roles_test_support.hpp"
 #include "mutation_journal.hpp"
 #include "sidecar_service.hpp"
@@ -182,7 +183,7 @@ struct Rig {
 class KeptMarksTests final : public QObject {
     Q_OBJECT
 private slots:
-    void init() { QTest::failOnWarning(QRegularExpression("QThread|QThreadPool|QObject::")); }
+    void init() { failOnMainThreadWarning(QRegularExpression("QThread|QThreadPool|QObject::")); }
 
     void whatIsKeptComesBack() {
         QTemporaryDir temp;
