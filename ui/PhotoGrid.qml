@@ -349,7 +349,14 @@ Rectangle {
         if (!menuChoice && awaitsPhoto()) { host.nothingToTake(); return }
         const path = fileGrid.pathAt(row), kind = fileGrid.kindAt(row)
         if (kind === "folder") { enterFolder(path); return }
-        if (kind === "image") { if (viewer.isCurrentImage(path)) viewer.trigger("download-photo"); else viewer.open(path); itemActivated(path); return }
+        if (kind === "image") {
+            // CLOUD-FILES: a photo that shows, or that is being downloaded, goes on. One that is only offered is downloaded at once, and one that failed is read again.
+            const isOpen = viewer.isOpenPhoto(path)
+            if (!isOpen || (viewer.loading && !host.fetching)) viewer.open(path)
+            else if (!viewer.loading && !viewer.imageReady) viewer.preview(path, true)
+            itemActivated(path)
+            return
+        }
         // Unsupported files are never decoded, previewed or launched.
         const name = path.slice(path.lastIndexOf("/") + 1)
         // The name goes in last, because it can hold a "%1" of its own.

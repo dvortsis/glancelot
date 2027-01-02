@@ -24,7 +24,7 @@ class Batch26JoinTests final : public QObject, private CullingWindow {
         return QTest::qWaitFor([&] { return h->viewer.isCurrentImage(path) && h->viewer.imageReady() && !h->viewer.loading() && !h->viewer.navigating() && !h->viewer.directoryPending(); }, kWait);
     }
     bool offers(const QString& path) const {
-        return QTest::qWaitFor([&] { return h->viewer.isCurrentImage(path) && !h->viewer.imageReady() && !h->viewer.loading() && !h->viewer.navigating() && h->viewer.status().contains("only online"); }, kWait);
+        return QTest::qWaitFor([&] { return h->viewer.isOpenPhoto(path) && !h->viewer.imageReady() && !h->viewer.loading() && !h->viewer.navigating() && h->viewer.status().contains("only online"); }, kWait);
     }
 #define VERIFY_SHOWS(path) QVERIFY2(shows(path), qPrintable(now()))
 #define VERIFY_OFFERS(path) QVERIFY2(offers(path), qPrintable(now()))
@@ -151,7 +151,7 @@ private slots:
     void aNewNameIsNoWish() {
         QFETCH(bool, wanted);
         QVERIFY(goesOnline(2));
-        if (wanted) { files.mode("hold"); h->viewer.next(); QTRY_VERIFY2_WITH_TIMEOUT(h->viewer.isCurrentImage(files.path(2)) && files.fetching(), qPrintable(now()), kWait); }
+        if (wanted) { files.mode("hold"); h->viewer.next(); QTRY_VERIFY2_WITH_TIMEOUT(h->viewer.isOpenPhoto(files.path(2)) && files.fetching(), qPrintable(now()), kWait); }
         else { h->viewer.preview(files.path(2), false); VERIFY_OFFERS(files.path(2)); }
         const QString other = files.media.filePath("p2b.png"); QVERIFY(cloud_test::put(files.control.filePath("p2b.png.online"), "1"));
         QVERIFY(files.media.isValid() && QFile::rename(files.path(2), other));

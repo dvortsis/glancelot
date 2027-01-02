@@ -3074,7 +3074,8 @@ QString ViewerController::status() const{return !d->safeMode?d->status:d->status
 bool ViewerController::loading() const{return d->loading;}
 bool ViewerController::imageReady() const{return d->imageReady;}
 bool ViewerController::navigating() const{return d->recoveryUx.moving()||d->navigationBusy||d->navigationSettling||d->pendingNavigation.has_value()||!d->navigationIntents.empty();}
-bool ViewerController::isCurrentImage(const QString& path) const {
+bool ViewerController::isCurrentImage(const QString& path) const { return d->imageReady&&isOpenPhoto(path); }
+bool ViewerController::isOpenPhoto(const QString& path) const {
     auto key=[](const QString& value){
         auto clean=QDir::cleanPath(QDir::fromNativeSeparators(value));
 #ifdef Q_OS_WIN
@@ -3082,7 +3083,7 @@ bool ViewerController::isCurrentImage(const QString& path) const {
 #endif
         return clean;
     };
-    return d->imageReady && key(path)==key(d->path);
+    return !d->path.isEmpty()&&key(path)==key(d->path);
 }
 int ViewerController::currentIndex() const{return d->nav.snapshot().row+1;}
 int ViewerController::fileCount() const{return int(d->nav.snapshot().files.size());}
@@ -3262,7 +3263,7 @@ void ViewerController::open(const QString& value){
     if(!fromNavigation||!d->standsAt(path))d->scan(path,d->generation);
 }
 void ViewerController::preview(const QString& file,bool wanted){
-    if(d->offered==d->generation&&!d->recoveryUx.moving()&&isCurrentImage(file)){if(wanted)d->wantContent();return;}
+    if(d->offered==d->generation&&!d->recoveryUx.moving()&&isOpenPhoto(file)){if(wanted)d->wantContent();return;}
     d->nextWish=wanted?Private::Wish::Stay:Private::Wish::None;
     open(file);
 }

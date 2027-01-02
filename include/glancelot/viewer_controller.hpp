@@ -107,6 +107,8 @@ public:
     bool imageReady() const; bool navigating() const;
     // Pure path comparison, including Windows separators/case; never stats the filesystem.
     Q_INVOKABLE bool isCurrentImage(const QString& path) const;
+    // The photo that is open, whether or not it shows: also while it loads, when it failed, and when it is only offered (CLOUD-FILES).
+    Q_INVOKABLE bool isOpenPhoto(const QString& path) const;
     bool loading() const; int currentIndex() const; int fileCount() const;
     int imageWidth() const; int imageHeight() const;
     glancelot::PhotoImage photo() const;
