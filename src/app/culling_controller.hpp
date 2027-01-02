@@ -150,14 +150,16 @@ public:
     // reliably whether the person chose to stay. A second question is answered like the first. If marks fail after a no, the answer stays
     // no, until the person has closed the notice about them or they are made up for.
     Q_INVOKABLE bool holdSessionEnd();
-    // MARKS-AT-FORCED-EXIT. Without the first one, nothing is kept and nothing offered. When the app closes, all marks that aren't saved go to
-    // a file in this folder before the last writes begin, and what those have saved is taken out again. It reads what is there at once.
+    // MARKS-AT-FORCED-EXIT. Without the first one, nothing is kept and nothing offered. Marks that fail go to a file in this folder, where
+    // other windows see them. When the app closes, all marks that aren't saved are in it before the last writes begin, and what those have
+    // saved is taken out again. It reads what is there at once.
     void keepIn(const QString& folder);
     void setSeen(std::function<SeenFiles()> seen);  // which files the person sees now, by path; asked at each mark
     Q_INVOKABLE void keepUnsaved();                 // now, and not only when the app closes
     // Saves the marks that an earlier run kept. The last mark that a photo got wins, so one is left out if its sidecar has been changed since.
-    // One stays kept if nobody can tell that, or if its photo isn't there, may be another one, or can't be read. notice() says so. And a mark
-    // that is given in this run ends the older kept one of its photo at once.
+    // One stays kept if nobody can tell that, as when the photo itself was changed or another window has an unsaved mark, or if its photo isn't
+    // there, may be another one, or can't be read. notice() says so. And a mark that is given in this run ends the older kept one of its photo
+    // at once.
     Q_INVOKABLE void saveKept();
     Q_INVOKABLE void discardKept();                 // for good
     bool unsavedKept() const; bool keptOffered() const; QString keptText() const; bool keptOne() const; QString keptDamaged() const;

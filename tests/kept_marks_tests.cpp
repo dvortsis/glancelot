@@ -3,10 +3,14 @@
 #include <QtTest>
 #include <QCryptographicHash>
 #include <QScopeGuard>
+#include <QSemaphore>
 #include <QTemporaryDir>
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <filesystem>
 #include <functional>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -36,11 +40,28 @@ constexpr qint64 kThen = 1700000000000;
 
 QByteArray contentOf(const QString& path) { QFile f(path); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("<missing>"); }
 QByteArray photoBytes() { return jpeg(QSize(9, 9), exifSegment(Exif{})); }
+QByteArray photoWith(int rating) { Exif exif; exif.rating = rating; return jpeg(QSize(9, 9), exifSegment(exif)); } // always the same size
+// As a program does that writes into the photo itself. `timeStays`: it sets the time back to what it was.
+bool rewrite(const QString& photo, const QByteArray& bytes, bool timeStays) {
+    const std::filesystem::path path = directory_scan::nativePath(photo);
+    std::error_code error;
+    const auto was = std::filesystem::last_write_time(path, error);
+    if (error || !writeBytes(photo, bytes)) return false;
+    std::filesystem::last_write_time(path, timeStays ? was : was + std::chrono::minutes(1), error);
+    return !error;
+}
 SeenFile seenNow(const QString& path) {
     std::error_code error;
     const auto target = detail::readTarget(directory_scan::nativePath(path), error);
     return target ? detail::seenOf(*target) : SeenFile{};
 }
+SeenFile seenInListing(const QString& path) { // a row that is known only from the listing of its folder
+    const SeenFile now = seenNow(path);
+    SeenFile row;
+    row.modified = now.modified; row.bytes = now.bytes; row.known = now.known;
+    return row;
+}
+std::optional<int> nothingInside(const QString&, std::stop_token) { return kept_marks::kNoRating; }
 xmp::Edit stars(int count) { xmp::Edit edit; edit.stars = count; return edit; }
 xmp::Edit flag(xmp::Flag flag) { xmp::Edit edit; edit.flag = flag; return edit; }
 xmp::Edit label(const QString& text) { xmp::Edit edit; edit.label = text; return edit; }
@@ -77,6 +98,7 @@ struct Rig {
     QString shown;                              // the photo on the canvas
     std::function<void()> beforeRead;           // on the service's reading thread; set before start()
     std::function<void()> atOnce;               // what the person does before the kept marks have been read
+    std::function<SeenFile(const QString&)> seenBy = seenNow; // what the window knows of a photo's file
 
     Rig() { QDir().mkpath(temp.filePath("photos")); QDir().mkpath(config()); qputenv("GLANCELOT_CONFIG_DIR", config().toUtf8()); }
     ~Rig() {
@@ -93,18 +115,21 @@ struct Rig {
         mutation_journal::install(nullptr);
         if (works) mutation_journal::install(mutation_journal::adapt(OperationJournal::open(temp.filePath("journal"), nullptr), temp.filePath("journal")));
     }
-    void start(int closeMs = 60000) {
-        culling.reset(); service.reset();
-        notices.clear(); checkingShown = false; shown.clear();
+    void openWindow(std::unique_ptr<SidecarService>& service, std::unique_ptr<CullingController>& culling, int closeMs = 60000) {
         sidecar::Options options{QStringLiteral(GLANCELOT_DECODER_PATH), 60000, 60000, 0, 30000, closeMs};
         options.beforeReadForTesting = beforeRead;
         service = std::make_unique<SidecarService>(nullptr, options);
         culling = std::make_unique<CullingController>(*service, CullingController::Viewer{
             [this] { return shown; }, [this] { return shown; }, [] { return true; }, [] {}, [this] { return temp.filePath("photos"); },
             [this]() -> const std::vector<std::filesystem::path>& { return none; }, [](const QString&) { return true; }});
-        QObject::connect(culling.get(), &CullingController::notice, culling.get(), [this](const QString& text, bool) { if (text == kChecking) checkingShown = true; else notices << text; });
         culling->setPaceForTesting({2, 2, 2});
-        culling->setSeen([] { return SeenFiles(seenNow); });
+        culling->setSeen([this] { return SeenFiles(seenBy); });
+    }
+    void start(int closeMs = 60000) {
+        culling.reset(); service.reset();
+        notices.clear(); checkingShown = false; shown.clear();
+        openWindow(service, culling, closeMs);
+        QObject::connect(culling.get(), &CullingController::notice, culling.get(), [this](const QString& text, bool) { if (text == kChecking) checkingShown = true; else notices << text; });
         QSignalSpy read(culling.get(), &CullingController::keptChanged);
         culling->keepIn(config());
         if (atOnce) atOnce();
@@ -164,16 +189,18 @@ private slots:
         all.left = 7;
         Mark first = mark(temp.filePath("a/one.jpg"), stars(3));
         first.seen = {{~std::uint64_t(0), 1}, 2, 3, -4, 5, false, true, true};
-        first.before = Before{4, xmp::Flag::Reject, QString::fromUtf8("Grün \" \\")};
+        first.before = Before{4, xmp::Flag::Reject, QString::fromUtf8("Grün \" \\"), -1};
+        first.clock = kThen - 5000;
         Mark second = mark(temp.filePath("b/two %1.jpg"), flag(xmp::Flag::None), kThen + 1);
         second.edit.label = QString();
         second.before.label = QString();                                 // known, and there was none. Nobody knew the others
+        second.before.inside = kept_marks::kNoRating;
         all.marks = {first, second};
         const auto back = kept_marks::decode(kept_marks::encode(all));
         QVERIFY(back); QCOMPARE(back->marks.size(), std::size_t(2)); QCOMPARE(back->left, 7);
         const Mark& one = back->marks[0]; const Mark& two = back->marks[1];
         QCOMPARE(one.photo, first.photo); QCOMPARE(one.at, kThen); QVERIFY(one.seen == first.seen); QVERIFY(one.edit.stars == 3 && !one.edit.flag && !one.edit.label);
-        QVERIFY(one.before == first.before);
+        QVERIFY(one.before == first.before); QCOMPARE(one.clock, kThen - 5000); QCOMPARE(two.clock, qint64(0)); QVERIFY(two.before == second.before);
         QCOMPARE(two.photo, second.photo); QVERIFY(!two.seen.known && two.before.label && two.before.label->isEmpty() && !two.before.stars && !two.before.flag); QVERIFY(two.edit.flag == xmp::Flag::None && two.edit.label && two.edit.label->isEmpty() && !two.edit.stars);
     }
     // What an earlier version wrote is still read, and written the same way (docs/RELEASING.md, "Files that a later version reads").
@@ -183,14 +210,14 @@ private slots:
 #else
         const QByteArray folder = "/made-up/";
 #endif
-        const QByteArray bytes = sealed("{\"folders\":[\"" + folder + "\"],\"left\":2,\"marks\":[{\"at\":1700000000000,\"before\":{\"flag\":1,\"label\":\"Red\",\"stars\":3},"
-                                        "\"file\":[\"18446744073709551615\",\"2\",\"3\",\"4\",\"-5\",\"6\",true],\"flag\":2,\"folder\":0,\"label\":\"Blue\",\"name\":\"a.jpg\",\"stars\":5}]}");
+        const QByteArray bytes = sealed("{\"folders\":[\"" + folder + "\"],\"left\":2,\"marks\":[{\"at\":1700000000000,\"before\":{\"flag\":1,\"inside\":7,\"label\":\"Red\",\"stars\":3},"
+                                        "\"clock\":1699990000000,\"file\":[\"18446744073709551615\",\"2\",\"3\",\"4\",\"-5\",\"6\",true],\"flag\":2,\"folder\":0,\"label\":\"Blue\",\"name\":\"a.jpg\",\"stars\":5}]}");
         const auto found = kept_marks::decode(bytes);
         QVERIFY(found); QCOMPARE(found->left, 2); QCOMPARE(found->marks.size(), std::size_t(1));
         const Mark& one = found->marks[0];
         QCOMPARE(one.photo, QString::fromUtf8(folder + "a.jpg")); QCOMPARE(one.at, kThen);
         QVERIFY(one.edit.stars == 5 && one.edit.flag == xmp::Flag::Reject && one.edit.label == QString("Blue"));
-        QVERIFY((one.before == Before{3, xmp::Flag::Pick, QString("Red")}));
+        QVERIFY((one.before == Before{3, xmp::Flag::Pick, QString("Red"), 5})); QCOMPARE(one.clock, qint64(1699990000000));
         QVERIFY((one.seen == SeenFile{{~std::uint64_t(0), 2}, 3, 4, -5, 6, false, true, true}));
         QCOMPARE(kept_marks::encode(*found), bytes);
     }
@@ -230,6 +257,9 @@ private slots:
         QTest::newRow("fewer than none had no room") << with("\"left\":0", "\"left\":-1") << false;
         QTest::newRow("more had no room than can be") << with("\"left\":0", "\"left\":1e12") << false;
         QTest::newRow("six stars before") << sealed(body(folder, "a.jpg", "\"stars\":3,\"before\":{\"stars\":6}")) << false;
+        QTest::newRow("six stars inside before") << sealed(body(folder, "a.jpg", "\"stars\":3,\"before\":{\"inside\":8}")) << false;
+        QTest::newRow("no rating inside before") << sealed(body(folder, "a.jpg", "\"stars\":3,\"before\":{\"inside\":0}")) << true;
+        QTest::newRow("a clock before 1970") << sealed(body(folder, "a.jpg", "\"stars\":3,\"clock\":-1")) << false;
         QTest::newRow("numbers of the file that are none") << sealed(body(folder, "a.jpg", "\"stars\":3,\"file\":[\"1\",\"x\",\"1\",\"1\",\"1\",\"1\",false]")) << false;
     }
     void whatIsDamagedIsNotUsed() {
@@ -321,6 +351,10 @@ private slots:
         QTest::newRow("never read, and written since") << "unknown before" << "2" << "unsure, unsure, unsure";
         QTest::newRow("never read, and the clock was wrong") << "unknown before, old sidecar, later" << "2" << "unsure, unsure, unsure";
         QTest::newRow("never read, and older") << "unknown before, old sidecar" << "2" << "write stars3, write stars4, write Red";
+        // Another window can have written an older mark that late, and then the sidecar says nothing about the last one.
+        QTest::newRow("other stars right after the mark") << "right after" << "5" << "unsure, unsure, write Red";
+        QTest::newRow("other stars, and a late mark was saved since") << "late after" << "5" << "unsure, unsure, write Red";
+        QTest::newRow("other stars, and a late mark was saved before") << "late before" << "5" << "overruled, overruled, write Red";
         QTest::newRow("another photo") << "replaced" << "2" << "another, another, another";
         QTest::newRow("nobody knows which photo it was") << "never seen" << "2" << "another, another, another";
         QTest::newRow("the photo is gone") << "gone" << "2" << "gone, gone, gone";
@@ -336,6 +370,7 @@ private slots:
         for (Mark& one : marks) {
             if (what != "never seen") one.seen = seenNow(photo);
             if (!what.contains("unknown before")) one.before = Before{2, xmp::Flag::None, QString()};
+            if (what == "right after") one.at = QFileInfo(sidecar).lastModified().toMSecsSinceEpoch() - 1000;
             if (what.contains("later")) one.at = QDateTime::currentMSecsSinceEpoch() + 3600000;
         }
         if (what.contains("old sidecar")) {
@@ -356,7 +391,7 @@ private slots:
             else if (now.contains(' ')) { said.hasLabel = true; said.marks.labelText = now.section(' ', 1); said.marks.label = said.marks.labelText == "Red" ? xmp::Label::Red : xmp::Label::Blue; }
         }
         const auto answer = kept_marks::check(marks, [&](const QStringList& asked, std::stop_token) { return std::vector<sidecar::PhotoMarks>(std::size_t(asked.size()), said); },
-                                              [](const QString& path) { return path.section('.', 0, 0); }, {});
+                                              nothingInside, [](const QString& path) { return path.section('.', 0, 0); }, what == "late after" ? kThen + 1 : what == "late before" ? kThen - 1 : -1, {});
         QStringList is;
         for (const auto& one : answer.marks) {
             const char* const words[] = {"write", "saved", "overruled", "unsure", "another", "gone", "later"};
@@ -379,7 +414,7 @@ private slots:
         const auto ask = [&](int count) {
             said.marks.stars = count;
             return kept_marks::check(marks, [&](const QStringList& asked, std::stop_token) { return std::vector<sidecar::PhotoMarks>(std::size_t(asked.size()), said); },
-                                     [](const QString& path) { return path.section('.', 0, -2); }, {}).marks;
+                                     nothingInside, [](const QString& path) { return path.section('.', 0, -2); }, -1, {}).marks;
         };
         for (const int count : {0, 2}) for (const auto& one : ask(count)) QVERIFY(one.verdict == Verdict::Write);
         const auto done = ask(4);
@@ -399,7 +434,7 @@ private slots:
         said.known = true;
         const auto ask = [&](const std::vector<Mark>& marks) {
             return kept_marks::check(marks, [&](const QStringList& asked, std::stop_token) { return std::vector<sidecar::PhotoMarks>(std::size_t(asked.size()), said); },
-                                     [](const QString& path) { return path.section('.', 0, 0); }, {}).marks;
+                                     nothingInside, [](const QString& path) { return path.section('.', 0, 0); }, -1, {}).marks;
         };
         auto answer = ask({old, last});
         QVERIFY(answer[0].verdict == Verdict::Another && answer[1].verdict == Verdict::Write);
@@ -411,6 +446,69 @@ private slots:
         std::vector<Mark> kept{old, last};
         QVERIFY(kept_marks::endOlder(kept, {{directory_scan::keyFor(photo), seenNow(photo)}}, stars(1), kThen + 2));
         QCOMPARE(wordsOf(kept), QStringList({"IMG_0001.jpg: stars 5"}));
+    }
+    // A program can write a mark into the photo itself, and no sidecar tells of it. Only the rating can be read there.
+    void whatIsInsideThePhotoCounts_data() {
+        QTest::addColumn<QString>("key"); QTest::addColumn<bool>("timeStays"); QTest::addColumn<int>("was"); QTest::addColumn<int>("now"); QTest::addColumn<bool>("written");
+        constexpr int kUnknown = -9, kNone = kept_marks::kNoRating;
+        for (const bool timeStays : {true, false}) {
+            const char* const how = timeStays ? "the time stays" : "a new time";
+            for (const char* key : {"stars", "rejection"}) {
+                QTest::addRow("%s, another rating, %s", key, how) << key << timeStays << 1 << 2 << false;
+                QTest::addRow("%s, the rating was taken out, %s", key, how) << key << timeStays << 1 << kNone << false;
+                QTest::addRow("%s, the same rating, %s", key, how) << key << timeStays << 1 << 1 << true;
+                QTest::addRow("%s, none before and now, %s", key, how) << key << timeStays << kNone << kNone << true;
+                QTest::addRow("%s, nobody knew it before, %s", key, how) << key << timeStays << kUnknown << 1 << timeStays; // a backup or a new name does that as well
+                QTest::addRow("%s, it can't be read now, %s", key, how) << key << timeStays << 1 << kUnknown << timeStays;
+            }
+            for (const char* key : {"pick", "label"}) {
+                QTest::addRow("%s, the same rating, %s", key, how) << key << timeStays << 1 << 1 << timeStays;
+                QTest::addRow("%s, another rating, %s", key, how) << key << timeStays << 1 << 2 << false;
+            }
+        }
+    }
+    void whatIsInsideThePhotoCounts() {
+        QFETCH(QString, key); QFETCH(bool, timeStays); QFETCH(int, was); QFETCH(int, now); QFETCH(bool, written);
+        QTemporaryDir temp;
+        QVERIFY(QDir().mkpath(temp.filePath("photos")));
+        const QString photo = temp.filePath("photos/a.jpg");
+        QVERIFY(writeBytes(photo, photoBytes()));
+        Mark one = mark(photo, key == "stars" ? stars(3) : key == "rejection" ? flag(xmp::Flag::Reject) : key == "pick" ? flag(xmp::Flag::Pick) : label("Red"));
+        one.seen = seenNow(photo); one.before = Before{0, xmp::Flag::None, QString()};
+        if (was != -9) one.before.inside = was;
+        int asked = 0;
+        const auto ask = [&] {
+            return kept_marks::check({one}, [](const QStringList& paths, std::stop_token) { sidecar::PhotoMarks said{paths.value(0)}; said.known = true; return std::vector<sidecar::PhotoMarks>{said}; },
+                                     [&](const QString&, std::stop_token) { ++asked; return now == -9 ? std::optional<int>() : std::optional<int>(now); },
+                                     [](const QString& path) { return path.section('.', 0, 0); }, -1, {}).marks.front().verdict;
+        };
+        QVERIFY(ask() == Verdict::Write); QCOMPARE(asked, 0);            // nothing has happened to the photo, so nobody reads it
+        QVERIFY(rewrite(photo, photoBytes(), timeStays));
+        QTRY_VERIFY_WITH_TIMEOUT(rewrite(photo, photoBytes(), true) && seenNow(photo).changed != one.seen.changed, kWait); // a coarse clock
+        QVERIFY(detail::matchSeen(one.seen, seenNow(photo), [] { return detail::Numbers::Lasting; }) == detail::SeenMatch::Same);
+        QCOMPARE(int(ask()), int(written ? Verdict::Write : Verdict::Unsure)); QCOMPARE(asked, 1);
+    }
+    // Two windows have only the clock in common. Where it was set back between their marks, nobody knows which is the last one.
+    void aClockThatWasSetBackIsADoubt_data() {
+        QTest::addColumn<qint64>("apart"); QTest::addColumn<qint64>("moved"); QTest::addColumn<bool>("written");
+        QTest::newRow("the same clock") << qint64(1000) << qint64(0) << true;
+        QTest::newRow("it drifts a little") << qint64(1000) << qint64(-900) << true;
+        QTest::newRow("set back by an hour") << qint64(1000) << qint64(-3600000) << false;
+        QTest::newRow("set forward by an hour") << qint64(1000) << qint64(3600000) << false;
+        QTest::newRow("more time than that lies between them") << qint64(7200000) << qint64(-3600000) << true;
+    }
+    void aClockThatWasSetBackIsADoubt() {
+        QFETCH(qint64, apart); QFETCH(qint64, moved); QFETCH(bool, written);
+        QTemporaryDir temp;
+        const QString photo = temp.filePath("a.jpg");
+        QVERIFY(writeBytes(photo, photoBytes()));
+        std::vector<Mark> marks{mark(photo, stars(5)), mark(photo, stars(2), kThen + apart)};
+        for (Mark& one : marks) { one.seen = seenNow(photo); one.before = Before{0, xmp::Flag::None, QString()}; one.clock = kThen - 86400000; }
+        marks[1].clock += moved;
+        QCOMPARE(kept_marks::isAfter(marks[1], marks[0]), written); QVERIFY(!kept_marks::isAfter(marks[0], marks[1]));
+        const auto answer = kept_marks::check(marks, [](const QStringList& paths, std::stop_token) { sidecar::PhotoMarks said{paths.value(0)}; said.known = true; return std::vector<sidecar::PhotoMarks>{said}; },
+                                              nothingInside, [](const QString& path) { return path.section('.', 0, 0); }, -1, {});
+        for (const auto& one : answer.marks) QCOMPARE(int(one.verdict), int(written ? Verdict::Write : Verdict::Unsure));
     }
 
     // ---- the controller, from one start to the next
@@ -709,6 +807,150 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!rig.notices.isEmpty() && rig.isQuiet() && keptFiles(rig.config()).isEmpty(), kWait);
         QCOMPARE(rig.notices, QStringList({"The mark for p00.jpg is being saved."}));
         QCOMPARE(rig.written(rig.photos[0]), 5); QCOMPARE(rig.written(rig.photos[1]), 2);
+    }
+    // The photo has no sidecar. Since the kept mark, another program has written into the photo itself and left its size and time as they
+    // were. A rating that it changed is newer than the kept one, or nobody can tell. Then a key decides.
+    void anotherProgramRatesInsideThePhoto_data() { QTest::addColumn<int>("theirs"); QTest::newRow("another rating") << 2; QTest::newRow("the same rating") << 1; }
+    void anotherProgramRatesInsideThePhoto() {
+        QFETCH(int, theirs);
+        Rig rig;
+        rig.make(1); if (QTest::currentTestFailed()) return;
+        const QString photo = rig.photos[0];
+        QVERIFY(writeBytes(photo, photoWith(1)));
+        rig.start(); if (QTest::currentTestFailed()) return;
+        rig.look(photo); if (QTest::currentTestFailed()) return;
+        QTRY_COMPARE_WITH_TIMEOUT(rig.culling->marksOf(photo).value("rating").toInt(), 1, kWait);
+        QCOMPARE(rig.culling->mark("rate-5", {photo}), 1);
+        rig.quit(); if (QTest::currentTestFailed()) return;
+        const auto kept = rig.kept();
+        QCOMPARE(kept.size(), std::size_t(1)); QCOMPARE(kept[0].before.inside, std::optional<int>(1));
+        QTRY_VERIFY_WITH_TIMEOUT(rewrite(photo, photoWith(theirs), true) && seenNow(photo).changed != kept[0].seen.changed, kWait);
+        rig.install(true); rig.start(); if (QTest::currentTestFailed()) return;
+        rig.saveAndWait(); if (QTest::currentTestFailed()) return;
+        if (theirs == 1) {
+            QCOMPARE(rig.notices, QStringList({"The mark for p00.jpg is being saved."}));
+            QCOMPARE(rig.written(photo), 5);
+            return;
+        }
+        QVERIFY2(rig.notices[0].startsWith("Glancelot can't tell whether p00.jpg has been marked again since."), qPrintable(rig.notices[0]));
+        QVERIFY(rig.culling->keptOffered()); QVERIFY(!QFileInfo::exists(rig.file("p00.xmp")) && !QFileInfo::exists(rig.file("p00.jpg.xmp")));
+        QCOMPARE(rig.culling->mark("rate-3", {photo}), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.isQuiet() && !rig.culling->keptOffered() && keptFiles(rig.config()).isEmpty(), kWait);
+        QCOMPARE(rig.written(photo), 3);
+    }
+    // The grid knows the photo only from the listing, without a file number, and another program has changed it since. The key is the last
+    // mark all the same.
+    void aKeyCountsForAChangedRow_data() { QTest::addColumn<bool>("works"); QTest::newRow("it is saved") << true; QTest::newRow("it fails too") << false; }
+    void aKeyCountsForAChangedRow() {
+        QFETCH(bool, works);
+        Rig rig;
+        rig.make(1); if (QTest::currentTestFailed()) return;
+        const QString photo = rig.photos[0];
+        rig.seenBy = seenInListing;
+        rig.keepOne("rate-5", photo); if (QTest::currentTestFailed()) return;
+        QVERIFY(rewrite(photo, photoBytes() + "more", false));
+        rig.install(works); rig.start(); if (QTest::currentTestFailed()) return;
+        QVERIFY(rig.culling->keptOffered());
+        QCOMPARE(rig.culling->mark("rate-2", {photo}), 1);
+        QVERIFY(!rig.culling->keptOffered());
+        QTRY_VERIFY_WITH_TIMEOUT(rig.isQuiet(), kWait);
+        rig.quit(); if (QTest::currentTestFailed()) return;
+        QCOMPARE(wordsOf(rig.kept()), works ? QStringList() : QStringList({"p00.jpg: stars 2"}));
+    }
+    // At the key, the photo seemed to be another file than the one whose mark was kept. While the new mark is being written, the kept one waits.
+    void anOpenMarkOfTheSamePhotoCounts() {
+        QSemaphore gate{0};                                              // outlives the writes
+        Rig rig;
+        rig.make(1); if (QTest::currentTestFailed()) return;
+        const QString photo = rig.photos[0];
+        rig.keepOne("rate-5", photo); if (QTest::currentTestFailed()) return;
+        rig.seenBy = [](const QString& path) { SeenFile other = seenNow(path); ++other.identity.file; ++other.bytes; return other; };
+        rig.install(true); rig.start(); if (QTest::currentTestFailed()) return;
+        const auto release = qScopeGuard([&] { gate.release(1000); });
+        journal::detail::setHookForTesting([&gate](Point point, const QString&) { if (point == Point::IntentsDurable) gate.tryAcquire(1, 4 * kWait); return false; });
+        QCOMPARE(rig.culling->mark("rate-2", {photo}), 1);
+        QVERIFY(rig.culling->keptOffered());
+        rig.culling->saveKept();
+        QTRY_COMPARE_WITH_TIMEOUT(rig.notices.size(), 1, kWait);
+        QVERIFY2(rig.notices[0].startsWith("Glancelot can't tell whether p00.jpg has been marked again since."), qPrintable(rig.notices[0]));
+        gate.release(1000);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.isQuiet(), kWait);
+        QCOMPARE(rig.says(photo), QString("2 none -"));
+    }
+    // The first window offers five stars that were kept. Meanwhile the person gives two in another one, which can't save them. The first one
+    // sees that, and writes nothing. When both have closed, the two stars are the last mark.
+    void anotherWindowHasANewerMark() {
+        Rig rig;
+        std::unique_ptr<SidecarService> service;
+        std::unique_ptr<CullingController> second;
+        const auto closed = qScopeGuard([&] { second.reset(); service.reset(); });
+        rig.make(1); if (QTest::currentTestFailed()) return;
+        const QString photo = rig.photos[0];
+        rig.keepOne("rate-5", photo); if (QTest::currentTestFailed()) return;
+        rig.start(); if (QTest::currentTestFailed()) return;
+        QVERIFY(rig.culling->keptOffered());
+        rig.openWindow(service, second);
+        QSignalSpy read(second.get(), &CullingController::keptChanged);
+        second->keepIn(rig.config());
+        QVERIFY(read.wait(kWait)); QVERIFY(!second->keptOffered());
+        QCOMPARE(second->mark("rate-2", {photo}), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(keptFiles(rig.config()), QStringList({"marks-to-save-1.json", "marks-to-save-2.json"}), kWait); // at once, and not only at closing
+        rig.install(true);
+        rig.saveAndWait(); if (QTest::currentTestFailed()) return;
+        QVERIFY2(rig.notices[0].startsWith("Glancelot can't tell whether p00.jpg has been marked again since."), qPrintable(rig.notices[0]));
+        QCOMPARE(rig.says(photo), QString("0 none -"));
+        rig.quit(); if (QTest::currentTestFailed()) return;
+        second.reset(); service.reset();
+        QCOMPARE(wordsOf(rig.kept()), QStringList({"p00.jpg: stars 5", "p00.jpg: stars 2"}));
+        rig.start(); if (QTest::currentTestFailed()) return;
+        rig.saveAndWait(); if (QTest::currentTestFailed()) return;
+        QCOMPARE(rig.says(photo), QString("2 none -"));
+    }
+    // Other windows hear that a mark was saved long after its key, because it can be older than what they have.
+    void aLateMarkIsNoted() {
+        Rig rig;
+        rig.make(1); if (QTest::currentTestFailed()) return;
+        rig.keepOne("rate-5", rig.photos[0]); if (QTest::currentTestFailed()) return;
+        auto kept = rig.kept(); QCOMPARE(kept.size(), std::size_t(1));
+        kept[0].at -= 7200000;
+        QVERIFY(writeBytes(rig.config() + "/marks-to-save-1.json", kept_marks::encode({kept, 0, {}})));
+        const kept_marks::Store other(rig.config());
+        QCOMPARE(other.lastLate(), qint64(-1));
+        rig.install(true); rig.start(); if (QTest::currentTestFailed()) return;
+        rig.saveAndWait(); if (QTest::currentTestFailed()) return;
+        QCOMPARE(rig.written(rig.photos[0]), 5);
+        QTRY_VERIFY_WITH_TIMEOUT(other.lastLate() > kept[0].at && other.lastLate() <= QDateTime::currentMSecsSinceEpoch(), kWait);
+        QVERIFY(writeBytes(rig.config() + "/marks-saved-late", "")); // half written
+        QCOMPARE(other.lastLate(), std::numeric_limits<qint64>::max());
+    }
+    // The file is written twice when the app closes. The drive is slow the first time and hangs the second time. Both share three seconds.
+    void twoSlowSavesShareOneLimit() {
+        QSemaphore gate{0};                                              // these outlive the store
+        std::atomic_bool closing{false};
+        std::atomic_int saves{0};
+        Rig rig;
+        rig.make(1); if (QTest::currentTestFailed()) return;
+        const auto calm = qScopeGuard([&] { gate.release(1000); rig.culling.reset(); rig.service.reset(); kept_marks::beforeSaveForTesting = {}; });
+        kept_marks::beforeSaveForTesting = [&] {
+            if (!closing) return;
+            if (++saves == 1) gate.tryAcquire(1, 2000); // sleep-ok: a drive that takes two of the three seconds, and nobody lets it go
+            else gate.tryAcquire(1, 4 * kWait);
+        };
+        rig.start(); if (QTest::currentTestFailed()) return;
+        QCOMPARE(rig.culling->mark("rate-5", rig.photos), 1);            // without a journal it fails, and is in the file at once
+        QTRY_COMPARE_WITH_TIMEOUT(rig.kept().size(), std::size_t(1), kWait);
+        QSignalSpy ended(rig.culling.get(), &CullingController::unsavedChanged);
+        closing = true;
+        QElapsedTimer took;
+        took.start();
+        QVERIFY(QMetaObject::invokeMethod(QCoreApplication::instance(), "aboutToQuit", Qt::DirectConnection));
+        const qint64 ms = took.elapsed();
+        ended.clear();
+        QCOMPARE(saves.load(), 2);
+        QVERIFY2(ms < 4500, qPrintable(QString::number(ms)));            // five with three seconds for each
+        QCOMPARE(rig.kept().size(), std::size_t(1));
+        gate.release(1000);
+        QTRY_VERIFY_WITH_TIMEOUT(ended.size() >= 2, kWait);              // both saves, before what they use goes
     }
     // Glancelot itself has given the photo another name, or its folder.
     void aRenamedPhotoKeepsItsMark_data() { QTest::addColumn<bool>("folder"); QTest::newRow("the photo") << false; QTest::newRow("its folder") << true; }

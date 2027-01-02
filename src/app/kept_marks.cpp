@@ -20,6 +20,7 @@
 #include <QThread>
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <iterator>
 #include <limits>
 #include <utility>
@@ -36,6 +37,7 @@ constexpr qint64 kClockMs = 2000;                   // the clock of a drive may 
 constexpr qint64 kLastMs = 253402300799999;         // the end of the year 9999
 const QByteArray kMagic = "glancelot-marks-to-save ";
 const QString kName = QStringLiteral("marks-to-save-");
+const QString kLate = QStringLiteral("marks-saved-late");
 
 // The rules for a path in the journal, and nothing here takes a sidecar for a photo.
 bool isPhotoPath(const QString& path) {
@@ -86,6 +88,10 @@ xmp::Edit leftOf(xmp::Edit older, const xmp::Edit& newer) {
     if (newer.label) older.label.reset();
     return older;
 }
+bool isAfter(const Mark& later, const Mark& earlier) {
+    const qint64 apart = later.at - earlier.at, moved = std::abs(later.clock - earlier.clock);
+    return apart >= 0 && (moved <= kClockMs || moved <= apart);
+}
 bool endOlder(std::vector<Mark>& kept, const QHash<QString, SeenFile>& photos, const xmp::Edit& newer, qint64 at) {
     using namespace glancelot::detail;
     bool news = false;
@@ -93,8 +99,12 @@ bool endOlder(std::vector<Mark>& kept, const QHash<QString, SeenFile>& photos, c
         if (mark.at > at || !mark.seen.known) continue; // what nobody saw is never written
         const auto photo = photos.constFind(directory_scan::keyFor(mark.photo));
         if (photo == photos.constEnd()) continue;
-        const auto isSame = [&](Numbers worth) { return matchSeen(mark.seen, *photo, [worth] { return worth; }, kBornTravels, true) == SeenMatch::Same; };
-        if (!isSame(Numbers::Lasting) && !isSame(Numbers::Unsure)) continue;
+        const bool listed = mark.seen.identity.file == 0 || photo->identity.file == 0;
+        const auto canBe = [&](Numbers worth) {
+            const SeenMatch found = matchSeen(mark.seen, *photo, [worth] { return worth; }, kBornTravels, true);
+            return found == SeenMatch::Same || (found == SeenMatch::Changed && listed);
+        };
+        if (!canBe(Numbers::Lasting) && !canBe(Numbers::Unsure)) continue;
         const xmp::Edit left = leftOf(mark.edit, newer);
         news = news || left.stars != mark.edit.stars || left.flag != mark.edit.flag || left.label != mark.edit.label;
         mark.edit = left;
@@ -120,7 +130,9 @@ QByteArray encode(const Found& kept) {
         if (mark.before.stars) before["stars"] = *mark.before.stars;
         if (mark.before.flag) before["flag"] = int(*mark.before.flag);
         if (mark.before.label) before["label"] = *mark.before.label;
+        if (mark.before.inside) before["inside"] = *mark.before.inside - kNoRating; // from 0
         if (!before.isEmpty()) one["before"] = before;
+        if (mark.clock > 0) one["clock"] = double(mark.clock);
         marks.append(one);
     }
     const QByteArray body = QJsonDocument(QJsonObject{{"folders", folders}, {"marks", marks}, {"left", kept.left}}).toJson(QJsonDocument::Compact);
@@ -152,7 +164,14 @@ std::optional<Found> decode(const QByteArray& bytes, bool* newer) {
         mark.at = wholeNumber(one["at"], kLastMs);  // one in the future is no damage: the clock can have been wrong. check() knows
         if (mark.at < 0 || !isPhotoPath(mark.photo) || !readNumbers(one["file"], mark.seen)) return std::nullopt;
         if (!readMarks(one, mark.edit) || isNothing(mark.edit) || (mark.edit.label && mark.edit.label->size() > xmp::kMaxLabelLength)) return std::nullopt;
-        if (!readMarks(one["before"].toObject(), mark.before)) return std::nullopt;
+        const QJsonObject before = one["before"].toObject();
+        if (!readMarks(before, mark.before)) return std::nullopt;
+        if (before.contains("inside")) {
+            const int inside = wholeNumber(before["inside"], 5 - kNoRating);
+            if (inside < 0) return std::nullopt;
+            mark.before.inside = inside + kNoRating;
+        }
+        if (one.contains("clock") && (mark.clock = wholeNumber(one["clock"], kLastMs)) < 0) return std::nullopt;
         found.marks.push_back(std::move(mark));
     }
     return found;
@@ -166,16 +185,39 @@ std::unique_ptr<FileLock> Store::lockOf(int number) const {
     auto lock = std::make_unique<FileLock>(QDir(folder_).filePath(kName + QString::number(number) + QStringLiteral(".lock")));
     return lock->acquire(0) ? std::move(lock) : nullptr;
 }
-Found Store::load() {
-    std::vector<int> numbers;
+std::vector<int> Store::numbers() const {
+    std::vector<int> all;
     for (const QString& name : QDir(folder_).entryList({kName + QStringLiteral("*.json")}, QDir::Files)) {
         bool good = false;
         const int number = name.mid(kName.size()).chopped(5).toInt(&good);
-        if (good && number > 0 && number <= kMostFiles && QFileInfo(pathOf(number)).fileName() == name) numbers.push_back(number);
+        if (good && number > 0 && number <= kMostFiles && QFileInfo(pathOf(number)).fileName() == name) all.push_back(number);
     }
-    std::sort(numbers.begin(), numbers.end());
+    std::sort(all.begin(), all.end());
+    return all;
+}
+std::vector<Mark> Store::others() const {
+    std::vector<Mark> all;
+    for (const int number : numbers()) {
+        QFile file(pathOf(number));
+        if (mine_.contains(number) || !file.open(QIODevice::ReadOnly) || file.size() > kMostBytes) continue;
+        if (auto found = decode(file.readAll())) std::move(found->marks.begin(), found->marks.end(), std::back_inserter(all));
+    }
+    return all;
+}
+void Store::noteLate(qint64 at) {
+    QFile file(QDir(folder_).filePath(kLate));
+    if (file.open(QIODevice::WriteOnly)) file.write(QByteArray::number(at));
+}
+qint64 Store::lastLate() const {
+    QFile file(QDir(folder_).filePath(kLate));
+    if (!file.exists()) return -1;
+    bool good = false;
+    const qint64 at = file.open(QIODevice::ReadOnly) ? file.read(32).toLongLong(&good) : 0;
+    return good ? at : std::numeric_limits<qint64>::max(); // another window may be writing it, and until it can be read it may be now
+}
+Found Store::load() {
     std::vector<Found> all;
-    for (const int number : numbers) {
+    for (const int number : numbers()) {
         auto lock = lockOf(number);
         if (!lock) continue;                        // its window is still there
         QFile file(pathOf(number));
@@ -205,6 +247,7 @@ Found Store::load() {
     return loaded_;
 }
 bool Store::save(const Found* before, const std::vector<Mark>& now) {
+    if (beforeSaveForTesting) beforeSaveForTesting();
     Found all = before ? *before : loaded_;
     std::copy_if(now.begin(), now.end(), std::back_inserter(all.marks), [](const Mark& mark) { return isPhotoPath(mark.photo); }); // or none of them could be read
     inOrder(all.marks);
@@ -260,27 +303,33 @@ std::optional<MutationTarget> lookAt(const QString& photo, Verdict& without) {
 bool isItsPhoto(const Mark& mark, const MutationTarget& now) { // matchSeen() takes the unknown for the same
     return mark.seen.known && now.kind == TargetKind::File && glancelot::detail::matchSeen(mark.seen, now) == glancelot::detail::SeenMatch::Same;
 }
-// Nobody has written these since.
-bool areOlder(const QStringList& sidecars, qint64 than) {
-    return than <= QDateTime::currentMSecsSinceEpoch() + kClockMs // else the clock was wrong, and the time says nothing
-        && std::all_of(sidecars.begin(), sidecars.end(), [than](const QString& path) {
-               const QDateTime modified = QFileInfo(path).lastModified();
-               return modified.isValid() && modified.toMSecsSinceEpoch() < than - kClockMs;
-           });
+// When one of these was written last. Nothing if the drive doesn't say, or there is none.
+std::optional<qint64> lastWritten(const QStringList& sidecars) {
+    std::optional<qint64> last;
+    for (const QString& path : sidecars) {
+        const QDateTime modified = QFileInfo(path).lastModified();
+        if (!modified.isValid()) return std::nullopt;
+        last = std::max(last.value_or(std::numeric_limits<qint64>::min()), modified.toMSecsSinceEpoch());
+    }
+    return last;
 }
+// What can be newer inside the photo than the mark.
+struct Newer { bool rating{}, others{}; };          // stars or a rejection; and a pick or a label, which nobody here reads there
+struct Step { const Mark* mark{}; Newer newer{}; };
 struct Fields { Verdict stars{Verdict::Saved}, flag{Verdict::Saved}, label{Verdict::Saved}; }; // for what a mark doesn't ask for, nothing is left to do
 // What the sidecars say now, and how it stands to what a mark saw when it was given.
 class Judge {
 public:
     // `steps`: all marks that go to these sidecars. The app can have ended in the middle of them, so a value that one of them asks for is no
     // change by somebody else.
-    Judge(const sidecar::PhotoMarks& now, const std::vector<const Mark*>& steps) : now_(now), is_(now.marks) {
-        for (const Mark* step : steps) {
-            ourStars_ = ourStars_ || step->edit.stars == starsOf(is_);
-            ourFlag_ = ourFlag_ || step->edit.flag == is_.flag;
-            ourLabel_ = ourLabel_ || step->edit.label == is_.labelText;
-            flagged_ = flagged_ || step->edit.flag;
-            starred_ = starred_ || step->edit.stars;
+    Judge(const sidecar::PhotoMarks& now, const std::vector<Step>& steps, qint64 late) : now_(now), is_(now.marks), written_(lastWritten(now.sidecars)), late_(late) {
+        for (const Step& step : steps) {
+            const xmp::Edit& edit = step.mark->edit;
+            ourStars_ = ourStars_ || edit.stars == starsOf(is_);
+            ourFlag_ = ourFlag_ || edit.flag == is_.flag;
+            ourLabel_ = ourLabel_ || edit.label == is_.labelText;
+            flagged_ = flagged_ || edit.flag;
+            starred_ = starred_ || edit.stars;
         }
     }
     Verdict stars(const Mark& mark) const {
@@ -305,11 +354,13 @@ public:
 private:
     static Verdict worst(Verdict a, Verdict b) { return a == Verdict::Overruled || b == Verdict::Overruled ? Verdict::Overruled : a == Verdict::Unsure || b == Verdict::Unsure ? Verdict::Unsure : Verdict::Write; }
     // `same`: as it was. Else somebody has changed it, unless that isn't known: then only a sidecar that is older than the mark says that
-    // nobody has. And one that says something else although it is older, or that is gone, tells of no newer mark.
+    // nobody has. And one that says something else although it is older, or that is gone, tells of no newer mark. Neither does one that
+    // another window can have written with an older mark: right after this one, or late.
     Verdict state(const Mark& mark, bool same, bool known) const {
         if (same) return Verdict::Write;
-        const bool nothingNewer = now_.sidecars.isEmpty() || areOlder(now_.sidecars, mark.at);
-        return !known ? (nothingNewer ? Verdict::Write : Verdict::Unsure) : nothingNewer ? Verdict::Unsure : Verdict::Overruled;
+        const bool timed = written_ && mark.at <= QDateTime::currentMSecsSinceEpoch() + kClockMs; // else the clock was wrong, and the time says nothing
+        if (!known) return now_.sidecars.isEmpty() || (timed && *written_ < mark.at - kClockMs) ? Verdict::Write : Verdict::Unsure;
+        return timed && *written_ > mark.at + kLateMs && late_ < mark.at ? Verdict::Overruled : Verdict::Unsure;
     }
     Verdict starsState(const Mark& mark) const {
         const Verdict found = state(mark, mark.before.stars == starsOf(is_) || ourStars_, mark.before.stars.has_value());
@@ -323,33 +374,42 @@ private:
     }
     const sidecar::PhotoMarks& now_;
     const xmp::Marks& is_;
+    const std::optional<qint64> written_;
+    const qint64 late_;
     bool ourStars_{}, ourFlag_{}, ourLabel_{}, flagged_{}, starred_{};
 };
 // The last mark decides, for stars, flag and label each, and the older ones go its way: what is written is written in their order, and where
-// the last one is in doubt, no older one takes its place.
-std::vector<Fields> decide(const sidecar::PhotoMarks& now, const std::vector<const Mark*>& steps) {
-    const Judge judge(now, steps);
+// the last one is in doubt, no older one takes its place. Nobody knows which is the last one if the clock was set back between two windows.
+std::vector<Fields> decide(const sidecar::PhotoMarks& now, const std::vector<Step>& steps, qint64 late) {
+    const Judge judge(now, steps, late);
     std::vector<Fields> all(steps.size());
-    std::optional<Verdict> stars, flag, reject, label; // of the next newer mark that ends such an older one, as leftOf() has it
+    struct Ender { Verdict verdict{}; const Mark* mark{}; };
+    std::optional<Ender> stars, flag, reject, label; // the next newer mark that ends such an older one, as leftOf() has it
+    bool inOrder = true;
     for (std::size_t i = steps.size(); i-- > 0;) {
-        const Mark& mark = *steps[i];
+        const Mark& mark = *steps[i].mark;
+        const Newer& newer = steps[i].newer;
         const xmp::Edit& edit = mark.edit;
         Fields& fields = all[i];
+        const auto of = [&](const Ender& ender) { inOrder = inOrder && isAfter(*ender.mark, mark); return ender.verdict; };
+        const auto unless = [](bool doubt, Verdict found) { return doubt && found == Verdict::Write ? Verdict::Unsure : found; };
         const bool rejects = edit.flag == xmp::Flag::Reject, ended = rejects ? reject.has_value() : flag.has_value();
-        if (edit.stars) fields.stars = stars ? *stars : rejects && !ended ? judge.both(mark) : judge.stars(mark);
-        if (edit.flag) fields.flag = ended ? *(rejects ? reject : flag) : rejects && edit.stars ? fields.stars : judge.flag(mark);
-        if (edit.label) fields.label = label ? *label : judge.label(mark);
-        if (edit.label) label = fields.label;
-        if (edit.stars) stars = reject = fields.stars;
+        if (edit.stars) fields.stars = stars ? of(*stars) : unless(newer.rating, rejects && !ended ? judge.both(mark) : judge.stars(mark));
+        if (edit.flag) fields.flag = ended ? of(rejects ? *reject : *flag) : rejects && edit.stars ? fields.stars : unless(rejects ? newer.rating : newer.others, judge.flag(mark));
+        if (edit.label) fields.label = label ? of(*label) : unless(newer.others, judge.label(mark));
+        if (edit.label) label = Ender{fields.label, &mark};
+        if (edit.stars) stars = reject = Ender{fields.stars, &mark};
         if (edit.flag) {
-            if (rejects && !ended) stars = fields.flag;
-            flag = reject = fields.flag;
+            if (rejects && !ended) stars = Ender{fields.flag, &mark};
+            flag = reject = Ender{fields.flag, &mark};
         }
     }
+    if (!inOrder) all.assign(steps.size(), Fields{Verdict::Unsure, Verdict::Unsure, Verdict::Unsure});
     return all;
 }
 }
-Answer check(const std::vector<Mark>& marks, const SidecarService::Reader& read, const std::function<QString(const QString&)>& stemOf, std::stop_token stop) {
+Answer check(const std::vector<Mark>& marks, const SidecarService::Reader& read, const Inside& inside, const std::function<QString(const QString&)>& stemOf, qint64 late,
+             std::stop_token stop) {
     Answer answer;
     answer.marks.reserve(marks.size());
     for (const Mark& mark : marks) answer.marks.push_back({mark, Verdict::Later, false});
@@ -364,14 +424,25 @@ Answer check(const std::vector<Mark>& marks, const SidecarService::Reader& read,
         groups[stemOf(marks[i].photo)].push_back(i);
     }
     QStringList there;
+    std::vector<Newer> newer(marks.size());
     for (const QString& path : std::as_const(paths)) {
         if (stop.stop_requested()) return answer;
         Photo& photo = photos[path];
         Verdict without{};
         const auto now = lookAt(path, without);
+        std::optional<std::optional<int>> rating;   // read once, and only if something has happened to the file
         for (const std::size_t i : photo.at) {      // each with the photo that the person saw at this mark. The name can have gone to another one
             answer.marks[i].verdict = !now ? without : isItsPhoto(marks[i], *now) ? Verdict::Write : Verdict::Another;
-            photo.isThere = photo.isThere || answer.marks[i].verdict == Verdict::Write;
+            if (answer.marks[i].verdict != Verdict::Write) continue;
+            photo.isThere = true;
+            const SeenFile file = glancelot::detail::seenOf(*now), &seen = marks[i].seen;
+            const bool contents = glancelot::detail::sameContents(seen, file);
+            if (contents && (seen.changed == 0 || file.changed == 0 || seen.changed == file.changed)) continue;
+            if (!rating) rating.emplace(inside(path, stop));
+            const std::optional<int>& was = marks[i].before.inside;
+            const bool known = was && *rating, other = known && *was != **rating;
+            // A new name or a backup moves the change time alone, so that is only a doubt where the rating says so.
+            newer[i] = {other || (!contents && !known), other || !contents};
         }
         if (photo.isThere) there << path;
     }
@@ -396,17 +467,17 @@ Answer check(const std::vector<Mark>& marks, const SidecarService::Reader& read,
         }
         const sidecar::PhotoMarks& now = answer.said[std::size_t(photo.said)];
         const QSet<QString> files(now.sidecars.begin(), now.sidecars.end());
-        std::vector<const Mark*> steps;
+        std::vector<Step> steps;
         std::vector<std::size_t> places;
         for (const std::size_t i : groups[stemOf(path)]) {
             const Photo& other = photos[marks[i].photo];
             const bool shares = marks[i].photo == path || (other.said >= 0 && std::any_of(answer.said[std::size_t(other.said)].sidecars.begin(), answer.said[std::size_t(other.said)].sidecars.end(),
                                                                                            [&files](const QString& file) { return files.contains(file); }));
-            if (shares && isHere[i]) { steps.push_back(&marks[i]); places.push_back(i); }
+            if (shares && isHere[i]) { steps.push_back({&marks[i], newer[i]}); places.push_back(i); }
         }
-        const std::vector<Fields> decided = decide(now, steps);
+        const std::vector<Fields> decided = decide(now, steps, late);
         for (std::size_t step = 0; step < steps.size(); ++step) {
-            if (steps[step]->photo != path) continue;
+            if (steps[step].mark->photo != path) continue;
             Checked& one = answer.marks[places[step]];
             const Fields& fields = decided[step];
             const auto sort = [&one](auto& wanted, auto& unsure, Verdict verdict) {
