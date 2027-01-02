@@ -334,11 +334,12 @@ private slots:
         closeDialog("deleteConfirmation");
         QCOMPARE(bin->taken(), QStringList());
     }
-    // Another program takes the sidecar away while the folder shows. The tile and the filter follow what the photo itself says.
+    // Another program takes the sidecar away while the folder shows. The sidecar has no tile of its own, so nothing in the grid's list changes.
+    // The tile and the filter follow all the same what the photo itself says.
     void aSidecarThatGoesTakesItsRejectionAlong() {
         Photos media(3);
         QVERIFY(writeAll(media.dir.filePath("p2.xmp"), contentOf(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/tests/fuzz/corpus/xmp/darktable-list-handwritten.xmp"))));
-        QVERIFY(openGrid(media, 4));                   // the grid lists the sidecar as well
+        QVERIFY2(openGrid(media, 3), qPrintable(gridState()));
         QTRY_COMPARE_WITH_TIMEOUT(tileStars(media.path(1)), -1, kWait);
         const auto role = [&](int which) { return h->fileGrid.data(h->fileGrid.index(h->fileGrid.rowOf(media.path(1))), which); };
         QTRY_COMPARE_WITH_TIMEOUT(role(DirectoryEntryModel::RatingRole), QVariant(-1), kWait); // the row has it from the sidecar
@@ -348,6 +349,7 @@ private slots:
         QVERIFY(QFile::remove(media.dir.filePath("p2.xmp")));
         QTRY_COMPARE_WITH_TIMEOUT(showing(), QStringList(), kWait);
         QVERIFY(choose("all"));
+        QTRY_COMPARE_WITH_TIMEOUT(h->fileGrid.count(), 3, kWait);
         QTRY_VERIFY_WITH_TIMEOUT(tile(media.path(1)), kWait);
         QTRY_COMPARE_WITH_TIMEOUT(tileStars(media.path(1)), 0, kWait);
         QVERIFY(!spoken(tile(media.path(1))).contains("Rejected"));
