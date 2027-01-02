@@ -52,8 +52,9 @@ struct Rig {
         qputenv("GLANCELOT_CONFIG_DIR", temp.filePath("config").toUtf8());
         MetadataKeyCache::instance().clear();
         journal = OperationJournal::open(temp.filePath("profile/journal"), nullptr);
-        mutation_journal::install(mutation_journal::adapt(journal, temp.filePath("profile/journal")));
+        installJournal();
     }
+    void installJournal() const { mutation_journal::install(mutation_journal::adapt(journal, temp.filePath("profile/journal"))); }
     ~Rig() {
         culling.reset();
         service.reset();
@@ -298,6 +299,67 @@ private slots:
         QCOMPARE(grid.count(), kMany + 1);
         QVERIFY(first < 2000 && second < 2000);
     }
+    // How long 100,000 photos take whose matches lie far apart: as they come in while the folder is read, and for one more mark. It says
+    // the times and how often the view starts anew, and has no limit for them.
+    void aHundredThousandScatteredPhotos() {
+        constexpr int kAll = 100000, kSteps = 10;
+        QTemporaryDir temp; QVERIFY(temp.isValid());
+        const auto nameOf = [](int i) { return QString("p%1.jpg").arg(i, 6, 10, QLatin1Char('0')); };
+        directory_scan::testSeam.enumerator = [nameOf](const std::filesystem::path& folder, bool, std::stop_token cancel, std::size_t, const directory_scan::Sink& sink) {
+            directory_scan::Outcome outcome;
+            for (int i = 0; i < kAll && !cancel.stop_requested(); ++i) {
+                DirectoryEntry entry;
+                entry.path = folder / directory_scan::nativePath(nameOf(i));
+                entry.kind = EntryKind::Image;
+                entry.meta = {std::int64_t(i), std::uintmax_t(i), true};
+                if (!sink(std::move(entry))) break;
+            }
+            outcome.cancelled = cancel.stop_requested();
+            return outcome;
+        };
+        const auto real = qScopeGuard([] { directory_scan::testSeam = {}; });
+        DirectoryEntryModel grid;
+        grid.setActive(true);
+        grid.setDirectory(temp.path());
+        QTRY_VERIFY_WITH_TIMEOUT(!grid.loading() && grid.count() == kAll, 3 * kWait);
+        QSignalSpy resets(&grid, &QAbstractItemModel::modelReset);
+        const auto pass = [&grid](const QSet<QString>& keys) {
+            QElapsedTimer clock;
+            clock.start();
+            grid.setPhotoPass(std::make_shared<const QSet<QString>>(keys));
+            return clock.elapsed();
+        };
+        QSet<QString> keys;
+        qint64 longest = pass(keys), all = longest;
+        for (int step = 0; step < kSteps; ++step) {
+            for (int i = step * (kAll / kSteps); i < (step + 1) * (kAll / kSteps); i += 7) keys.insert(directory_scan::keyFor(temp.filePath(nameOf(i))));
+            const qint64 took = pass(keys);
+            longest = std::max(longest, took); all += took;
+            QCOMPARE(grid.count(), int(keys.size()));
+        }
+        const auto before = resets.size();
+        grid.select(1000);
+        keys.remove(directory_scan::keyFor(temp.filePath(nameOf(0))));
+        const qint64 one = pass(keys);
+        QCOMPARE(grid.count(), int(keys.size()));
+        QCOMPARE(grid.selectedPaths().size(), 1);
+        QStringList paths;
+        for (int i = 0; i < kAll; ++i) paths << temp.filePath(nameOf(i));
+        Rig rig;
+        const QString photo = rig.photo("a.jpg");
+        rig.start();
+        rig.open(photo);
+        QSignalSpy answers(rig.culling.get(), &CullingController::marksSettled);
+        QElapsedTimer clock;
+        clock.start();
+        QVERIFY(rig.culling->settle(paths, "tagged", false) > 0);      // no file is read for this one
+        const qint64 asked = clock.elapsed();
+        QTRY_COMPARE_WITH_TIMEOUT(answers.size(), 1, 2 * kWait);
+        QCOMPARE(answers[0][1].toMap()["others"].toInt(), kAll);
+        qInfo("100,000 photos, every 7th matches: %d steps in %lld ms, the longest %lld ms, %lld of them from scratch; one photo less in %lld ms, %lld from scratch; "
+              "a file command for all of them starts in %lld ms and has its answer after %lld ms", kSteps, static_cast<long long>(all), static_cast<long long>(longest),
+              static_cast<long long>(before), static_cast<long long>(one), static_cast<long long>(resets.size() - before), static_cast<long long>(asked), static_cast<long long>(clock.elapsed()));
+    }
     // What a file command gets. Everything is read from the files again, and what nobody can say for certain stays.
     void onlyCertainRejectionsAreTaken() {
         Rig rig;
@@ -327,6 +389,127 @@ private slots:
         QCOMPARE(now["others"].toInt(), 1);
         rig.culling->mark("toggle-tag", {both});
         QCOMPARE(rig.settled({plain, both}, "tagged", true)["paths"].toStringList(), QStringList(both));
+    }
+    // The app has read the rejection in the sidecar, so what it keeps about the photo has it too. Then the sidecar doesn't say it any more.
+    void anOldSidecarIsNoRejectionInsideThePhoto_data() {
+        QTest::addColumn<bool>("replaced"); QTest::addColumn<bool>("refresh"); QTest::addColumn<int>("inside");
+        QTest::newRow("removed") << false << false << -100;
+        QTest::newRow("removed, and the folder is read again") << false << true << -100;
+        QTest::newRow("replaced by one with a label") << true << false << -100;
+        QTest::newRow("replaced by one with a label, and the folder is read again") << true << true << -100;
+        QTest::newRow("removed, from a photo with stars inside") << false << true << 3;
+    }
+    void anOldSidecarIsNoRejectionInsideThePhoto() {
+        QFETCH(bool, replaced); QFETCH(bool, refresh); QFETCH(int, inside);
+        Rig rig;
+        const QString plain = rig.photo("plain.jpg"), photo = rig.photo("photo.jpg", photoBytes(inside));
+        const QString own = rig.photo("own.jpg", photoBytes(-1));       // this one says it itself
+        rig.sidecar("photo.xmp", sample("darktable-list"));
+        rig.start();
+        rig.culling->installOverlay();
+        rig.open(plain);
+        rig.culling->setFilter("rejected");
+        QVERIFY(rig.filled());
+        QCOMPARE(rig.shows(), QStringList({"own", "photo"}));
+        QCOMPARE(rig.settled({photo, own}, "rejected", true)["paths"].toStringList(), QStringList({photo, own}));
+        const auto row = [&] { const QFileInfo info(photo); return knownMetaKeys(directory_scan::keyFor(photo), std::uintmax_t(info.size()),
+            std::int64_t(std::filesystem::last_write_time(directory_scan::nativePath(photo)).time_since_epoch().count())); };
+        QVERIFY(row() && row()->rating == std::optional(std::int8_t(-1)));  // what came from the sidecar is there
+        QCOMPARE(int(row()->ownRating.value_or(-100)), inside);
+        if (replaced) rig.sidecar("photo.xmp", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
+            "<rdf:Description rdf:about=\"\" xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\" xmp:Label=\"Red\"/></rdf:RDF></x:xmpmeta>");
+        else QVERIFY(QFile::remove(rig.file("photo.xmp")));
+        const QVariantMap now = rig.settled({photo, own}, "rejected", true); // nobody has told the app
+        QCOMPARE(now["paths"].toStringList(), QStringList(own));
+        QCOMPARE(now["others"].toInt(), 1);
+        if (refresh) rig.culling->folderChanged(); else rig.culling->sidecarsChanged({rig.file("photo.xmp")});
+        QTRY_COMPARE_WITH_TIMEOUT(rig.shows(), QStringList("own"), kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(rig.culling->marksOf(photo).value("rating").toInt(), std::max(0, inside), kWait);
+        const QVariantMap marks = rig.culling->marksOf(photo);
+        QVERIFY(!marks.value("rejected").toBool() && marks.value("noneInSidecars").toBool());
+        QCOMPARE(marks.value("labelId").toString(), replaced ? QString("red") : QString());
+        rig.culling->setFilter("stars-3");
+        QVERIFY(rig.filled());
+        QCOMPARE(rig.shows(), inside == 3 ? QStringList("photo") : QStringList());
+    }
+    // Two sidecars reject it, and the second one has stars. Or it rejects itself in XMP, and its EXIF has stars.
+    void starsBehindARejectionAreFound_data() {
+        QTest::addColumn<bool>("sidecars");
+        QTest::newRow("in the second sidecar") << true;
+        QTest::newRow("in EXIF") << false;
+    }
+    void starsBehindARejectionAreFound() {
+        QFETCH(bool, sidecars);
+        Rig rig;
+        Exif four; four.rating = 4;
+        const QString first = rig.photo("first.jpg"), rejected = rig.photo("rejected.jpg");
+        const QString photo = sidecars ? rig.photo("photo.jpg") : rig.photo("photo.jpg", jpeg(QSize(9, 9), exifSegment(four) + xmpSegment("<x xmp:Rating=\"-1\"/>")));
+        rig.sidecar("rejected.jpg.xmp", sample("darktable-list")); rig.sidecar("rejected.xmp", sample("darktable-list"));
+        rig.start();
+        rig.culling->installOverlay();
+        rig.open(first);
+        if (sidecars) {
+            QCOMPARE(rig.culling->mark("rate-4", {first}), 1);
+            QCOMPARE(rig.culling->mark("flag-reject", {first}), 1);
+            QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->saving(), kWait);
+            rig.sidecar("photo.jpg.xmp", sample("darktable-list")); rig.sidecar("photo.xmp", contentOf(rig.file("first.xmp")));
+        }
+        QVariantMap now = rig.settled({photo, rejected}, "rejected", false);
+        QCOMPARE(now["paths"].toStringList(), QStringList(rejected));
+        QCOMPARE(now["stars"].toInt(), 1);
+        QCOMPARE(now["conflicting"].toInt(), 0);
+        now = rig.settled({photo, rejected}, "rejected", true);
+        QCOMPARE(now["paths"].toStringList(), QStringList({photo, rejected}));
+    }
+    // The file says rejected, and the person has taken that back or has given stars, but it couldn't be saved.
+    void aPhotoWithALostMarkStays_data() {
+        QTest::addColumn<QString>("key"); QTest::addColumn<QString>("then");
+        QTest::newRow("taken back, until the notice is closed") << "flag-none" << "closed";
+        QTest::newRow("stars, until the notice is closed") << "rate-4" << "closed";
+        QTest::newRow("taken back, until it is marked again") << "flag-none" << "marked";
+        QTest::newRow("taken back, and the photo has another name now") << "flag-none" << "renamed";
+        QTest::newRow("a label") << "label-red" << "";
+    }
+    void aPhotoWithALostMarkStays() {
+        QFETCH(QString, key); QFETCH(QString, then);
+        Rig rig;
+        const QString jpg = rig.photo("IMG.jpg"), raw = rig.photo("IMG.CR2", tiffBlock({})), other = rig.photo("other.jpg");
+        for (const char* name : {"IMG.xmp", "other.xmp"}) rig.sidecar(name, sample("darktable-list"));
+        rig.start();
+        rig.open(jpg);
+        const QStringList all{jpg, raw, other};
+        QCOMPARE(rig.settled(all, "rejected", false)["paths"].toStringList(), all);
+        QSignalSpy told(rig.culling.get(), &CullingController::told);
+        mutation_journal::install(nullptr);                             // then nothing can be written
+        QCOMPARE(rig.culling->mark(key, {jpg}), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->saving() && told.size() == 1, kWait);
+        rig.installJournal();
+        QVariantMap now = rig.settled(all, "rejected", false);
+        if (then.isEmpty()) { QCOMPARE(now["paths"].toStringList(), all); return; }
+        QCOMPARE(now["paths"].toStringList(), QStringList(other));      // the RAW file has the same sidecar
+        QCOMPARE(now["unsaved"].toInt(), 2);
+        QCOMPARE(now["others"].toInt() + now["unread"].toInt() + now["conflicting"].toInt() + now["stars"].toInt(), 0);
+        QCOMPARE(rig.settled(all, "rejected", true)["unsaved"].toInt(), 2); // whatever is said about stars
+        if (then == "closed") rig.culling->noticeClosed(told[0][0].toInt());
+        if (then == "marked") {
+            QCOMPARE(rig.culling->mark("flag-reject", {jpg}), 1);
+            QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->saving(), kWait);
+        }
+        if (then == "renamed") {
+            const QString named = rig.file("new.jpg");
+            QVERIFY(QFile::rename(jpg, named) && QFile::copy(rig.file("IMG.xmp"), rig.file("new.xmp")));
+            rig.culling->filesMoved({jpg}, {named});
+            now = rig.settled({named, other}, "rejected", false);
+            QCOMPARE(now["paths"].toStringList(), QStringList(other));
+            QCOMPARE(now["unsaved"].toInt(), 1);
+            now = rig.settled({raw, other}, "rejected", false);        // the RAW file kept the name, and the sidecar that still rejects it
+            QCOMPARE(now["paths"].toStringList(), QStringList(other));
+            QCOMPARE(now["unsaved"].toInt(), 1);
+            return;
+        }
+        now = rig.settled(all, "rejected", false);
+        QCOMPARE(now["paths"].toStringList(), all);
+        QCOMPARE(now["unsaved"].toInt(), 0);
     }
     // Stars that can't be read, a format in which nobody looks for them, and a photo in which nothing points to any.
     void whatNobodyKnowsAboutStars_data() {
@@ -426,6 +609,8 @@ private slots:
         QCOMPARE(rig.culling->withoutOtherHalves({jpg, other}, {jpg, raw, rig.file("IMG.xmp"), other}), QStringList(other));
         QCOMPARE(rig.culling->withoutOtherHalves({jpg, raw}, {jpg, raw, rig.file("IMG.xmp")}), QStringList({jpg, raw}));
         QCOMPARE(rig.culling->withoutOtherHalves({other}, {other, rig.file("other.xmp"), rig.file("other.mov")}), QStringList(other));
+        for (const char* late : {"other.CR2", "other.heic", "other.gif"}) // no list has shown it yet
+            QCOMPARE(rig.culling->withoutOtherHalves({other, jpg, raw}, {other, jpg, raw, rig.file(late)}), QStringList({jpg, raw}));
     }
 };
 QTEST_GUILESS_MAIN(MarkFilterTests)

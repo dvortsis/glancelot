@@ -88,19 +88,21 @@ public:
     // so that a plan sees every sidecar. With a filter, what these photos have is then read from the files again, and only those that match
     // now are left. 0: there is nothing to wait for and nothing to read, so go on. Else marksSettled() brings the answer, with that number.
     // Rejected photos that have stars too, or whose stars can't be read (OwnStars::Unreadable), are left out unless `withStars`. Those of a
-    // format in which nobody looks for stars are taken, and the answer names them in `notSearched`.
+    // format in which nobody looks for stars are taken, and the answer names them in `notSearched`. A photo whose last stars or flag were
+    // lost stays too, until the notice about that is closed or a later mark makes up for it: the files don't say what the person wants.
     Q_INVOKABLE int settle(const QStringList& paths, const QString& filter, bool withStars);
     // While these files are being moved, renamed or deleted, they take no mark: it would end up beside a photo that isn't there any more.
     // Each owner has one list, and an empty one ends it.
     Q_INVOKABLE void reserve(const QString& owner, const QStringList& paths);
     // `chosen` without the photos that share their name with a photo in `taken` that isn't chosen itself, such as the RAW file of a
-    // rejected JPEG.
+    // rejected JPEG. By the names alone, so `taken` may have photos that no list has shown yet.
     Q_INVOKABLE QStringList withoutOtherHalves(const QStringList& chosen, const QStringList& taken) const;
 
     // "tagged" (bool). "conflicting" (bool): the saved marks contradict each other. Those that do don't show.
     // "picked" and "rejected" (bool); "label" (its name for the user, or ""), "labelInitial" and "labelId" ("red" and so on, "custom", or
     // ""); and "rating" (-1 to 5) when it is known here. Without it, what the grid's rating role says still holds; with "onlyInside", no
-    // sidecar or mark has a say in it, and a rating that the grid has read itself is as good and may be newer. "rejectionEnds": a mark is
+    // sidecar or mark has a say in it, and a rating that the grid has read itself is as good and may be newer. "noneInSidecars": they have been read, and none has a
+    // say in the rating, so the one inside the photo counts, and not what the grid had from a sidecar before. "rejectionEnds": a mark is
     // waiting that ends a rejection, so a -1 that the grid has read counts no more. No file access.
     Q_INVOKABLE QVariantMap marksOf(const QString& path) const;
     // The commands of the block "C2A" in the registry, except next-unreviewed, and toggle-tag (C2B): a tag is a mark for as long as the app
@@ -156,7 +158,8 @@ signals:
     void advanceChanged();
     void progressChanged();
     void filterChanged();
-    // "paths", and how many were left out: "stars", "conflicting" (the marks contradict each other), "unread", "others" (they don't match).
+    // "paths", and how many were left out: "stars", "conflicting" (the marks contradict each other), "unread", "unsaved"
+    // (the last mark was lost), "others" (they don't match).
     void marksSettled(int id, const QVariantMap& now);
     void passChanged();                 // at most a few times a second while the folder is read
     void savingChanged();               // when it ends: after notice() of a failure

@@ -1,0 +1,13 @@
+********* Start testing of LongPathsUiTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : LongPathsUiTests::initTestCase()
+QWARN  : LongPathsUiTests::deleting() QFontDatabase: Cannot find font directory <runner>/_tool/glancelot-qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+QWARN  : LongPathsUiTests::deleting() No QRhi found for window 0x1cd5abaca50, QQuickRhiItem will not be functional
+PASS   : LongPathsUiTests::deleting()
+QWARN  : LongPathsUiTests::moving() No QRhi found for window 0x1cd5eda4530, QQuickRhiItem will not be functional
+PASS   : LongPathsUiTests::moving()
+PASS   : LongPathsUiTests::renaming()
+PASS   : LongPathsUiTests::cleanupTestCase()
+Totals: 5 passed, 0 failed, 0 skipped, 0 blacklisted, 6544ms
+********* Finished testing of LongPathsUiTests *********

@@ -5,7 +5,8 @@ if(BUILD_TESTING)
     src/app/directory_entry_model.cpp include/glancelot/directory_entry_model.hpp
     src/app/file_operation_service.cpp include/glancelot/file_operation_service.hpp src/app/platform_trash.hpp)
   target_include_directories(mark_filter_tests PRIVATE include src/app tests)
-  target_compile_definitions(mark_filter_tests PRIVATE GLANCELOT_DECODER_PATH="$<TARGET_FILE:glancelot-decoder>"
+  # GLANCELOT_PERF_ENUM_TESTING: a made-up folder of 100,000 photos.
+  target_compile_definitions(mark_filter_tests PRIVATE GLANCELOT_PERF_ENUM_TESTING GLANCELOT_DECODER_PATH="$<TARGET_FILE:glancelot-decoder>"
     GLANCELOT_XMP_SAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fuzz/corpus/xmp")
   target_link_libraries(mark_filter_tests PRIVATE glancelot_core glancelot_platform Qt6::Test Qt6::Concurrent)
   add_dependencies(mark_filter_tests glancelot-decoder)

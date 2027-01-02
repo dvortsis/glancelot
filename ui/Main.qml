@@ -1378,7 +1378,7 @@ ApplicationWindow {
                     lineHeight: previewStatePanel.tight ? 1.15 : 1.4
                     text: ({ folder: qsTr("Folder"), unsupported: qsTr("Glancelot can't preview this file type"),
                              failed: app.openFailed ? app.failureReason : qsTr("This photo could not be shown."),
-                             none: qsTr("Select a photo in the grid to preview it here."), empty: photoGrid.stateName === "nomatch" || photoGrid.stateName === "marks" ? qsTr("The filter hides everything in this folder.") : qsTr("This folder is empty."),
+                             none: qsTr("Select a photo in the grid to preview it here."), empty: ({ nomatch: qsTr("Nothing here matches the filter."), marks: qsTr("Reading the marks…") })[photoGrid.stateName] || qsTr("This folder is empty."), // with a filter the folder may be empty as well
                              inaccessible: qsTr("This folder can't be opened.") })[previewStatePanel.stateName] || ""
                     color: Theme.muted
                     font.pixelSize: Theme.textSmall
@@ -1434,6 +1434,7 @@ ApplicationWindow {
         CullingBar { // C2A: above whatever else is at the bottom of the photo
             id: cullingBar
             readonly property bool detached: app.isDetached("preview")
+            enabled: !(detached && app.modalOpen) // C2B: a question in the main window doesn't cover it there
             readonly property var clear: app.combinedMode || detached ? app.paneRect("preview") : app.workspace._clear
             readonly property real clearRight: navigatorPanel.visible ? Math.min(clear.x + clear.width, navigatorPanel.x) : clear.x + clear.width
             readonly property real clearBottom: Math.min(clear.y + clear.height, animationBar.visible ? animationBar.y : Infinity, transferHud.visible && !detached ? transferHud.y : Infinity)
@@ -2568,7 +2569,7 @@ ApplicationWindow {
         onNoticeLeft: forward => { if (forward) app.focusAfterNotice(); else app.focusBeforeNotice() }
         anchors.fill: parent
         z: 25
-        // The preview's message too, such as the one that the filter hides everything. Not "Loading folder…", which would make the notice blink.
+        // The preview's message too, such as the one that nothing matches the filter. Not "Loading folder…", which would make the notice blink.
         readonly property real previewSays: previewStatePanel.visible && previewStatePanel.stateName !== "loading-folder" ? recoveryState.messageEnd : 0
         noticeTop: Math.max(app.isDetached("preview") ? 0 : Math.max(recoveryState.end, previewSays, emptyState.visible ? emptyState.y + emptyState.height * (1 + emptyState.scale) / 2 : 0),
                             photoGrid.visible && !app.isDetached("grid") ? photoGrid.y + photoGrid.stateEnd : 0) // B9

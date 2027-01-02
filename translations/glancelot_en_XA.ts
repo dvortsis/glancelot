@@ -279,6 +279,14 @@
         <source>Companions couldn&apos;t all be checked.</source>
         <translation>[Çõmpàñîõñs çõûldñ&apos;t àll bé çhéçkéd.]</translation>
     </message>
+    <message>
+        <source>It stays, because “%1” may need it.</source>
+        <translation>[Ît stàýs, béçàûsé “%1” màý ñééd ît.]</translation>
+    </message>
+    <message>
+        <source>It stays, because its folder couldn&apos;t be read.</source>
+        <translation>[Ît stàýs, béçàûsé îts fõldér çõûldñ&apos;t bé réàd.]</translation>
+    </message>
 </context>
 <context>
     <name>Delete</name>
@@ -317,6 +325,18 @@
     <message>
         <source>you don&apos;t have permission to change its folder</source>
         <translation>[ýõû dõñ&apos;t hàvé pérmîssîõñ tõ çhàñgé îts fõldér]</translation>
+    </message>
+    <message>
+        <source>It stays in place, because “%1” is still there and may need it.</source>
+        <translation>[Ît stàýs îñ plàçé, béçàûsé “%1” îs stîll théré àñd màý ñééd ît.]</translation>
+    </message>
+    <message>
+        <source>It stays in place, because its folder couldn&apos;t be read again.</source>
+        <translation>[Ît stàýs îñ plàçé, béçàûsé îts fõldér çõûldñ&apos;t bé réàd àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>It stays in place, because “%1” was gone before it could be moved.</source>
+        <translation>[Ît stàýs îñ plàçé, béçàûsé “%1” wàs gõñé béfõré ît çõûld bé mõvéd.]</translation>
     </message>
 </context>
 <context>
@@ -488,6 +508,94 @@
     <message>
         <source>Include %1 rejected photos that have or may have stars</source>
         <translation>[Îñçlûdé %1 réjéçtéd phõtõs thàt hàvé õr màý hàvé stàrs]</translation>
+    </message>
+    <message>
+        <source>1 photo stays, because its last mark wasn&apos;t saved.</source>
+        <translation>[1 phõtõ stàýs, béçàûsé îts làst màrk wàsñ&apos;t sàvéd.]</translation>
+    </message>
+    <message>
+        <source>%1 photos stay, because their last marks weren&apos;t saved.</source>
+        <translation>[%1 phõtõs stàý, béçàûsé théîr làst màrks wéréñ&apos;t sàvéd.]</translation>
+    </message>
+    <message>
+        <source>photo</source>
+        <translation>[phõtõ]</translation>
+    </message>
+    <message>
+        <source>photos</source>
+        <translation>[phõtõs]</translation>
+    </message>
+    <message>
+        <source>%1 and %2</source>
+        <translation>[%1 àñd %2]</translation>
+    </message>
+    <message>
+        <source>.xmp file</source>
+        <translation>[.xmp fîlé]</translation>
+    </message>
+    <message>
+        <source>.xmp files</source>
+        <translation>[.xmp fîlés]</translation>
+    </message>
+    <message>
+        <source>Move the rejected photos in “%1” to the %2?</source>
+        <translation>[Mõvé thé réjéçtéd phõtõs îñ “%1” tõ thé %2?]</translation>
+    </message>
+    <message>
+        <source>Move %1 rejected photo in “%2” to the %3?</source>
+        <translation>[Mõvé %1 réjéçtéd phõtõ îñ “%2” tõ thé %3?]</translation>
+    </message>
+    <message>
+        <source>Move %1 rejected photos in “%2” to the %3?</source>
+        <translation>[Mõvé %1 réjéçtéd phõtõs îñ “%2” tõ thé %3?]</translation>
+    </message>
+    <message>
+        <source>The photos and their .xmp files</source>
+        <translation>[Thé phõtõs àñd théîr .xmp fîlés]</translation>
+    </message>
+    <message>
+        <source>Only the selected files</source>
+        <translation>[Õñlý thé séléçtéd fîlés]</translation>
+    </message>
+    <message>
+        <source>The photos and all files that belong with them</source>
+        <translation>[Thé phõtõs àñd àll fîlés thàt bélõñg wîth thém]</translation>
+    </message>
+    <message>
+        <source>The selected files and the files that belong with them</source>
+        <translation>[Thé séléçtéd fîlés àñd thé fîlés thàt bélõñg wîth thém]</translation>
+    </message>
+    <message>
+        <source>Some .xmp files may stay, because not everything could be checked.</source>
+        <translation>[Sõmé .xmp fîlés màý stàý, béçàûsé ñõt évérýthîñg çõûld bé çhéçkéd.]</translation>
+    </message>
+    <message>
+        <source>Only these photos are moved.</source>
+        <translation>[Õñlý thésé phõtõs àré mõvéd.]</translation>
+    </message>
+    <message>
+        <source>It stays in place, because “%1” may need it.</source>
+        <translation>[Ît stàýs îñ plàçé, béçàûsé “%1” màý ñééd ît.]</translation>
+    </message>
+    <message>
+        <source>It stays in place, because its folder couldn&apos;t be read.</source>
+        <translation>[Ît stàýs îñ plàçé, béçàûsé îts fõldér çõûldñ&apos;t bé réàd.]</translation>
+    </message>
+    <message>
+        <source>“%1” stays, because another file may need it.</source>
+        <translation>[“%1” stàýs, béçàûsé àñõthér fîlé màý ñééd ît.]</translation>
+    </message>
+    <message>
+        <source>%1 .xmp files stay, because other files may need them.</source>
+        <translation>[%1 .xmp fîlés stàý, béçàûsé õthér fîlés màý ñééd thém.]</translation>
+    </message>
+    <message>
+        <source>Its edits stay in the folder: %1.</source>
+        <translation>[Îts édîts stàý îñ thé fõldér: %1.]</translation>
+    </message>
+    <message>
+        <source>Each .xmp file goes with its photo, unless another file needs it too.</source>
+        <translation>[Éàçh .xmp fîlé gõés wîth îts phõtõ, ûñléss àñõthér fîlé ñééds ît tõõ.]</translation>
     </message>
 </context>
 <context>
@@ -1394,10 +1502,6 @@
         <translation>[Séléçt à phõtõ îñ thé grîd tõ prévîéw ît héré.]</translation>
     </message>
     <message>
-        <source>The filter hides everything in this folder.</source>
-        <translation>[Thé fîltér hîdés évérýthîñg îñ thîs fõldér.]</translation>
-    </message>
-    <message>
         <source>This folder is empty.</source>
         <translation>[Thîs fõldér îs émptý.]</translation>
     </message>
@@ -1832,6 +1936,14 @@
     <message>
         <source>Tag this photo, or remove the tag</source>
         <translation>[Tàg thîs phõtõ, õr rémõvé thé tàg]</translation>
+    </message>
+    <message>
+        <source>Nothing here matches the filter.</source>
+        <translation>[Ñõthîñg héré màtçhés thé fîltér.]</translation>
+    </message>
+    <message>
+        <source>Reading the marks…</source>
+        <translation>[Réàdîñg thé màrks…]</translation>
     </message>
 </context>
 <context>
@@ -2659,6 +2771,10 @@
     <message>
         <source>Photos show here as soon as it is known that they match.</source>
         <translation>[Phõtõs shõw héré às sõõñ às ît îs kñõwñ thàt théý màtçh.]</translation>
+    </message>
+    <message>
+        <source>Filter by name</source>
+        <translation>[Fîltér bý ñàmé]</translation>
     </message>
 </context>
 <context>
@@ -4510,12 +4626,12 @@
         <translation>[Glàñçélõt çõûldñ&apos;t çhéçk whéthér ît&apos;s à lîñk tõ àñõthér fõldér, sõ ît wàs léft whéré ît wàs. Ýõû çàñ çõpý ît îñstéàd.]</translation>
     </message>
     <message>
-        <source>The original couldn&apos;t be checked after copying. The copy is in “%1”. Check the original before you delete anything.</source>
-        <translation>[Thé õrîgîñàl çõûldñ&apos;t bé çhéçkéd àftér çõpýîñg. Thé çõpý îs îñ “%1”. Çhéçk thé õrîgîñàl béfõré ýõû délété àñýthîñg.]</translation>
+        <source>The original couldn&apos;t be checked after copying. The copy is “%1”. Check the original before you delete anything.</source>
+        <translation>[Thé õrîgîñàl çõûldñ&apos;t bé çhéçkéd àftér çõpýîñg. Thé çõpý îs “%1”. Çhéçk thé õrîgîñàl béfõré ýõû délété àñýthîñg.]</translation>
     </message>
     <message>
-        <source>The copy in “%1” couldn&apos;t be confirmed, so nothing was removed. Check it before you delete anything.</source>
-        <translation>[Thé çõpý îñ “%1” çõûldñ&apos;t bé çõñfîrméd, sõ ñõthîñg wàs rémõvéd. Çhéçk ît béfõré ýõû délété àñýthîñg.]</translation>
+        <source>The copy “%1” couldn&apos;t be confirmed, so nothing was removed. Check it before you delete anything.</source>
+        <translation>[Thé çõpý “%1” çõûldñ&apos;t bé çõñfîrméd, sõ ñõthîñg wàs rémõvéd. Çhéçk ît béfõré ýõû délété àñýthîñg.]</translation>
     </message>
     <message>
         <source>The original wasn&apos;t found or couldn&apos;t be checked, and the copy couldn&apos;t get its own name. It&apos;s “%1”. Rename it to keep it.</source>
@@ -4530,28 +4646,48 @@
         <translation>[Àñõthér prõgràm wàs ûsîñg thé ñéw çõpý, sõ ît wàs rémõvéd. Thé õrîgîñàl îs ûñçhàñgéd. Trý àgàîñ.]</translation>
     </message>
     <message>
-        <source>The copy is complete, but Glancelot couldn&apos;t check whether it was saved, and couldn&apos;t remove it. It&apos;s in “%1”. The original is unchanged. Check the copy before you delete anything.</source>
-        <translation>[Thé çõpý îs çõmplété, bût Glàñçélõt çõûldñ&apos;t çhéçk whéthér ît wàs sàvéd, àñd çõûldñ&apos;t rémõvé ît. Ît&apos;s îñ “%1”. Thé õrîgîñàl îs ûñçhàñgéd. Çhéçk thé çõpý béfõré ýõû délété àñýthîñg.]</translation>
+        <source>The copy is complete, but Glancelot couldn&apos;t check whether it was saved, and couldn&apos;t remove it. It&apos;s “%1”. The original is unchanged. Check the copy before you delete anything.</source>
+        <translation>[Thé çõpý îs çõmplété, bût Glàñçélõt çõûldñ&apos;t çhéçk whéthér ît wàs sàvéd, àñd çõûldñ&apos;t rémõvé ît. Ît&apos;s “%1”. Thé õrîgîñàl îs ûñçhàñgéd. Çhéçk thé çõpý béfõré ýõû délété àñýthîñg.]</translation>
     </message>
     <message>
-        <source>It wasn&apos;t fully copied, and the unfinished copy couldn&apos;t be removed. Check “%1” for it.</source>
-        <translation>[Ît wàsñ&apos;t fûllý çõpîéd, àñd thé ûñfîñîshéd çõpý çõûldñ&apos;t bé rémõvéd. Çhéçk “%1” fõr ît.]</translation>
+        <source>The drive reported an error when the copy was saved, so the copy may be damaged. It couldn&apos;t be removed. It&apos;s “%1”. The original is still where it was. Keep that one.</source>
+        <translation>[Thé drîvé répõrtéd àñ érrõr whéñ thé çõpý wàs sàvéd, sõ thé çõpý màý bé dàmàgéd. Ît çõûldñ&apos;t bé rémõvéd. Ît&apos;s “%1”. Thé õrîgîñàl îs stîll whéré ît wàs. Kéép thàt õñé.]</translation>
+    </message>
+    <message>
+        <source>Glancelot stopped before the copy was finished and checked, and couldn&apos;t remove it. It&apos;s “%1”. The original is still where it was. Keep that one.</source>
+        <translation>[Glàñçélõt stõppéd béfõré thé çõpý wàs fîñîshéd àñd çhéçkéd, àñd çõûldñ&apos;t rémõvé ît. Ît&apos;s “%1”. Thé õrîgîñàl îs stîll whéré ît wàs. Kéép thàt õñé.]</translation>
+    </message>
+    <message>
+        <source>What&apos;s at the original place now isn&apos;t what was copied. The copy was left there, because it may be all that is left of the file. It&apos;s “%1”.</source>
+        <translation>[Whàt&apos;s àt thé õrîgîñàl plàçé ñõw îsñ&apos;t whàt wàs çõpîéd. Thé çõpý wàs léft théré, béçàûsé ît màý bé àll thàt îs léft õf thé fîlé. Ît&apos;s “%1”.]</translation>
+    </message>
+    <message>
+        <source>The original and its copy couldn&apos;t be compared, so the copy was left there. It&apos;s “%1”.</source>
+        <translation>[Thé õrîgîñàl àñd îts çõpý çõûldñ&apos;t bé çõmpàréd, sõ thé çõpý wàs léft théré. Ît&apos;s “%1”.]</translation>
+    </message>
+    <message>
+        <source>The drive reported an error when the copy was saved, so the copy may be damaged.</source>
+        <translation>[Thé drîvé répõrtéd àñ érrõr whéñ thé çõpý wàs sàvéd, sõ thé çõpý màý bé dàmàgéd.]</translation>
+    </message>
+    <message>
+        <source>It has a temporary name. Rename it to use it.</source>
+        <translation>[Ît hàs à témpõràrý ñàmé. Réñàmé ît tõ ûsé ît.]</translation>
+    </message>
+    <message>
+        <source>Check both before you delete anything.</source>
+        <translation>[Çhéçk bõth béfõré ýõû délété àñýthîñg.]</translation>
+    </message>
+    <message>
+        <source>It wasn&apos;t fully copied, and the unfinished copy couldn&apos;t be removed. It&apos;s “%1”.</source>
+        <translation>[Ît wàsñ&apos;t fûllý çõpîéd, àñd thé ûñfîñîshéd çõpý çõûldñ&apos;t bé rémõvéd. Ît&apos;s “%1”.]</translation>
     </message>
     <message>
         <source>It changed after you confirmed, so it was left in place. An older copy couldn&apos;t be removed. Check “%1” for it.</source>
         <translation>[Ît çhàñgéd àftér ýõû çõñfîrméd, sõ ît wàs léft îñ plàçé. Àñ õldér çõpý çõûldñ&apos;t bé rémõvéd. Çhéçk “%1” fõr ît.]</translation>
     </message>
     <message>
-        <source>It changed while it was being copied, and the unfinished copy couldn&apos;t be removed. Check “%1” for it.</source>
-        <translation>[Ît çhàñgéd whîlé ît wàs béîñg çõpîéd, àñd thé ûñfîñîshéd çõpý çõûldñ&apos;t bé rémõvéd. Çhéçk “%1” fõr ît.]</translation>
-    </message>
-    <message>
         <source>It changed after you confirmed, so it wasn&apos;t copied.</source>
         <translation>[Ît çhàñgéd àftér ýõû çõñfîrméd, sõ ît wàsñ&apos;t çõpîéd.]</translation>
-    </message>
-    <message>
-        <source>It couldn&apos;t be compared with its copy, so the copy was removed. Try again.</source>
-        <translation>[Ît çõûldñ&apos;t bé çõmpàréd wîth îts çõpý, sõ thé çõpý wàs rémõvéd. Trý àgàîñ.]</translation>
     </message>
     <message>
         <source>It wasn&apos;t fully copied, so the unfinished copy was removed. The original couldn&apos;t be checked.</source>
@@ -4706,12 +4842,12 @@
         <translation>[Îts édîts stàý wîth ît: %1.]</translation>
     </message>
     <message>
-        <source>1 photo was left out, because its marks don&apos;t match the filter any more or can&apos;t be read.</source>
-        <translation>[1 phõtõ wàs léft õût, béçàûsé îts màrks dõñ&apos;t màtçh thé fîltér àñý mõré õr çàñ&apos;t bé réàd.]</translation>
+        <source>1 photo was left out, because its marks don&apos;t match the filter any more, can&apos;t be read or weren&apos;t saved.</source>
+        <translation>[1 phõtõ wàs léft õût, béçàûsé îts màrks dõñ&apos;t màtçh thé fîltér àñý mõré, çàñ&apos;t bé réàd õr wéréñ&apos;t sàvéd.]</translation>
     </message>
     <message>
-        <source>%1 photos were left out, because their marks don&apos;t match the filter any more or can&apos;t be read.</source>
-        <translation>[%1 phõtõs wéré léft õût, béçàûsé théîr màrks dõñ&apos;t màtçh thé fîltér àñý mõré õr çàñ&apos;t bé réàd.]</translation>
+        <source>%1 photos were left out, because their marks don&apos;t match the filter any more, can&apos;t be read or weren&apos;t saved.</source>
+        <translation>[%1 phõtõs wéré léft õût, béçàûsé théîr màrks dõñ&apos;t màtçh thé fîltér àñý mõré, çàñ&apos;t bé réàd õr wéréñ&apos;t sàvéd.]</translation>
     </message>
 </context>
 <context>

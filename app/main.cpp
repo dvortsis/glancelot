@@ -1,4 +1,3 @@
-#include "perf_replay.hpp"
 #include "glancelot/perf_trace.hpp"
 #include "glancelot/pane_layout.hpp"
 #include "glancelot/monitor_customization.hpp"
@@ -38,6 +37,7 @@
 #include "file_opening.hpp"
 #include "file_associations.hpp"
 #include "shell_associations.hpp"
+#include "perf_replay.hpp" // last: it brings windows.h
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>

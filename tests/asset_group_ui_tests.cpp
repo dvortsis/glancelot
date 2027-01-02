@@ -239,13 +239,14 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT(flow->property("summary").toMap()["scope"].toString() == expected, kWait);
         }
         QVERIFY(!flow->property("replanning").toBool());
-        QTRY_COMPARE_WITH_TIMEOUT(rowsOf(item(h, "assetCompanionList")).count("Included"), 2, kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(rowsOf(item(h, "assetCompanionList")).count("Included"), 1, kWait);
         QVERIFY(textIn(item(h, "assetCompanions")).contains("edited copy"));
-        QCOMPARE(item(h, "deleteScope")->property("text").toString(), QString("3 files"));
+        QVERIFY2(textIn(item(h, "assetCompanions")).contains(QStringLiteral("It stays, because “IMG.tif” may need it.")), qPrintable(textIn(item(h, "assetCompanions"))));
+        QCOMPARE(item(h, "deleteScope")->property("text").toString(), QString("2 files"));
         capture(h, "delete-asset");
         click(h, item(h, "deleteConfirm"));
-        QTRY_COMPARE_WITH_TIMEOUT(asked->names().size(), 3, kWait);
-        QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(cr2) && !QFile::exists(jpg) && !QFile::exists(xmp) && QFile::exists(tif), kWait); // the fake notes a file before it moves it
+        QTRY_COMPARE_WITH_TIMEOUT(asked->names().size(), 2, kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(cr2) && !QFile::exists(jpg) && QFile::exists(xmp) && QFile::exists(tif), kWait); // the fake notes a file before it moves it
         // The next delete starts file-only again.
         const QString other = scene.touch("next.jpg");
         scene.touch("next.xmp");
@@ -254,6 +255,25 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(flow->property("summary").toMap()["scope"].toString(), QString("file"), kWait);
         QVERIFY(item(h, "assetScopeFile")->property("checked").toBool());
         QVERIFY(!item(h, "assetScopeAsset")->property("checked").toBool());
+    }
+    // Another file came while the question was open. That isn't a failure, so the notice says it, and no list opens.
+    void aSidecarThatStaysIsSaidInTheNotice() {
+        Scene scene;
+        const QString jpg = scene.touch("IMG.jpg"), xmp = scene.touch("IMG.xmp");
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+        QVERIFY(requestDelete(h, {jpg}, scene.media.path()));
+        waitForPhase(h, "deleteFlow");
+        QObject* flow = h.object("deleteFlow");
+        click(h, item(h, "assetScopeAsset"));
+        QTRY_VERIFY_WITH_TIMEOUT(flow->property("summary").toMap()["scope"].toString() == "asset" && !flow->property("replanning").toBool(), kWait);
+        QCOMPARE(flow->property("summary").toMap()["targets"].toList().size(), 2);
+        scene.touch("IMG.txt");
+        click(h, item(h, "deleteConfirm"));
+        QTRY_VERIFY2_WITH_TIMEOUT(flow->property("shownNotice").toString().contains(QStringLiteral("“IMG.xmp” stays, because another file may need it.")), qPrintable(flow->property("shownNotice").toString()), kWait);
+        QVERIFY(flow->property("shownNotice").toString().startsWith("Moved 1 item to the "));
+        QVERIFY(!dialogOpen(h, "deleteResults"));
+        QVERIFY(!QFile::exists(jpg) && QFile::exists(xmp));
     }
     void confirmWaitsForTheNewPlan() {
         Scene scene;
@@ -587,9 +607,9 @@ private slots:
         const QString shown = textIn(h.window->contentItem());
         QVERIFY2(shown.contains("Moved, with 2 things to check"), qPrintable(shown)); // p.jpg and Album; Sub isn't repeated
         QVERIFY(shown.contains("1 of 1 items were moved."));
-        const QString says = "The original couldn't be checked after copying. The copy is in “%1”. Check the original before you delete anything.";
-        QVERIFY2(shown.contains(says.arg(QDir::toNativeSeparators(scene.target.filePath("Album/Sub")))), qPrintable(shown));
-        QVERIFY2(shown.contains(says.arg(QDir::toNativeSeparators(scene.target.path()))), qPrintable(shown));
+        const QString says = "The original couldn't be checked after copying. The copy is “%1”. Check the original before you delete anything.";
+        QVERIFY2(shown.contains(says.arg(QDir::toNativeSeparators(scene.target.filePath("Album/Sub/p.jpg")))), qPrintable(shown));
+        QVERIFY2(shown.contains(says.arg(QDir::toNativeSeparators(scene.target.filePath("Album")))), qPrintable(shown));
         QVERIFY(!shown.contains("Not moved"));
         QVERIFY(QFile::exists(album + "/Sub/p.jpg") && QFile::exists(scene.target.filePath("Album/Sub/p.jpg")));
         capture(h, "move-results-unchecked");
@@ -664,11 +684,11 @@ private slots:
         QTest::addColumn<QString>("text");
         QTest::addColumn<bool>("whereTheyWere"); // whether the line below the list may say that originals are where they were
         QTest::newRow("unreadable") << "Unreadable: it couldn't be checked." << "It couldn't be read." << false;
-        QTest::newRow("copy unconfirmed") << "CopyUnconfirmed: the copy could not be confirmed." << "The copy in “%1” couldn't be confirmed, so nothing was removed. Check it before you delete anything." << false;
+        QTest::newRow("copy unconfirmed") << "CopyUnconfirmed: the copy could not be confirmed." << "The copy “%1/a (2).jpg” couldn't be confirmed, so nothing was removed. Check it before you delete anything." << false;
         QTest::newRow("interrupted") << "Interrupted: the source could not be checked." << "It wasn't fully copied, so the unfinished copy was removed. The original couldn't be checked." << false;
         QTest::newRow("interrupted, original gone") << "InterruptedSourceGone: the source was not found." << "It wasn't fully copied, so the unfinished copy was removed. The original wasn't found." << false;
-        QTest::newRow("unfinished copy left, original unchecked") << "PartialLeft: an unfinished copy could not be removed." << "It wasn't fully copied, and the original couldn't be checked. The unfinished copy couldn't be removed. Check “%1” for it." << false;
-        QTest::newRow("unfinished copy left, original there") << "CopyLeft: an unfinished copy could not be removed." << "It wasn't fully copied, and the unfinished copy couldn't be removed. Check “%1” for it." << true;
+        QTest::newRow("unfinished copy left, original unchecked") << "PartialLeft: an unfinished copy could not be removed. It is x/.~gl0123abcd.tmp." << "It wasn't fully copied, and the original couldn't be checked. The unfinished copy couldn't be removed. Check “%1/.~gl0123abcd.tmp” for it." << false;
+        QTest::newRow("unfinished copy left, original there") << "CopyLeft: an unfinished copy could not be removed." << "It wasn't fully copied, and the unfinished copy couldn't be removed. It's “%1/a (2).jpg”." << true;
         QTest::newRow("last copy without a name") << "CopyUnconfirmed: the copy could not be confirmed. The copy is x/.~gl0123abcd.tmp." << "The original wasn't found or couldn't be checked, and the copy couldn't get its own name. It's “%1/.~gl0123abcd.tmp”. Rename it to keep it." << false;
         QTest::newRow("in use, removed") << "InUse: another program is using the new copy. Source preserved." << "Another program was using the new copy, so it was removed. The original is unchanged. Try again." << true;
         QTest::newRow("in use, left") << "CopyInUse: another program is using the new copy. It is x/.~gl0123abcd.tmp." << "Another program is using the new copy, so it couldn't be finished. It's “%1/.~gl0123abcd.tmp”. The original is unchanged. Delete the copy when the other program is done." << true;
@@ -683,7 +703,16 @@ private slots:
             QTest::addRow("a folder in part, %s", code) << QString("Incomplete: %1: not everything in this folder was transferred.").arg(code) << "Not everything in this folder was moved, because the folder was replaced or couldn't be checked. Check both folders before you delete anything." << false;
         QTest::newRow("the drive can't confirm") << "CannotConfirm: this drive can't confirm that a file is saved." << "It wasn't moved, because this drive can't confirm that files are saved. You can copy it there instead." << true;
         QTest::newRow("this one wasn't confirmed") << "NotConfirmed: it could not be checked whether the copy is saved." << "It wasn't moved, because Glancelot couldn't check whether the copy was saved. You can try again, or copy it there instead." << true;
-        QTest::newRow("whole copy left, unchecked") << "CopyNotChecked: the copy is complete, but it could not be checked." << "The copy is complete, but Glancelot couldn't check whether it was saved, and couldn't remove it. It's in “%1”. The original is unchanged. Check the copy before you delete anything." << true;
+        QTest::newRow("whole copy left, unchecked") << "CopyNotChecked: the copy is complete, but it could not be checked." << "The copy is complete, but Glancelot couldn't check whether it was saved, and couldn't remove it. It's “%1/a (2).jpg”. The original is unchanged. Check the copy before you delete anything." << true;
+        QTest::newRow("copy left, the drive had an error") << "CopyNotSaved: the drive reported an error when the copy was saved. It is x/.~gl0123abcd.tmp." << "The drive reported an error when the copy was saved, so the copy may be damaged. It couldn't be removed. It's “%1/.~gl0123abcd.tmp”. The original is still where it was. Keep that one." << true;
+        QTest::newRow("copy left, stopped") << "CopyStays: the copy was not finished and checked, and it could not be removed. It is x/.~gl0123abcd.tmp." << "Glancelot stopped before the copy was finished and checked, and couldn't remove it. It's “%1/.~gl0123abcd.tmp”. The original is still where it was. Keep that one." << true;
+        QTest::newRow("copy left, to be checked") << "CopyDiffers: what has the source's name now isn't what was copied. The copy stays." << "What's at the original place now isn't what was copied. The copy was left there, because it may be all that is left of the file. It's “%1/a (2).jpg”. Check both before you delete anything." << false;
+        QTest::newRow("copy left, to be checked, without a name") << "CopyDiffers: what has the source's name now isn't what was copied. The copy stays. It is x/.~gl0123abcd.tmp." << "What's at the original place now isn't what was copied. The copy was left there, because it may be all that is left of the file. It's “%1/.~gl0123abcd.tmp”. It has a temporary name. Rename it to use it. Check both before you delete anything." << false;
+        QTest::newRow("copy left, to be checked, the drive had an error") << "CopyDiffers: NotSaved: what has the source's name now isn't what was copied. The copy stays." << "What's at the original place now isn't what was copied. The copy was left there, because it may be all that is left of the file. It's “%1/a (2).jpg”. The drive reported an error when the copy was saved, so the copy may be damaged. Check both before you delete anything." << false;
+        QTest::newRow("copy left, to be checked, the drive had an error, without a name") << "CopyDiffers: NotSaved: what has the source's name now isn't what was copied. The copy stays. It is x/.~gl0123abcd.tmp." << "What's at the original place now isn't what was copied. The copy was left there, because it may be all that is left of the file. It's “%1/.~gl0123abcd.tmp”. The drive reported an error when the copy was saved, so the copy may be damaged. It has a temporary name. Rename it to use it. Check both before you delete anything." << false;
+        QTest::newRow("copy left, not compared") << "CopyNotCompared: source and copy could not be compared. The copy stays." << "The original and its copy couldn't be compared, so the copy was left there. It's “%1/a (2).jpg”. Check both before you delete anything." << false;
+        QTest::newRow("copy left, not compared, without a name") << "CopyNotCompared: source and copy could not be compared. The copy stays. It is x/.~gl0123abcd.tmp." << "The original and its copy couldn't be compared, so the copy was left there. It's “%1/.~gl0123abcd.tmp”. It has a temporary name. Rename it to use it. Check both before you delete anything." << false;
+        QTest::newRow("copy left, not compared, the drive had an error") << "CopyNotCompared: NotSaved: source and copy could not be compared. The copy stays." << "The original and its copy couldn't be compared, so the copy was left there. It's “%1/a (2).jpg”. The drive reported an error when the copy was saved, so the copy may be damaged. Check both before you delete anything." << false;
         QTest::newRow("outdated copy left") << "ChangedCopyLeft: it changed while it was being moved." << "It changed after you confirmed, so it was left in place. An older copy couldn't be removed. Check “%1” for it." << true;
     }
     void whatCouldNotBeCheckedIsSaid() {
@@ -700,13 +729,15 @@ private slots:
         flow->setProperty("batchItems", QVariantMap{{source, true}});
         flow->setProperty("batchTotal", 1);
         auto* service = h.viewer.copyMoveService();
-        QVERIFY(QMetaObject::invokeMethod(service, "itemFinished", Q_ARG(QString, source), Q_ARG(QString, scene.target.filePath("a.jpg")), Q_ARG(bool, false), Q_ARG(QString, error)));
+        // The copy has another name than the original, as with "Keep both".
+        QVERIFY(QMetaObject::invokeMethod(service, "itemFinished", Q_ARG(QString, source), Q_ARG(QString, scene.target.filePath("a (2).jpg")), Q_ARG(bool, false), Q_ARG(QString, error)));
         QVERIFY(QMetaObject::invokeMethod(service, "batchFinished", Q_ARG(quint64, 1), Q_ARG(int, 0), Q_ARG(int, 1)));
         waitForResults(h);
         const QString shown = textIn(h.window->contentItem());
         if (text.contains("%1/")) text.replace("%1/", QDir::toNativeSeparators(scene.target.path() + "/"));
         QVERIFY2(shown.contains(text.contains("%1") ? text.arg(QDir::toNativeSeparators(scene.target.path())) : text), qPrintable(shown));
         QCOMPARE(shown.contains("still where they were"), whereTheyWere);
+        QCOMPARE(flow->property("unconfirmedAfterError").toBool(), error.contains("NotSaved: ")); // what is said about the other files then
     }
     // The folder around it says only that it is incomplete. So one inside it that was replaced, or went away, is named itself.
     void aFolderInsideThatStoppedIsNamed_data() {
@@ -756,23 +787,12 @@ private slots:
                                                 {true, later, "It changed after you confirmed, so it was left in place."},
                                                 {true, "LinkUnknown: it couldn't be checked whether this folder is a link.", "Glancelot couldn't check whether it's a link to another folder, so it was left where it was. You can copy it instead."},
                                                 {false, "TargetTooLong: its path would be too long there.", "Its path would be too long there. Shorten its name, or choose a folder with a shorter path, then try again."},
-                                                {true, "TargetInsideTooLong: the path of something in it would be too long there.", "The path of something in it would be too long there. Shorten a folder name in it, or choose a folder with a shorter path, then try again."},
-                                                {false, "Unreadable: it couldn't be compared with its copy.", "It couldn't be compared with its copy, so the copy was removed. Try again."}}) {
+                                                {true, "TargetInsideTooLong: the path of something in it would be too long there.", "The path of something in it would be too long there. Shorten a folder name in it, or choose a folder with a shorter path, then try again."}}) {
             h.object("transferFlow")->setProperty("resultIsMove", move);
             QVariant shown;
             QVERIFY(QMetaObject::invokeMethod(h.object("transferFlow"), "failureText", Q_RETURN_ARG(QVariant, shown), Q_ARG(QVariant, error), Q_ARG(QVariant, folder + "/a.jpg")));
             QCOMPARE(shown.toString(), text);
         }
-    }
-    void aCopySaysWhereItsUnfinishedCopyIs() {
-        Scene scene;
-        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
-        QVERIFY(h.window);
-        QVariant shown;
-        QVERIFY(QMetaObject::invokeMethod(h.object("transferFlow"), "failureText", Q_RETURN_ARG(QVariant, shown),
-                                          Q_ARG(QVariant, QString("ChangedCopyLeft: it changed while it was being copied, and the unfinished copy could not be removed. It is x/.~gl0123abcd.tmp.")),
-                                          Q_ARG(QVariant, scene.target.filePath("a.jpg"))));
-        QCOMPARE(shown.toString(), QString("It changed while it was being copied, and the unfinished copy couldn't be removed. Check “%1” for it.").arg(QDir::toNativeSeparators(scene.target.filePath(".~gl0123abcd.tmp"))));
     }
     // The copies are there and count as done. One small notice, and no list to close.
     void aCopyThatTheDriveCannotConfirmIsSaidOnce() {

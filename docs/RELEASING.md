@@ -114,14 +114,14 @@ GLANCELOT_QT_IMAGE=glancelot-qt:6.8.3 tools/platform/linux_package.sh --output <
 python3 tools/platform/artifacts.py checksums <folder>/SHA256SUMS <folder>/*.exe <folder>/*.zip <folder>/*.tar.gz
 ```
 
-For a release candidate, use `-Suffix -rc.1` in place of `-Kind release`, and `--suffix=-rc.1` for Linux.
+For a release candidate, use `-Suffix '-rc.1'` in place of `-Kind release`, and `--suffix=-rc.1` for Linux. The quotes matter: without them, PowerShell cuts the suffix in two.
 
 - **Installer.** It is made with Inno Setup, from the same sealed folder as the zip. Take the version and checksum from the proposed job, and compare the checksum before you start the download. The installer is for one person and never asks for an administrator. `tools/platform/windows_installer_check.ps1` tries install, upgrade and uninstall, on a machine that is thrown away.
-- **Notices.** `tools/platform/notices.py` writes the folder `licenses` of each package. It fails for a program file that it doesn't know. With `-Kind release` it also fails while the text of a licence is missing from `tools/platform/licenses`, so the first release can't be made before they are all there.
+- **Notices.** `tools/platform/notices.py` writes the folder `licenses` of each package. It fails for a program file that it doesn't know. For a release or a release candidate it also fails while the text of a licence is missing from `tools/platform/licenses`, or a licence is unconfirmed, so neither can be made before they are all there. To try the packages before that, use `-Suffix '-dev.1'`, and give those files to nobody.
 - **Sources.** THIRD_PARTY_NOTICES.md names the exact source archives of Qt and libtiff. Before each release, check that every address still answers. If one doesn't, attach the archive to the release.
 - **Not signed.** The Windows files have no signature. Put this on the download page:
 
-> Glancelot isn't signed yet, so Windows may show "Windows protected your PC" when you start it. Select **More info**, then **Run anyway**, if you downloaded it from this page. You can check your download against `SHA256SUMS` first. On a PC with Smart App Control on, Windows may block Glancelot completely, the portable version too, and there is no way to allow a single app.
+> Glancelot isn't signed yet, so Windows may show "Windows protected your PC" when you start it. Select **More info**, then **Run anyway**, if you downloaded it from this page. You can [check your download](https://github.com/dvortsis/glancelot/blob/main/docs/INSTALLING.md#check-your-download) against `SHA256SUMS` first. On a PC with Smart App Control on, Windows may block Glancelot completely, the portable version too, and there is no way to allow a single app.
 
 ## Files that a later version reads
 

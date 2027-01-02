@@ -273,6 +273,9 @@ private slots:
         row("JPEG, EXIF 0", jpeg(size, exifSegment(none)), true, 0);
         row("JPEG, EXIF 0 and an XMP rating that is no whole number", jpeg(size, exifSegment(none) + xmpSegment("<x xmp:Rating=\"3.5\"/>")), false, 0, unreadable);
         row("JPEG, a rejection", jpeg(size, exifSegment(rejected)), true, -1);
+        row("JPEG, a rejection in XMP, and stars in EXIF", jpeg(size, exifSegment(rated) + xmpSegment("<x xmp:Rating=\"-1\"/>")), true, -1, OwnStars::Some);
+        row("JPEG, a rejection in XMP, and 99 in EXIF", jpeg(size, exifSegment(odd) + xmpSegment("<x xmp:Rating=\"-1\"/>")), true, -1, unreadable);
+        row("JPEG, a rejection in XMP and in EXIF", jpeg(size, exifSegment(rejected) + xmpSegment("<x xmp:Rating=\"-1\"/>")), true, -1);
         const QByteArray wideProfile(70 * 1024, 'x');
         row("PNG, the pixels past the limit", png(chunk("iCCP", wideProfile) + chunk("IDAT", "x")), false, -100, unreadable);
         row("PNG, a text across the limit", png(chunk("IDAT", "x") + chunk("iTXt", text(wideProfile + five))), false, -100, unreadable);
@@ -289,6 +292,7 @@ private slots:
         const auto keys = readMetaKeys(path, {});
         QCOMPARE(keys.ratingKnown, known);
         QCOMPARE(int(keys.rating.value_or(-100)), rating);
+        QCOMPARE(int(keys.ownRating.value_or(-100)), rating);
         QCOMPARE(int(keys.ownStars), stars);
     }
     void everyCutOfAHeaderIsSafe() {
@@ -1083,7 +1087,7 @@ private slots:
         QCOMPARE(value(1, DirectoryEntryModel::RatingRole), QVariant(-1));
         QVERIFY(!value(2, DirectoryEntryModel::CaptureTimeRole).isValid() && !value(2, DirectoryEntryModel::RatingRole).isValid());
         const auto names = grid.model.roleNames();
-        for (const char* name : {"captureTime", "pixelWidth", "pixelHeight", "rating", "metaState"}) QVERIFY(names.values().contains(name));
+        for (const char* name : {"captureTime", "pixelWidth", "pixelHeight", "rating", "ownRating", "metaState"}) QVERIFY(names.values().contains(name));
     }
     void theWindowIsBoundedAndCentred() {
         const Folder folder(0);
@@ -1323,6 +1327,7 @@ private slots:
         setRatingOverlay([&](const QString& path) -> std::optional<std::int8_t> { ++asked; return path.endsWith("a.jpg") && sidecar >= 0 ? std::optional(std::int8_t(sidecar)) : std::nullopt; });
         const auto remove = qScopeGuard([] { setRatingOverlay({}); });
         const auto rating = [](const Grid& grid, int row) { return grid.model.data(grid.model.index(row), DirectoryEntryModel::RatingRole); };
+        const auto own = [](const Grid& grid, int row) { return grid.model.data(grid.model.index(row), DirectoryEntryModel::OwnRatingRole); };
         ReadGate gate;
         Grid grid(folder.path); QVERIFY(grid.settle());
         QCOMPARE(asked.load(), 0); QVERIFY(!rating(grid, 0).isValid()); // the sort doesn't ask, and the embedded rating is not shown as final
@@ -1330,6 +1335,7 @@ private slots:
         grid.model.requestMetadata(0, 1);
         QTRY_COMPARE_WITH_TIMEOUT(rating(grid, 0), QVariant(5), kWait); QTRY_COMPARE_WITH_TIMEOUT(rating(grid, 1), QVariant(2), kWait);
         QCOMPARE(gate.reads(), 2); QCOMPARE(asked.load(), 2);
+        for (const int row : {0, 1}) QCOMPARE(own(grid, row), QVariant(2)); // what the file says stays apart from that (C2B)
         for (const int value : {1, -1}) { // a changed sidecar, and then none
             sidecar = value; MetadataKeyCache::instance().invalidate(directory_scan::keyFor(folder.dir.filePath("a.jpg"))); grid.model.requestMetadata(0, 1);
             QTRY_COMPARE_WITH_TIMEOUT(rating(grid, 0), QVariant(value < 0 ? 2 : value), kWait);

@@ -534,7 +534,9 @@ bool Navigator::open(const fs::path& file, std::error_code& error) {
         if (!error) error = std::make_error_code(std::errc::invalid_argument);
         return false;
     }
-    std::ifstream readable(detail::systemPath(path), std::ios::binary);
+    // Closed again at once. Kept open while the folder is listed, it would keep the photo from being renamed or deleted on Windows,
+    // and a decoder that starts meanwhile would inherit it.
+    const bool readable = std::ifstream(detail::systemPath(path), std::ios::binary).is_open();
     if (cancelled()) return false;
     if (!readable) { error = std::make_error_code(std::errc::permission_denied); return false; }
     auto order = listFolderWith(path.parent_path(), sort_, cancel_, &path); // a hidden photo that is asked for is shown

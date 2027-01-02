@@ -14,8 +14,10 @@
 #include <QTemporaryDir>
 #include <QTimeZone>
 #include <QtTest>
+#include <algorithm>
 #include <atomic>
 #include <condition_variable>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -31,10 +33,10 @@ using namespace glancelot::assets;
 namespace {
 constexpr int kWait = 10000;
 fs::path root() { return fs::path("/fixture"); }
-QString name(const fs::path& path) { return detail::displayPath(path.filename()); }
+QString name(const fs::path& path) { return assets::detail::displayPath(path.filename()); }
 std::vector<ListingInput> listing(const QStringList& names, const fs::path& directory = root()) {
     std::vector<ListingInput> entries;
-    for (const auto& n : names) entries.push_back({directory / detail::nativePath(n), true});
+    for (const auto& n : names) entries.push_back({directory / assets::detail::nativePath(n), true});
     return entries;
 }
 GroupingSnapshot groups(const QStringList& names, bool caseSensitive = false, bool truncated = false) {
@@ -58,7 +60,7 @@ std::map<QString, Exclusion> excluded(const Expansion& e) {
 }
 
 // A volume that exists only as name lists, so bounds and budgets don't need 100,000 real files or real seconds.
-struct FakeVolume final : detail::LookupBackend {
+struct FakeVolume final : assets::detail::LookupBackend {
     std::map<fs::path, QStringList> directories;
     std::map<fs::path, std::vector<std::pair<fs::path, bool>>> extra; // non-regular entries
     std::set<fs::path> gone;
@@ -76,7 +78,7 @@ struct FakeVolume final : detail::LookupBackend {
         clock += costPerRead;
         for (const auto& n : directories[directory]) {
             clock += costPerEntry;
-            if (!visit({directory / detail::nativePath(n), true})) return true;
+            if (!visit({directory / assets::detail::nativePath(n), true})) return true;
         }
         return true;
     }
@@ -91,11 +93,11 @@ struct FakeVolume final : detail::LookupBackend {
     std::chrono::steady_clock::time_point now() override { return clock; }
 };
 struct InstallVolume {
-    explicit InstallVolume(detail::LookupBackend& backend) { detail::setLookupBackendForTests(&backend); }
-    ~InstallVolume() { detail::setLookupBackendForTests(nullptr); }
+    explicit InstallVolume(assets::detail::LookupBackend& backend) { assets::detail::setLookupBackendForTests(&backend); }
+    ~InstallVolume() { assets::detail::setLookupBackendForTests(nullptr); }
 };
 // Holds a lookup open until the test lets it go, so cancellation and supersession are deterministic.
-struct GatedVolume final : detail::LookupBackend {
+struct GatedVolume final : assets::detail::LookupBackend {
     std::mutex mutex;
     std::condition_variable wake;
     bool open{false};
@@ -111,7 +113,7 @@ struct GatedVolume final : detail::LookupBackend {
     bool caseSensitive(const fs::path&, const fs::path&) override { return false; }
     std::chrono::steady_clock::time_point now() override { return std::chrono::steady_clock::now(); }
 };
-fs::path nativeOf(const QString& path) { return detail::nativePath(path); }
+fs::path nativeOf(const QString& path) { return assets::detail::nativePath(path); }
 QString touch(const QTemporaryDir& dir, const QString& fileName, const QByteArray& bytes = "generated") {
     QFile file(dir.filePath(fileName));
     if (file.open(QIODevice::WriteOnly)) file.write(bytes);
@@ -139,12 +141,12 @@ QStringList namesIn(const QVariantList& rows, const char* key = "name") {
 }
 // The real filesystem, with the reads counted per folder and the case rule optionally forced, so a test can see how often a
 // plan reads its destination and what an insensitive volume does on a sensitive test machine.
-struct CountingRealVolume final : detail::LookupBackend {
-    detail::LookupBackend& real = detail::activeLookupBackend();
+struct CountingRealVolume final : assets::detail::LookupBackend {
+    assets::detail::LookupBackend& real = assets::detail::activeLookupBackend();
     std::map<QString, int> reads;
     std::optional<bool> forceCaseSensitive;
     bool readDirectory(const fs::path& directory, const std::function<bool(const ListingInput&)>& visit) override {
-        ++reads[QDir::cleanPath(detail::displayPath(directory))];
+        ++reads[QDir::cleanPath(assets::detail::displayPath(directory))];
         return real.readDirectory(directory, visit);
     }
     std::optional<MutationTarget> snapshot(const fs::path& path) override { return real.snapshot(path); }
@@ -162,8 +164,8 @@ struct FaultHookScope { // clears the copy worker's hook when a test ends, passe
     ~FaultHookScope() { copy_safety::setFaultHookForTesting({}); }
 };
 struct NumberLimitScope {
-    explicit NumberLimitScope(int limit) { detail::setNumberLimitForTests(limit); }
-    ~NumberLimitScope() { detail::setNumberLimitForTests(0); }
+    explicit NumberLimitScope(int limit) { assets::detail::setNumberLimitForTests(limit); }
+    ~NumberLimitScope() { assets::detail::setNumberLimitForTests(0); }
 };
 QStringList warningsOf(const QSignalSpy& finished) { // successes that aren't clean
     QStringList out;
@@ -196,6 +198,7 @@ const QString kChangedCopyLeft = "a.xmp: ChangedCopyLeft: it changed while it wa
 const QString kUnconfirmed = "CopyUnconfirmed: the copy could not be confirmed. Source and copy were not removed.";
 const QString kSourceUnknown = "SourceUnknown: copied successfully, but the original source could not be checked.";
 const QString kUnreadable = "Unreadable: it couldn't be checked.";
+const QString kDiffers = "CopyDiffers: what has the source's name now isn't what was copied. The copy stays.";
 const QString kCannotWrite = "Cannot open destination file for writing.";
 struct Ran { QStringList failures, warnings; int succeeded{-1}; };
 // One transfer that copies file by file, with `hook` called at every point.
@@ -233,8 +236,8 @@ Ran runWith(const QStringList& sources, const QString& destination, CopyMoveServ
     return {failuresOf(finished), warningsOf(finished), batch[0][1].toInt()};
 }
 struct LookupScope { // restores the real filesystem when a test ends, passed or not
-    explicit LookupScope(detail::LookupBackend* backend) { detail::setLookupBackendForTests(backend); }
-    ~LookupScope() { detail::setLookupBackendForTests(nullptr); }
+    explicit LookupScope(assets::detail::LookupBackend* backend) { assets::detail::setLookupBackendForTests(backend); }
+    ~LookupScope() { assets::detail::setLookupBackendForTests(nullptr); }
 };
 QVariantMap planOf(CopyMoveService& service, const QStringList& paths, const QString& destination, const QString& scope,
                    CopyMoveService::TransferMode mode = CopyMoveService::TransferMode::Copy) {
@@ -402,9 +405,9 @@ private slots:
     }
     void hintsAreFencedByGeneration() {
         const auto snapshot = groups({"a.CR2", "a.jpg"});
-        QCOMPARE(detail::hintIfCurrent(&snapshot, 7), &snapshot);
-        QVERIFY(!detail::hintIfCurrent(&snapshot, 8));
-        QVERIFY(!detail::hintIfCurrent(nullptr, 7));
+        QCOMPARE(assets::detail::hintIfCurrent(&snapshot, 7), &snapshot);
+        QVERIFY(!assets::detail::hintIfCurrent(&snapshot, 8));
+        QVERIFY(!assets::detail::hintIfCurrent(nullptr, 7));
     }
 
     // --- File-only versus asset
@@ -544,7 +547,7 @@ private slots:
         for (std::size_t i = 0; i < requests; ++i) {
             const QString file = QString("IMG_%1.CR2").arg(i);
             files << file;
-            requested.push_back(root() / detail::nativePath(file));
+            requested.push_back(root() / assets::detail::nativePath(file));
         }
         volume.directories[root()] = files;
         const auto e = expand(requested, Scope::Asset, Operation::Trash, nullptr);
@@ -563,7 +566,7 @@ private slots:
         for (std::size_t i = 0; i < requests; ++i) {
             const QString stem = QString("IMG_%1").arg(i);
             files << stem + ".CR2" << stem + ".JPG";
-            requested.push_back(root() / detail::nativePath(stem + ".CR2"));
+            requested.push_back(root() / assets::detail::nativePath(stem + ".CR2"));
         }
         volume.directories[root()] = files;
         const auto e = expand(requested, Scope::Asset, Operation::Trash, nullptr);
@@ -580,7 +583,7 @@ private slots:
         std::vector<fs::path> requested;
         for (int i = 0; i < 1000; ++i) {
             files << QString("IMG_%1.CR2").arg(i) << QString("IMG_%1.JPG").arg(i);
-            requested.push_back(root() / detail::nativePath(QString("IMG_%1.CR2").arg(i)));
+            requested.push_back(root() / assets::detail::nativePath(QString("IMG_%1.CR2").arg(i)));
         }
         volume.directories[root()] = files;
         const auto e = expand(requested, Scope::FileOnly, Operation::Trash, nullptr);
@@ -1028,22 +1031,23 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, kWait);
         const QVariantMap summary = ready[0][1].toMap();
         QCOMPARE(summary["scope"].toString(), QString("asset"));
-        QCOMPARE(namesIn(summary["targets"].toList()), (QStringList{"IMG.CR2", "IMG.jpg", "IMG.xmp"}));
+        QCOMPARE(namesIn(summary["targets"].toList()), (QStringList{"IMG.CR2", "IMG.jpg"}));
         QCOMPARE(namesIn(summary["companions"].toList()), (QStringList{"IMG.jpg", "IMG.tif", "IMG.xmp"}));
-        for (const auto& row : summary["companions"].toList()) {
+        for (const auto& row : summary["companions"].toList()) { // IMG.tif stays, and it may need IMG.xmp
             const QVariantMap companion = row.toMap();
-            const bool isTif = companion["name"].toString() == "IMG.tif";
-            QCOMPARE(companion["included"].toBool(), !isTif);
-            QCOMPARE(companion["exclusion"].toString(), isTif ? QString("notApplicable") : QString());
+            const QString file = companion["name"].toString();
+            QCOMPARE(companion["included"].toBool(), file == "IMG.jpg");
+            QCOMPARE(companion["exclusion"].toString(), QString(file == "IMG.tif" ? "notApplicable" : file == "IMG.xmp" ? "needed" : ""));
+            QCOMPARE(companion["neededBy"].toString(), QString(file == "IMG.xmp" ? "IMG.tif" : ""));
             QCOMPARE(companion["requestedBy"].toString(), cr2);
         }
         QVERIFY(service.confirm(id));
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, kWait);
         QStringList asked = trash->asked;
         asked.sort();
-        QCOMPARE(asked, (QStringList{"IMG.CR2", "IMG.jpg", "IMG.xmp"}));
-        QVERIFY(!QFile::exists(cr2) && !QFile::exists(jpg) && !QFile::exists(xmp));
-        QVERIFY(QFile::exists(tif) && QFile::exists(other));
+        QCOMPARE(asked, (QStringList{"IMG.CR2", "IMG.jpg"}));
+        QVERIFY(!QFile::exists(cr2) && !QFile::exists(jpg));
+        QVERIFY(QFile::exists(xmp) && QFile::exists(tif) && QFile::exists(other));
     }
     void partialFailureIsReportedPerMember() {
         QTemporaryDir media, bin;
@@ -1080,6 +1084,309 @@ private slots:
         QCOMPARE(finished[0][1].toList().size(), 2);
         QCOMPARE(finished[0][1].toList()[1].toMap()["outcome"].toString(), QString("changed"));
         QVERIFY(QFile::exists(xmp) && !QFile::exists(cr2));
+    }
+    // C2B: rejected photos go with their sidecars. One that another photo may need stays, and so does one whose photo stays.
+    void sidecarsGoAfterTheirPhotos_data() { QTest::addColumn<QString>("scope"); for (const char* scope : {"sidecars", "assetInOrder", "asset"}) QTest::newRow(scope) << scope; }
+    void sidecarsGoAfterTheirPhotos() {
+        QFETCH(QString, scope);
+        QTemporaryDir media, bin;
+        QStringList photos;
+        for (const char* file : {"a.jpg", "b.jpg", "d.jpg", "e.jpg", "p.CR2", "p.jpg"}) photos << touch(media, file);
+        for (const char* file : {"a.xmp", "b.jpg.xmp", "b.xmp", "d.xmp", "d.gif", "e.xmp", "p.xmp", "p.CR2.xmp", "other.jpg", "other.xmp"}) touch(media, file); // d.gif isn't in the plan
+        auto backend = std::make_unique<FakeTrash>(nativeOf(bin.path()));
+        backend->failNames = {"e.jpg", "p.jpg"};
+        FakeTrash* trash = backend.get();
+        FileOperationService service(std::move(backend));
+        QSignalSpy ready(&service, &FileOperationService::planReady), finished(&service, &FileOperationService::finished);
+        const quint64 id = service.planScoped(photos, "grid", scope);
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, kWait);
+        const QVariantMap summary = ready[0][1].toMap();
+        QCOMPARE(summary["scope"].toString(), scope);
+        QVERIFY(!summary["companionsIncomplete"].toBool());
+        QCOMPARE(namesIn(summary["targets"].toList()), (QStringList{"a.jpg", "a.xmp", "b.jpg", "b.jpg.xmp", "b.xmp", "d.jpg", "e.jpg", "e.xmp", "p.CR2", "p.CR2.xmp", "p.jpg", "p.xmp"}));
+        QStringList staying;
+        for (const auto& row : summary["companions"].toList())
+            if (const QString file = row.toMap()["name"].toString(); file.endsWith(".xmp") && !row.toMap()["included"].toBool()) staying << file;
+        QCOMPARE(staying, QStringList{"d.xmp"});                // and the question can say so
+        QVERIFY(service.confirm(id));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, kWait);
+        QStringList left;
+        for (const auto& row : finished[0][1].toList()) {
+            const QVariantMap result = row.toMap();
+            if (result["outcome"].toString() == "trashed") continue;
+            left << result["name"].toString();
+            if (left.back().endsWith(".xmp")) { QCOMPARE(result["outcome"].toString(), QString("cancelled")); QVERIFY(result["message"].toString().contains(left.back().left(1) + ".jpg")); QCOMPARE(result["kept"].toString(), QString("needed")); }
+        }
+        left.sort();
+        QCOMPARE(left, (QStringList{"e.jpg", "e.xmp", "p.jpg", "p.xmp"}));
+        for (const char* file : {"d.gif", "d.xmp", "e.jpg", "e.xmp", "p.jpg", "p.xmp", "other.jpg", "other.xmp"}) QVERIFY2(QFile::exists(media.filePath(file)), file);
+        // No sidecar goes before the photos of the folder: what is left there is looked at in between, once.
+        const auto isSidecar = [](const QString& file) { return file.endsWith(".xmp"); };
+        QVERIFY(std::is_partitioned(trash->asked.begin(), trash->asked.end(), std::not_fn(isSidecar)));
+        QCOMPARE(int(std::count_if(trash->asked.begin(), trash->asked.end(), isSidecar)), 4);
+        QVERIFY(!trash->asked.contains("e.xmp") && !trash->asked.contains("p.xmp"));
+    }
+    // A pair of which one file isn't asked for, and a Live Photo's video.
+    void onlySidecarsGoWithThePhotos() {
+        QTemporaryDir media, bin;
+        const QString jpg = touch(media, "c.jpg"), live = touch(media, "live.heic");
+        for (const char* file : {"c.CR2", "c.xmp", "c.jpg.xmp", "c.CR2.xmp", "live.mov", "live.xmp"}) touch(media, file);
+        FileOperationService service(std::make_unique<FakeTrash>(nativeOf(bin.path())));
+        QSignalSpy ready(&service, &FileOperationService::planReady);
+        service.planScoped({jpg, live}, "grid", "sidecars");
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, kWait);
+        const QVariantMap summary = ready[0][1].toMap();
+        QCOMPARE(namesIn(summary["targets"].toList()), (QStringList{"c.jpg", "c.jpg.xmp", "live.heic", "live.xmp"}));
+        QStringList staying;
+        for (const auto& row : summary["companions"].toList()) if (!row.toMap()["included"].toBool()) staying << row.toMap()["name"].toString();
+        staying.sort();
+        QCOMPARE(staying, (QStringList{"c.CR2", "c.CR2.xmp", "c.xmp", "live.mov"}));
+    }
+    // Nobody can say whose sidecars they are once the folder can't be read, so they stay, and the plan says that it doesn't know.
+    void sidecarsStayWhenTheirFolderCantBeRead_data() {
+        QTest::addColumn<int>("good");                          // so many looks at the folder are answered: for the set, for the plan, and for the run
+        QTest::addColumn<bool>("empty");                        // and then it looks empty, as a folder that may not be read can
+        for (const int good : {1, 2}) for (const bool empty : {false, true}) QTest::addRow("%s, %s", good == 1 ? "for the plan" : "for the run", empty ? "it looks empty" : "an error") << good << empty;
+    }
+    void sidecarsStayWhenTheirFolderCantBeRead() {
+        QFETCH(int, good);
+        QFETCH(bool, empty);
+        struct Once final : assets::detail::LookupBackend {
+            assets::detail::LookupBackend& real = assets::detail::activeLookupBackend();
+            int good{};
+            bool empty{};
+            std::atomic_int reads{};
+            bool readDirectory(const fs::path& directory, const std::function<bool(const ListingInput&)>& visit) override { return ++reads <= good ? real.readDirectory(directory, visit) : empty; }
+            std::optional<MutationTarget> snapshot(const fs::path& path) override { return real.snapshot(path); }
+            bool caseSensitive(const fs::path& directory, const fs::path& sample) override { return real.caseSensitive(directory, sample); }
+            std::chrono::steady_clock::time_point now() override { return real.now(); }
+        } volume;
+        volume.good = good;
+        volume.empty = empty;
+        QTemporaryDir media, bin;
+        const QString jpg = touch(media, "a.jpg"), xmp = touch(media, "a.xmp");
+        assets::detail::setLookupBackendForTests(&volume);
+        const auto real = qScopeGuard([] { assets::detail::setLookupBackendForTests(nullptr); });
+        FileOperationService service(std::make_unique<FakeTrash>(nativeOf(bin.path())));
+        QSignalSpy ready(&service, &FileOperationService::planReady), finished(&service, &FileOperationService::finished);
+        const quint64 id = service.planScoped({jpg}, "grid", "sidecars");
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, kWait);
+        QCOMPARE(volume.reads.load(), 2);
+        QCOMPARE(namesIn(ready[0][1].toMap()["targets"].toList()), good == 1 ? QStringList{"a.jpg"} : QStringList({"a.jpg", "a.xmp"}));
+        QCOMPARE(ready[0][1].toMap()["companionsIncomplete"].toBool(), good == 1);
+        QCOMPARE(ready[0][1].toMap()["companions"].toList().value(0).toMap()["exclusion"].toString(), QString(good == 1 ? "folderUnread" : ""));
+        QVERIFY(service.confirm(id));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, kWait);
+        QVERIFY(!QFile::exists(jpg) && QFile::exists(xmp));
+        if (good == 2) QCOMPARE(finished[0][1].toList().value(1).toMap()["kept"].toString(), QString("unread"));
+    }
+    // A sidecar goes only when no file is left that it may belong to, whatever that file is. It is there before the question, or it comes
+    // while the question is open.
+    void aSidecarStaysWithEveryFileThatNeedsIt_data() {
+        QTest::addColumn<QString>("scope");
+        QTest::addColumn<QString>("other");
+        QTest::addColumn<bool>("late");
+        QStringList others{"IMG.srw", "IMG.crw", "IMG.x3f", "IMG.rwl", "IMG.3fr", "IMG.gpr", "IMG.hif", "IMG.psd", "IMG.tif", "IMG.txt", "IMG"};
+        for (const char* scope : {"sidecars", "assetInOrder", "asset"}) for (const bool late : {false, true}) for (const QString& other : std::as_const(others))
+            QTest::addRow("%s, %s %s", scope, qPrintable(other), late ? "comes" : "is there") << scope << other << late;
+#if !defined(Q_OS_WIN) && !defined(Q_OS_MACOS)
+        for (const bool late : {false, true}) QTest::addRow("sidecars, IMG.JPG %s", late ? "comes" : "is there") << "sidecars" << "IMG.JPG" << late; // another file here
+#endif
+    }
+    void aSidecarStaysWithEveryFileThatNeedsIt() {
+        QFETCH(QString, scope);
+        QFETCH(QString, other);
+        QFETCH(bool, late);
+        QTemporaryDir media, bin;
+        const QStringList photos{touch(media, "IMG.jpg"), touch(media, "plain.jpg")};
+        const QString xmp = touch(media, "IMG.xmp"), own = touch(media, "IMG.jpg.xmp"), plain = touch(media, "plain.xmp");
+        if (!late) touch(media, other);
+        FileOperationService service(std::make_unique<FakeTrash>(nativeOf(bin.path())));
+        QSignalSpy ready(&service, &FileOperationService::planReady), finished(&service, &FileOperationService::finished);
+        const quint64 id = service.planScoped(photos, "grid", scope);
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, kWait);
+        const QVariantMap summary = ready[0][1].toMap();
+        // IMG.jpg.xmp is for IMG.jpg alone. Where the two names differ only in case, nobody can tell, so it stays as well.
+        const bool sameName = other == "IMG.JPG";
+        QStringList planned{"IMG.jpg", "plain.jpg", "plain.xmp"};
+        if (late || !sameName) planned << "IMG.jpg.xmp";
+        if (late) planned << "IMG.xmp";
+        planned.sort();
+        QCOMPARE(namesIn(summary["targets"].toList()), planned);
+        for (const auto& row : summary["companions"].toList()) if (const QVariantMap one = row.toMap(); one["name"].toString() == "IMG.xmp") {
+            QCOMPARE(one["included"].toBool(), late);
+            if (sameName) continue;                             // the set itself can't tell whose it is
+            QCOMPARE(one["exclusion"].toString(), QString(late ? "" : "needed"));
+            QCOMPARE(one["neededBy"].toString(), late ? QString() : other);
+        }
+        if (late) touch(media, other);
+        QVERIFY(service.confirm(id));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, kWait);
+        for (const auto& row : finished[0][1].toList()) if (const QVariantMap one = row.toMap(); one["name"].toString() == "IMG.xmp") {
+            QCOMPARE(one["outcome"].toString(), QString("cancelled"));
+            QCOMPARE(one["kept"].toString(), QString("needed"));
+            QVERIFY2(one["message"].toString().contains(QStringLiteral("“%1” is still there").arg(other)), qPrintable(one["message"].toString()));
+        }
+        QVERIFY(QFile::exists(xmp) && QFile::exists(media.filePath(other)));
+        QCOMPARE(QFile::exists(own), sameName);
+        for (const QString& gone : photos + QStringList{plain}) QVERIFY2(!QFile::exists(gone), qPrintable(gone));
+    }
+    // A Live Photo of which only the picture was asked for: IMG.xmp goes with it, and the video keeps the one that has its whole name. When
+    // the video was asked for too and can't be moved, it keeps both.
+    void aVideoKeepsItsSidecar() {
+        for (const bool both : {false, true}) {
+            QTemporaryDir media, bin;
+            QStringList asked{touch(media, "live.heic")};
+            const QString video = touch(media, "live.mov");
+            for (const char* file : {"live.xmp", "live.mov.xmp"}) touch(media, file);
+            if (both) asked << video;
+            auto backend = std::make_unique<FakeTrash>(nativeOf(bin.path()));
+            backend->failNames = {"live.mov"};
+            FileOperationService service(std::move(backend));
+            QSignalSpy ready(&service, &FileOperationService::planReady), finished(&service, &FileOperationService::finished);
+            const quint64 id = service.planScoped(asked, "grid", both ? "asset" : "sidecars");
+            QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, kWait);
+            QCOMPARE(namesIn(ready[0][1].toMap()["targets"].toList()), both ? QStringList({"live.heic", "live.mov", "live.mov.xmp", "live.xmp"}) : QStringList({"live.heic", "live.xmp"}));
+            QVERIFY(service.confirm(id));
+            QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, kWait);
+            QVERIFY(!QFile::exists(asked[0]) && QFile::exists(video));
+            QVERIFY(QFile::exists(media.filePath("live.mov.xmp")));
+            QCOMPARE(QFile::exists(media.filePath("live.xmp")), both);
+        }
+    }
+    // The same where the plan itself takes one file less than was asked for.
+    void aSidecarStaysWithWhatIsLeft_data() { QTest::addColumn<QString>("scope"); for (const char* scope : {"sidecars", "asset"}) QTest::newRow(scope) << scope; }
+    void aSidecarStaysWithWhatIsLeft() {
+        QFETCH(QString, scope);
+        QTemporaryDir media, bin;
+        const QString a = touch(media, "a.jpg"), b = media.filePath("b.jpg");
+        std::error_code error;
+        fs::create_hard_link(nativeOf(a), nativeOf(b), error);
+        if (error) QSKIP("this volume has no hard links");
+        for (const char* file : {"a.xmp", "b.xmp"}) touch(media, file);
+        FileOperationService service(std::make_unique<FakeTrash>(nativeOf(bin.path())));
+        QSignalSpy ready(&service, &FileOperationService::planReady), finished(&service, &FileOperationService::finished);
+        const quint64 id = service.planScoped({a, b}, "grid", scope);
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, kWait);
+        const QStringList planned = namesIn(ready[0][1].toMap()["targets"].toList());
+        QCOMPARE(planned.size(), 2);
+        QCOMPARE(QFileInfo(planned[0]).completeBaseName(), QFileInfo(planned[1]).completeBaseName());
+        QVERIFY(service.confirm(id));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, kWait);
+        QVERIFY(QFile::exists(a) != QFile::exists(b));
+        QCOMPARE(QFile::exists(media.filePath("a.xmp")), QFile::exists(a));
+        QCOMPARE(QFile::exists(media.filePath("b.xmp")), QFile::exists(b));
+    }
+    // And where nobody can say whether the file is gone.
+    void aSidecarStaysInDoubt_data() {
+        QTest::addColumn<QString>("scope");
+        QTest::addColumn<bool>("late");
+        for (const char* scope : {"sidecars", "assetInOrder", "asset"}) for (const bool late : {false, true}) QTest::addRow("%s, %s", scope, late ? "while the question is open" : "before the plan") << scope << late;
+    }
+    void aSidecarStaysInDoubt() {
+        QFETCH(QString, scope);
+        QFETCH(bool, late);
+        struct TakesItAway final : assets::detail::LookupBackend {
+            assets::detail::LookupBackend& real = assets::detail::activeLookupBackend();
+            std::function<void()> then;                         // once, after the first look at the folder
+            bool readDirectory(const fs::path& directory, const std::function<bool(const ListingInput&)>& visit) override {
+                const bool read = real.readDirectory(directory, visit);
+                if (const auto now = std::exchange(then, {})) now();
+                return read;
+            }
+            std::optional<MutationTarget> snapshot(const fs::path& path) override { return real.snapshot(path); }
+            bool caseSensitive(const fs::path& directory, const fs::path& sample) override { return real.caseSensitive(directory, sample); }
+            std::chrono::steady_clock::time_point now() override { return real.now(); }
+        } volume;
+        QTemporaryDir media, bin, elsewhere;
+        const QString a = touch(media, "a.jpg"), b = touch(media, "b.jpg"), bXmp = touch(media, "b.xmp"), aXmp = touch(media, "a.xmp"), away = elsewhere.filePath("b.jpg");
+        if (!late) volume.then = [&] { QFile::rename(b, away); };
+        LookupScope lookups(&volume);
+        FileOperationService service(std::make_unique<FakeTrash>(nativeOf(bin.path())));
+        QSignalSpy ready(&service, &FileOperationService::planReady), finished(&service, &FileOperationService::finished);
+        const quint64 id = service.planScoped({a, b}, "grid", scope);
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, kWait);
+        QCOMPARE(namesIn(ready[0][1].toMap()["targets"].toList()), late ? QStringList({"a.jpg", "a.xmp", "b.jpg", "b.xmp"}) : QStringList({"a.jpg", "a.xmp"}));
+        if (late) QVERIFY(QFile::rename(b, away));
+        else QCOMPARE(ready[0][1].toMap()["rejected"].toList().value(0).toMap()["sidecars"].toString(), QString("b.xmp"));
+        QVERIFY(service.confirm(id));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, kWait);
+        QVERIFY(QFile::exists(away) && QFile::exists(bXmp));
+        QVERIFY(!QFile::exists(a) && !QFile::exists(aXmp));
+        if (!late) return;
+        const QVariantMap kept = finished[0][1].toList().value(3).toMap();
+        QCOMPARE(kept["name"].toString(), QString("b.xmp"));
+        QCOMPARE(kept["kept"].toString(), QString("gone"));
+        QVERIFY2(kept["message"].toString().contains(QStringLiteral("“b.jpg” was gone")), qPrintable(kept["message"].toString()));
+    }
+    // The person named each file. A sidecar stays with a photo that they named too, and goes when they named only the sidecar.
+    void sidecarsAmongTheNamedFiles() {
+        QTemporaryDir media, bin;
+        const QStringList named{touch(media, "a.xmp"), touch(media, "a.jpg"), touch(media, "c.xmp"), touch(media, "d.xmp"), touch(media, "d.jpg")};
+        touch(media, "c.jpg");
+        auto backend = std::make_unique<FakeTrash>(nativeOf(bin.path()));
+        backend->failNames = {"a.jpg"};
+        FileOperationService service(std::move(backend));
+        QSignalSpy ready(&service, &FileOperationService::planReady), finished(&service, &FileOperationService::finished);
+        const quint64 id = service.planScoped(named, "grid", "file");
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, kWait);
+        QCOMPARE(ready[0][1].toMap()["targets"].toList().size(), 5);
+        QVERIFY(service.confirm(id));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, kWait);
+        QCOMPARE(QDir(media.path()).entryList(QDir::Files, QDir::Name), (QStringList{"a.jpg", "a.xmp", "c.jpg"}));
+    }
+    // Stop during the look at the folder is a Stop, and no sidecar is said to stay for a file.
+    void stopWhileTheFolderIsReadAgain() {
+        struct Stops final : assets::detail::LookupBackend {
+            assets::detail::LookupBackend& real = assets::detail::activeLookupBackend();
+            std::atomic_int reads{};
+            std::function<void()> stop;
+            bool readDirectory(const fs::path& directory, const std::function<bool(const ListingInput&)>& visit) override { if (++reads == 3) stop(); return real.readDirectory(directory, visit); }
+            std::optional<MutationTarget> snapshot(const fs::path& path) override { return real.snapshot(path); }
+            bool caseSensitive(const fs::path& directory, const fs::path& sample) override { return real.caseSensitive(directory, sample); }
+            std::chrono::steady_clock::time_point now() override { return real.now(); }
+        } volume;
+        QTemporaryDir media, bin;
+        const QString jpg = touch(media, "a.jpg"), xmp = touch(media, "a.xmp");
+        LookupScope lookups(&volume);
+        FileOperationService service(std::make_unique<FakeTrash>(nativeOf(bin.path())));
+        QSignalSpy ready(&service, &FileOperationService::planReady), finished(&service, &FileOperationService::finished);
+        const quint64 id = service.planScoped({jpg}, "grid", "sidecars");
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, kWait);
+        volume.stop = [&] { QMetaObject::invokeMethod(&service, [&] { service.cancel(id); }, Qt::BlockingQueuedConnection); };
+        QVERIFY(service.confirm(id));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, kWait);
+        QVERIFY(!QFile::exists(jpg) && QFile::exists(xmp));
+        const QVariantMap last = finished[0][1].toList().value(1).toMap();
+        QCOMPARE(last["outcome"].toString(), QString("cancelled"));
+        QVERIFY(!last.contains("kept") && last["message"].toString().isEmpty());
+    }
+    // One look at the folder for the set, one for the plan and one for the run, however many sidecars there are. And one that stays is
+    // named also where the list of companions has ended.
+    void theFolderIsReadOnceEachTime() {
+        for (const int count : {2, 300}) {
+            QTemporaryDir media, bin;
+            QStringList photos;
+            for (int i = 0; i < count; ++i) { const QString stem = QString("p%1").arg(i, 3, 10, QLatin1Char('0')); photos << touch(media, stem + ".jpg"); touch(media, stem + ".xmp"); }
+            const QString last = QFileInfo(photos.back()).completeBaseName();
+            touch(media, last + ".txt");
+            CountingRealVolume volume;
+            LookupScope lookups(&volume);
+            const auto reads = [&] { int sum = 0; for (const auto& folder : volume.reads) sum += folder.second; return sum; };
+            FileOperationService service(std::make_unique<FakeTrash>(nativeOf(bin.path())));
+            QSignalSpy ready(&service, &FileOperationService::planReady), finished(&service, &FileOperationService::finished);
+            const quint64 id = service.planScoped(photos, "grid", "sidecars");
+            QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, kWait);
+            QCOMPARE(reads(), 2);
+            QCOMPARE(ready[0][1].toMap()["targets"].toList().size(), 2 * count - 1);
+            QStringList staying;
+            for (const auto& row : ready[0][1].toMap()["companions"].toList()) if (!row.toMap()["included"].toBool()) staying << row.toMap()["name"].toString();
+            QCOMPARE(staying, QStringList{last + ".xmp"});
+            QVERIFY(service.confirm(id));
+            QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, kWait);
+            QCOMPARE(reads(), 3);
+            QCOMPARE(QDir(media.path()).entryList(QDir::Files, QDir::Name), (QStringList{last + ".txt", last + ".xmp"}));
+        }
     }
     void planOutputOnlyGainsTheCompanionKeys() {
         QTemporaryDir media, bin;
@@ -1175,14 +1482,14 @@ private slots:
         const QString jpg = touch(media, "IMG.jpg");
         touch(media, "IMG.xmp");
         GatedVolume volume;
-        detail::setLookupBackendForTests(&volume);
+        assets::detail::setLookupBackendForTests(&volume);
         FileOperationService service(std::make_unique<FakeTrash>(nativeOf(bin.path())));
         QSignalSpy ready(&service, &FileOperationService::planReady);
         const quint64 fileScope = service.plan({jpg}, "grid");
         QTRY_VERIFY_WITH_TIMEOUT(volume.entered.load() == 1, kWait);
         const quint64 assetScope = service.planScoped({jpg}, "grid", "asset");
         volume.release();
-        detail::setLookupBackendForTests(nullptr); // the second plan's lookups run on the real volume
+        assets::detail::setLookupBackendForTests(nullptr); // the second plan's lookups run on the real volume
         QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, kWait);
         QCOMPARE(ready[0][0].toULongLong(), assetScope);
         QCOMPARE(ready[0][1].toMap()["scope"].toString(), QString("asset"));
@@ -1302,21 +1609,21 @@ private slots:
         std::stop_source stop;
         int asked = 0;
         stop.request_stop();
-        QCOMPARE(detail::firstFreeNumber([&](int) { ++asked; return false; }, stop.get_token()), 0);
+        QCOMPARE(assets::detail::firstFreeNumber([&](int) { ++asked; return false; }, stop.get_token()), 0);
         QCOMPARE(asked, 0);
-        QCOMPARE(detail::firstFreeNumber([&](int n) { return n == 7; }), 7);
-        detail::setNumberLimitForTests(5);
-        QCOMPARE(detail::firstFreeNumber([&](int n) { return n == 7; }), 0);
-        detail::setNumberLimitForTests(0);
+        QCOMPARE(assets::detail::firstFreeNumber([&](int n) { return n == 7; }), 7);
+        assets::detail::setNumberLimitForTests(5);
+        QCOMPARE(assets::detail::firstFreeNumber([&](int n) { return n == 7; }), 0);
+        assets::detail::setNumberLimitForTests(0);
     }
     void theDestinationReadStopsOnCancel() {
         QTemporaryDir target;
         for (int i = 0; i < 3; ++i) touch(target, QString("p%1.png").arg(i));
         std::stop_source stop;
         stop.request_stop();
-        const auto names = detail::NameSet::read(detail::nativePath(target.path()), stop.get_token());
+        const auto names = assets::detail::NameSet::read(assets::detail::nativePath(target.path()), stop.get_token());
         QVERIFY(!names.listed());
-        QVERIFY(detail::NameSet::read(detail::nativePath(target.path())).listed());
+        QVERIFY(assets::detail::NameSet::read(assets::detail::nativePath(target.path())).listed());
     }
 
     // ---- F-007: a copy never truncates or writes through a name that is taken, whenever it was taken
@@ -1343,7 +1650,7 @@ private slots:
         QVERIFY(service.confirmTransfer(summary["id"].toULongLong(), CopyMoveService::CollisionPolicy::RenameBoth));
         QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 3, kWait);
         QVERIFY(!QFileInfo::exists(escaped));                // nothing written outside the destination
-        QVERIFY(detail::occupiedOnDisk(link));
+        QVERIFY(assets::detail::occupiedOnDisk(link));
         QCOMPARE(contents(target.filePath("a (2)")), QByteArray("ours"));
         QCOMPARE(contents(target.filePath("a (3)")), QByteArray("ours"));
         QCOMPARE(cstest::entriesIn(target.path()).size(), 3);
@@ -1597,7 +1904,7 @@ private slots:
         while (deep.size() < 300) deep += "/" + QString(40, 'd');
         QVERIFY(QDir().mkpath(deep));
         const QString a = touch(source, "a.txt", "first");
-        QVERIFY(!detail::occupiedOnDisk(deep + "/a.txt"));
+        QVERIFY(!assets::detail::occupiedOnDisk(deep + "/a.txt"));
         CopyMoveService service;
         QSignalSpy batch(&service, &CopyMoveService::batchFinished);
         int renames = 0, copies = 0;
@@ -1612,7 +1919,7 @@ private slots:
         QCOMPARE(contents(deep + "/a.txt"), QByteArray("first"));
         QCOMPARE(renames, 1);
         QCOMPARE(copies, 0); // renamed, not copied and deleted
-        QVERIFY(detail::occupiedOnDisk(deep + "/a.txt"));
+        QVERIFY(assets::detail::occupiedOnDisk(deep + "/a.txt"));
         touch(source, "a.txt", "second");
         service.enqueueTransfer({a}, deep, CopyMoveService::TransferMode::Move, CopyMoveService::CollisionPolicy::RenameBoth);
         QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 2, kWait);
@@ -1803,6 +2110,9 @@ private slots:
     void aDeepTreeIsCopiedAndABottomlessOneIsReported() {
         QFETCH(int, levels);
         QFETCH(bool, copied);
+        // This is about the depth alone. On Windows the path of such a tree may also be too long, depending on where the temporary folder is.
+        copy_safety::targetLimitForTesting = 100000;
+        const auto back = qScopeGuard([] { copy_safety::targetLimitForTesting = 0; });
         QTemporaryDir source, target;
         QString inner;
         for (int i = 0; i < levels; ++i) inner += "/d";
@@ -1812,9 +2122,9 @@ private slots:
         QSignalSpy batch(&service, &CopyMoveService::batchFinished), finished(&service, &CopyMoveService::itemFinished);
         service.enqueueTransfer({source.filePath("d")}, target.path(), CopyMoveService::TransferMode::Copy, CopyMoveService::CollisionPolicy::RenameBoth);
         QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
+        const QStringList failures = failuresOf(finished);
+        QVERIFY2(copied ? failures.isEmpty() : failures.value(0).startsWith("d: TooDeep"), qPrintable(failures.join('\n')));
         QCOMPARE(QFileInfo::exists(target.path() + inner + "/p.txt"), copied);
-        QCOMPARE(failuresOf(finished).isEmpty(), copied);
-        if (!copied) QVERIFY(failuresOf(finished)[0].startsWith("d: TooDeep"));
         QCOMPARE(contents(source.path() + inner + "/p.txt"), QByteArray("ours"));
     }
 
@@ -2041,8 +2351,9 @@ private slots:
         service.enqueueTransfer({a}, target.path(), CopyMoveService::TransferMode::Move, CopyMoveService::CollisionPolicy::RenameBoth);
         QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
         QCOMPARE(contents(a), QByteArray("rating=5"));
-        QCOMPARE(failuresOf(finished).size(), 1);
-        QVERIFY(QDir(target.path()).isEmpty());
+        QCOMPARE(failuresOf(finished), QStringList{"a.xmp: " + kDiffers}); // what was copied is nowhere else any more
+        QCOMPARE(cstest::entriesIn(target.path()), QStringList{"a.xmp"});
+        QCOMPARE(contents(target.filePath("a.xmp")), QByteArray("rating=1"));
     }
     void aSourceGoneBeforeTheDeleteLeavesItsCopy() { // the copy may be the only one left
         using copy_safety::FaultPoint;
@@ -2097,7 +2408,7 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
         QCOMPARE(warningsOf(finished), QStringList{});
         QCOMPARE(failuresOf(finished), QStringList{});
-        QVERIFY(!detail::occupiedOnDisk(source.filePath("Album")));
+        QVERIFY(!assets::detail::occupiedOnDisk(source.filePath("Album")));
         QCOMPARE(contents(target.filePath("Album/a.txt")), QByteArray("ours"));
 #endif
     }
@@ -2365,10 +2676,10 @@ private slots:
         QTest::addColumn<bool>("changed"); // the source was edited, so the copy is outdated; otherwise the sync failed
         QTest::addColumn<bool>("heldOpen");
         QTest::newRow("outdated, unreadable") << true << false;
-        QTest::newRow("unfinished, unreadable") << false << false;
+        QTest::newRow("not saved, unreadable") << false << false;
 #ifdef Q_OS_WIN
         QTest::newRow("outdated, open in another program") << true << true;
-        QTest::newRow("unfinished, nobody can hold it") << false << true;
+        QTest::newRow("not saved, nobody can hold it") << false << true;
 #endif
     }
     void aCopyThatStaysBehindIsSaid() {
@@ -2397,10 +2708,10 @@ private slots:
             return armed && !heldOpen && point == FaultPoint::ReadState && path == copy && ++reads > 1; // after the check before the delete
         });
         QVERIFY(armed);
-        QCOMPARE(ran.failures, QStringList{changed ? kChangedCopyLeft : heldOpen ? QString("a.xmp: Could not save the copy to disk. Source preserved.")
-                                                    : "a.xmp: CopyLeft: an unfinished copy could not be removed. Source not removed." + whereIs(partialIn(target))});
+        QCOMPARE(ran.failures, QStringList{changed ? "a.xmp: " + kDiffers : heldOpen ? QString("a.xmp: Could not save the copy to disk. Source preserved.")
+                                                    : "a.xmp: CopyNotSaved: the drive reported an error when the copy was saved, and it could not be removed. Source not removed." + whereIs(partialIn(target))});
         QCOMPARE(contents(a), changed ? QByteArray("rating=5") : QByteArray("rating=1"));
-        QCOMPARE(QFile::exists(copy), changed); // an unfinished one never has the final name
+        QCOMPARE(QFile::exists(copy), changed); // one that isn't saved never has the final name
         if (heldOpen && !changed) QVERIFY(partialIn(target).isEmpty());
         else QCOMPARE(contents(changed ? copy : partialIn(target)), QByteArray("rating=1"));
     }
@@ -2666,14 +2977,14 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
         QCOMPARE(failuresOf(finished), QStringList{"link: LinkKept: a link to a folder is not moved file by file."});
         QCOMPARE(service.totalItems(), where.isEmpty() ? 1 : 4); // what is behind the link isn't counted as work
-        QVERIFY(detail::occupiedOnDisk(link));
+        QVERIFY(assets::detail::occupiedOnDisk(link));
         if (!dangling) QCOMPARE(contents(source.filePath("Elsewhere/theirs.txt")), QByteArray("theirs"));
         QStringList kept;
         if (where == "Album/Sub") kept << "Sub: SourceKept: the original folder could not be removed.";
         if (!where.isEmpty()) kept << "Album: SourceKept: the original folder could not be removed.";
         QCOMPARE(warningsOf(finished), kept);
         QCOMPARE(contents(target.filePath("Album/p.txt")) == "ours", !where.isEmpty());
-        QVERIFY(!detail::occupiedOnDisk(target.filePath((where.isEmpty() ? QString() : where + "/") + "link")));
+        QVERIFY(!assets::detail::occupiedOnDisk(target.filePath((where.isEmpty() ? QString() : where + "/") + "link")));
     }
     void aRenamedFolderKeepsItsLinks_data() {
         QTest::addColumn<bool>("noReplace"); // whether the filesystem has a no-replace rename
@@ -2759,8 +3070,8 @@ private slots:
         QCOMPARE(warningsOf(finished), QStringList{});
         QCOMPARE(contents(target.filePath("Album/s.lnk")), bytes);
         QCOMPARE(contents(target.filePath("s.lnk")), aloneBytes);
-        QCOMPARE(detail::occupiedOnDisk(inside), !move);
-        QCOMPARE(detail::occupiedOnDisk(alone), !move);
+        QCOMPARE(assets::detail::occupiedOnDisk(inside), !move);
+        QCOMPARE(assets::detail::occupiedOnDisk(alone), !move);
         QCOMPARE(service.totalBytes(), bytes.size() + aloneBytes.size());
         if (goal == "photo") QCOMPARE(QFileInfo(source.filePath("photo")).size(), 100 * 1024);
 #endif

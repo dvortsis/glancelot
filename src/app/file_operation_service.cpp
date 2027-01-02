@@ -5,6 +5,7 @@
 #include <QCoreApplication>
 #include "glancelot/file_operation_service.hpp"
 #include "glancelot/file_operations.hpp"
+#include "glancelot/navigation.hpp"
 #include "glancelot/seen_files.hpp"
 #include "asset_group_internal.hpp"
 #include "mutation_journal.hpp"
@@ -17,11 +18,15 @@
 #include <QThreadPool>
 #include <QTimer>
 #include <QtConcurrent/QtConcurrentRun>
+#include <algorithm>
+#include <compare>
 #include <map>
 #include <optional>
 #include <set>
 #include <stop_token>
 #include <system_error>
+#include <unordered_map>
+#include <unordered_set>
 #ifdef Q_OS_WIN
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -244,18 +249,245 @@ SeenFile expectedOf(const fs::path& path, const SeenFiles& seen) {
     const auto now = snapshotTarget(path, error);
     return now && assets::detail::requestedByName(was, *now) ? glancelot::detail::seenOf(*now) : was;
 }
-struct ScopedPlan { DeletionPlan plan; QVariantMap companions; QString unrecorded{}; assets::detail::LeftInPlace left{}; };
+// ---- C2B: photos with their own sidecars
+const QString kSidecars = QStringLiteral("sidecars"), kAssetInOrder = QStringLiteral("assetInOrder");
+bool inOrder(const QString& scope) { return scope == kSidecars || scope == kAssetInOrder; }
+bool isPhoto(const fs::path& path) { return assets::detail::namedAsPhoto(path) || isSupportedImage(path); }
+// Of the companions, only the sidecars go. The others are listed as what stays.
+void leaveOthers(assets::Expansion& expansion) {
+    std::erase_if(expansion.included, [&expansion](const assets::Planned& one) {
+        if (!one.companion || assets::detail::goesByName(one)) return false;
+        if (expansion.excluded.size() < assets::kMaxExcludedListed) expansion.excluded.push_back({one.member.path, one.requestedBy, assets::Exclusion::NotApplicable});
+        else ++expansion.excludedNotListed;
+        return true;
+    });
+}
+// ---- Which sidecars stay
+bool isSidecar(const MutationTarget& target) { return target.kind == TargetKind::File && assets::detail::namedAsSidecar(target.path); }
+// A sidecar goes only when no file is left that it may belong to, whatever the format of that file and whatever the reason that it stays.
+// look() finds these files. It is asked for the plan, so that the question and its number are true, and again right before the sidecars
+// of a folder go. Both times it reads the folder itself, once, because no list of formats has every file that can have a sidecar.
+class SidecarRule {
+public:
+    // `wholeFolder`: the command takes what belongs with its files, so every file in the folder counts. Else the person named each file,
+    // and a sidecar stays only for one of these.
+    SidecarRule(const std::vector<MutationTarget>& targets, bool wholeFolder) : wholeFolder_(wholeFolder) {
+        for (const auto& target : targets) if (isSidecar(target)) {
+            wanted_[assets::detail::sidecarKeyOf(target.path)];
+            folders_.try_emplace(target.path.parent_path(), target.path.filename());
+        }
+        if (!empty()) for (const auto& target : targets) if (target.kind == TargetKind::File && !isSidecar(target)) asked(target.path, true);
+    }
+    bool empty() const { return wanted_.empty(); }
+    const std::map<fs::path, fs::path>& folders() const { return folders_; } // that have sidecars of the command, with one of them
+    // A file of this command. False when it needs none of the sidecars.
+    bool asked(const fs::path& file, bool goes) {
+        const auto keys = assets::detail::sidecarKeysOf(file);
+        bool needs = false;
+        for (const std::string& key : keys) if (const auto one = wanted_.find(key); one != wanted_.end()) {
+            needs = one->second.asked = true;
+            one->second.photo = one->second.photo || (goes && isPhoto(file));
+        }
+        if (needs) asked_.insert(keys[0]);
+        if (needs && goes) going_.insert(file.native());
+        return needs;
+    }
+    bool hasAsked(const fs::path& sidecar) const { const auto one = wanted_.find(assets::detail::sidecarKeyOf(sidecar)); return one != wanted_.end() && one->second.asked; }
+    // A file that the plan leaves out. The same file under the same name may be in the plan all the same, when it was asked for twice.
+    void leftOut(const fs::path& file, assets::detail::LeftInPlace& left) const {
+        const auto keys = assets::detail::sidecarKeysOf(file);
+        if ((wanted_.contains(keys[0]) || wanted_.contains(keys[1])) && !goes(file, keys[0]) && !isFolder(file)) left.photo(file, true);
+    }
+    // One listing. Every file in the folder that needs one of the sidecars is noted in `left`; for the plan, without those that go. False
+    // when the folder couldn't be read to its end.
+    bool look(const fs::path& folder, bool forPlan, assets::detail::LeftInPlace& left, const std::stop_token& cancel) {
+        const bool read = assets::detail::activeLookupBackend().readDirectory(folder, [&](const assets::ListingInput& entry) {
+            if (cancel.stop_requested()) return false;
+            if (assets::detail::namedAsSidecar(entry.path)) {
+                if (const auto one = wanted_.find(assets::detail::sidecarKeyOf(entry.path)); one != wanted_.end()) one->second.listed = true;
+                return true;
+            }
+            const auto keys = assets::detail::sidecarKeysOf(entry.path);
+            const auto stem = wanted_.find(keys[1]);
+            if (stem == wanted_.end() && !wanted_.contains(keys[0])) return true;
+            const bool own = asked_.contains(keys[0]);
+            if (forPlan ? goes(entry.path, keys[0]) : !wholeFolder_ && !own) return true;
+            if (!entry.regularFile && isFolder(entry.path)) return true;
+            // IMG.xmp is the photo's. A video beside it that the command doesn't take has only IMG.mov.xmp.
+            left.photo(entry.path, true, !own && stem != wanted_.end() && stem->second.photo && assets::detail::namedAsVideo(entry.path));
+            return true;
+        });
+        return read && !cancel.stop_requested();
+    }
+    // Whether the last look saw the sidecar itself. A folder that may not be read can look like an empty one.
+    bool listed(const fs::path& sidecar) const { const auto one = wanted_.find(assets::detail::sidecarKeyOf(sidecar)); return one != wanted_.end() && one->second.listed; }
+private:
+    static bool isFolder(const fs::path& path) { const auto now = assets::detail::activeLookupBackend().snapshot(path); return now && now->kind == TargetKind::Folder; }
+    bool goes(const fs::path& file, const std::string& key) const {
+        if (going_.contains(file.native())) return true;
+        if (!asked_.contains(key)) return false;             // and here it is called that in another case: the same file, or another one
+        const auto folder = folders_.find(file.parent_path());
+        return folder != folders_.end() && !assets::detail::activeLookupBackend().caseSensitive(folder->first, folder->second);
+    }
+    struct Wanted { bool asked{}, photo{}, listed{}; };      // whether a file of the command has it, and whether that is a photo that goes
+    bool wholeFolder_;
+    std::unordered_map<std::string, Wanted> wanted_;         // the sidecars of the command, by what they are called
+    std::map<fs::path, fs::path> folders_;
+    std::unordered_set<std::string> asked_;                  // the files of the command that have one of them, in any case
+    std::unordered_set<fs::path::string_type> going_;        // and as they are written
+};
+// The sidecars of a folder right after the last file that goes from it, so that one look in between tells what is left there.
+void putInOrder(std::vector<MutationTarget>& targets) {
+    if (std::none_of(targets.begin(), targets.end(), isSidecar)) return;
+    std::unordered_map<fs::path::string_type, std::size_t> last;
+    for (std::size_t i = 0; i < targets.size(); ++i) if (!isSidecar(targets[i])) last[targets[i].path.parent_path().native()] = i;
+    struct Place { std::size_t after; bool sidecar; std::size_t was; auto operator<=>(const Place&) const = default; };
+    std::vector<Place> places;
+    places.reserve(targets.size());
+    for (std::size_t i = 0; i < targets.size(); ++i) {
+        const bool sidecar = isSidecar(targets[i]);
+        const auto file = sidecar ? last.find(targets[i].path.parent_path().native()) : last.end();
+        places.push_back({file == last.end() ? i : file->second, sidecar, i});
+    }
+    std::sort(places.begin(), places.end());
+    std::vector<MutationTarget> ordered;
+    ordered.reserve(targets.size());
+    for (const Place& place : places) ordered.push_back(std::move(targets[place.was]));
+    targets = std::move(ordered);
+}
+// Takes the files, and a sidecar only when none of its files is left. Each file of the command must have gone by this command too.
+class FilesThenSidecars final : public TrashBackend {
+public:
+    FilesThenSidecars(TrashBackend& real, const DeletionPlan& plan, bool wholeFolder, std::stop_token cancel)
+        : real_(real), wholeFolder_(wholeFolder), cancel_(std::move(cancel)), rule_(plan.targets, wholeFolder) {
+        if (rule_.empty()) return;
+        for (const auto& target : plan.targets)
+            if (target.kind == TargetKind::File && !isSidecar(target) && rule_.asked(target.path, true)) waiting_[target.path.parent_path()].insert(target.path.native());
+        for (const auto& rejected : plan.rejected) rule_.asked(rejected.path, false);
+    }
+    DeleteResult moveToTrash(const MutationTarget& target) override {
+        const fs::path folder = target.path.parent_path();
+        const auto waiting = waiting_.find(folder);
+        if (!isSidecar(target)) {
+            DeleteResult result = real_.moveToTrash(target);
+            if (result.outcome == DeleteOutcome::Trashed && waiting != waiting_.end()) waiting->second.erase(target.path.native());
+            return result;
+        }
+        if (!wholeFolder_ && !rule_.hasAsked(target.path)) return real_.moveToTrash(target); // the person named the sidecar and none of its files
+        auto seen = seen_.find(folder);
+        if (seen == seen_.end()) {
+            seen = seen_.try_emplace(folder).first;
+            seen->second.read = rule_.look(folder, false, seen->second.left, cancel_);
+            if (waiting != waiting_.end()) for (const auto& file : waiting->second) seen->second.gone.photo(fs::path(file), true);
+        }
+        if (cancel_.stop_requested()) return {target.path, DeleteOutcome::Cancelled, {}};
+        const auto stays = [&](const char* reason, const QString& text) {
+            kept_.emplace(target.path.native(), QString::fromLatin1(reason));
+            return DeleteResult{target.path, DeleteOutcome::Cancelled, text.toStdString()};
+        };
+        Seen& now = seen->second;
+        if (now.left.sidecar(target.path)) return stays("needed", QCoreApplication::translate("Delete", "It stays in place, because “%1” is still there and may need it.").arg(nameIn(now.left, target.path)));
+        if (!now.read || !rule_.listed(target.path)) return stays("unread", QCoreApplication::translate("Delete", "It stays in place, because its folder couldn't be read again."));
+        if (now.gone.sidecar(target.path)) return stays("gone", QCoreApplication::translate("Delete", "It stays in place, because “%1” was gone before it could be moved.").arg(nameIn(now.gone, target.path)));
+        return real_.moveToTrash(target);
+    }
+    // The sidecars that stayed, each with the kind of reason.
+    const std::unordered_map<fs::path::string_type, QString>& kept() const { return kept_; }
+private:
+    struct Seen { assets::detail::LeftInPlace left, gone; bool read{}; }; // what is still in the folder, and what was gone without us
+    static QString nameIn(const assets::detail::LeftInPlace& files, const fs::path& sidecar) { return files.neededBy(sidecar).section(QLatin1Char('/'), -1); }
+    TrashBackend& real_;
+    bool wholeFolder_;
+    std::stop_token cancel_;
+    SidecarRule rule_;
+    std::map<fs::path, std::unordered_set<fs::path::string_type>> waiting_; // files of the command that haven't gone yet, by folder
+    std::map<fs::path, Seen> seen_;
+    std::unordered_map<fs::path::string_type, QString> kept_;
+};
+struct KeptSidecar { QString path, neededBy; bool companion{}; }; // `neededBy` is empty when its folder couldn't be read
+struct ScopedPlan { DeletionPlan plan; QVariantMap companions; QString unrecorded{}; assets::detail::LeftInPlace left{}; std::vector<KeptSidecar> kept{}; };
+// Takes the sidecars that stay out of the plan, and notes for which file each one does.
+void keepSidecars(ScopedPlan& result, const assets::Expansion& expansion, const std::vector<RejectedTarget>& refused, bool wholeFolder, const std::stop_token& cancel) {
+    SidecarRule rule(result.plan.targets, wholeFolder);
+    if (rule.empty()) return;
+    std::vector<fs::path> missing;
+    for (const auto* list : {&refused, &std::as_const(result.plan.rejected)}) for (const auto& rejected : *list) {
+        if (cancel.stop_requested()) return;
+        if (rejected.reason == PlanRejection::Missing) missing.push_back(rejected.path);
+        else rule.leftOut(rejected.path, result.left);
+    }
+    std::set<fs::path> unread;
+    if (wholeFolder) for (const auto& folder : rule.folders()) if (!rule.look(folder.first, true, result.left, cancel)) unread.insert(folder.first);
+    if (cancel.stop_requested()) return;
+    std::unordered_set<fs::path::string_type> companions;
+    for (const auto& one : expansion.included) if (assets::detail::goesByName(one)) companions.insert(one.member.path.native());
+    const auto keep = [&](bool onlyCompanions) {
+        std::erase_if(result.plan.targets, [&](const MutationTarget& target) {
+            if (!isSidecar(target)) return false;
+            const bool companion = companions.contains(target.path.native());
+            if (onlyCompanions && !companion) return false;
+            const bool needed = result.left.sidecar(target.path);
+            if (!needed && (!wholeFolder || (!unread.contains(target.path.parent_path()) && rule.listed(target.path)))) return false;
+            if (!needed) result.companions.insert(QStringLiteral("companionsIncomplete"), true);
+            result.kept.push_back({displayPath(target.path), needed ? result.left.neededBy(target.path) : QString(), companion});
+            return true;
+        });
+    };
+    keep(false);
+    // A companion was found beside its photo a moment ago, so in doubt it stays. A sidecar that the person named goes also when its photo
+    // has been gone for long.
+    if (missing.empty()) return;
+    for (const fs::path& path : missing) rule.leftOut(path, result.left);
+    keep(true);
+}
+// The confirmation names each sidecar that stays, and the file that may need it.
+void describeKept(QVariantMap& summary, const std::vector<KeptSidecar>& kept) {
+    if (kept.empty()) return;
+    std::map<QString, const KeptSidecar*> byPath;
+    for (const KeptSidecar& one : kept) byPath.emplace(one.path, &one);
+    const auto nameOf = [](const QString& path) { return path.section(QLatin1Char('/'), -1); };
+    QVariantList companions = summary.value(QStringLiteral("companions")).toList(), rejected = summary.value(QStringLiteral("rejected")).toList();
+    for (QVariant& value : companions) {
+        QVariantMap row = value.toMap();
+        const auto one = byPath.find(row.value(QStringLiteral("path")).toString());
+        if (one == byPath.end()) continue;
+        row.insert(QStringLiteral("included"), false);
+        row.insert(QStringLiteral("exclusion"), one->second->neededBy.isEmpty() ? QStringLiteral("folderUnread") : QStringLiteral("needed"));
+        row.insert(QStringLiteral("neededBy"), nameOf(one->second->neededBy));
+        value = row;
+        byPath.erase(one);
+    }
+    // The list of companions has an end, and one that stays is named past it too.
+    double notListed = summary.value(QStringLiteral("companionsNotListed")).toDouble();
+    std::size_t room = assets::kMaxExcludedListed;
+    for (const auto& [path, one] : byPath) if (one->companion && room > 0) {
+        --room; --notListed;
+        companions.append(QVariantMap{{"path", path}, {"name", nameOf(path)}, {"role", "sidecar"}, {"requestedBy", QString()}, {"included", false},
+                                      {"exclusion", one->neededBy.isEmpty() ? "folderUnread" : "needed"}, {"neededBy", nameOf(one->neededBy)}});
+    }
+    summary.insert(QStringLiteral("companionsNotListed"), std::max(0.0, notListed));
+    std::set<QString> refused;                               // a sidecar is named with the refused file that it stays for
+    for (const QVariant& value : std::as_const(rejected)) refused.insert(value.toMap().value(QStringLiteral("path")).toString());
+    for (const KeptSidecar& one : kept) if (!one.companion && !refused.contains(one.neededBy))
+        rejected.append(QVariantMap{{"path", one.path}, {"name", nameOf(one.path)}, {"reason", one.neededBy.isEmpty() ? "folderUnread" : "needed"}, {"message", nameOf(one.neededBy)}});
+    summary.insert(QStringLiteral("companions"), companions);
+    summary.insert(QStringLiteral("rejected"), rejected);
+}
 // Worker: what the confirmation shows. A requested file that isn't the one that was seen takes its companions with it: they belong to
 // the photo that was meant. The rest is then planned anew, because a companion may belong to another requested file as well. A sidecar
-// doesn't come back that way: it stays when any photo that it may belong to stays, also if it was asked for itself.
-ScopedPlan buildPlan(std::vector<fs::path> requested, assets::Scope scope, const SeenFiles& seen, std::stop_token cancel) {
+// doesn't come back that way, see SidecarRule.
+ScopedPlan buildPlan(std::vector<fs::path> requested, const QString& scopeName, const SeenFiles& seen, std::stop_token cancel) {
+    const bool ordered = inOrder(scopeName);
+    const assets::Scope scope = ordered ? assets::Scope::Asset : assets::detail::scopeFromName(scopeName);
     std::vector<RejectedTarget> refused;
     assets::detail::LeftInPlace left;
     for (;;) {
         ScopedPlan result;
-        const auto expansion = assets::expand(requested, scope, assets::Operation::Trash, nullptr, cancel);
+        auto expansion = assets::expand(requested, scope, assets::Operation::Trash, nullptr, cancel);
         if (expansion.cancelled) { result.plan.cancelled = true; return result; }
+        if (scopeName == kSidecars) leaveOthers(expansion);
         assets::detail::addCompanionSummary(result.companions, expansion, scope);
+        if (ordered) result.companions.insert(QStringLiteral("scope"), scopeName);
         std::vector<fs::path> included;
         if (scope == assets::Scope::FileOnly) included = requested; // exactly the named items, whatever the lookups found
         else for (const auto& item : expansion.included) included.push_back(item.member.path);
@@ -283,26 +515,28 @@ ScopedPlan buildPlan(std::vector<fs::path> requested, assets::Scope scope, const
             }
             requested = std::move(rest);
         }
-        for (std::size_t i = before; i < refused.size(); ++i) left.photo(refused[i].path);
-        if (refused.size() == before) { // the last pass: also the companions that stay, and what can't be moved for another reason
-            for (const auto& rejected : result.plan.rejected)
-                if (rejected.reason != PlanRejection::Missing && rejected.reason != PlanRejection::Duplicate) left.photo(rejected.path);
+        if (refused.size() > before) { // the sidecars of what was refused are named with it, also when nothing else of the next plan has them
+            for (std::size_t i = before; i < refused.size(); ++i) left.photo(refused[i].path, true);
+            for (const MutationTarget& target : result.plan.targets) if (isSidecar(target)) left.sidecar(target.path);
+            continue;
         }
-        std::erase_if(result.plan.targets, [&](const MutationTarget& target) {
-            return !cancel.stop_requested() && target.kind == TargetKind::File && assets::detail::namedAsSidecar(target.path) && left.sidecar(target.path);
-        });
+        result.left = left;
+        keepSidecars(result, expansion, refused, scope == assets::Scope::Asset, cancel);
         if (cancel.stop_requested()) { result.plan = DeletionPlan{}; result.plan.cancelled = true; return result; }
-        if (refused.size() > before) continue;
         // One that is a companion of what is left is in this plan's list already.
         std::set<fs::path> named;
         for (const auto& rejected : result.plan.rejected) named.insert(rejected.path);
         std::erase_if(refused, [&](const RejectedTarget& r) { return named.contains(r.path); });
         result.plan.rejected.insert(result.plan.rejected.begin(), refused.begin(), refused.end());
-        result.left = std::move(left);
+        putInOrder(result.plan.targets);
         return result;
     }
 }
-struct Execution { std::vector<DeleteResult> results; QString notRecorded{}; }; // notRecorded: nothing ran, for this Journal::reason
+struct Execution {
+    std::vector<DeleteResult> results;
+    QString notRecorded{};                                           // nothing ran, for this Journal::reason
+    std::unordered_map<fs::path::string_type, QString> kept{};       // the sidecars that stayed for a file, each with the kind of reason
+};
 journal::Outcome journalOutcome(DeleteOutcome outcome) {
     switch (outcome) {
     case DeleteOutcome::Trashed: return journal::Outcome::Done;
@@ -316,16 +550,21 @@ journal::Outcome journalOutcome(DeleteOutcome outcome) {
     }
 }
 // Trashes the plan, and records it when there is a journal: each batch is durable before its first item is touched.
-Execution execute(const DeletionPlan& plan, TrashBackend& backend, std::stop_token cancel, bool mayRunUnrecorded, const QString& origin,
+Execution execute(const DeletionPlan& plan, TrashBackend& trash, std::stop_token cancel, bool mayRunUnrecorded, const QString& origin,
                   const QString& scope, const std::function<void(std::size_t, std::size_t)>& progress) {
     using mutation_journal::Recording;
+    FilesThenSidecars backend(trash, plan, scope != assets::detail::scopeName(assets::Scope::FileOnly), cancel);
     journal::OperationHeader header;
     header.origin = origin; header.scope = scope; header.itemCount = quint32(plan.targets.size());
     for (const MutationTarget& target : plan.targets) header.totalPathBytes += mutation_journal::pathBytes(displayPath(target.path));
     Recording recording;
     if (recording.begin(header) == Recording::Begin::Failed && !mayRunUnrecorded) return {{}, recording.why()};
-    if (!recording.on()) return {executeDeletion(plan, backend, cancel, progress), {}};
     Execution out;
+    if (!recording.on()) {
+        out.results = executeDeletion(plan, backend, cancel, progress);
+        out.kept = backend.kept();
+        return out;
+    }
     const std::size_t total = plan.targets.size();
     out.results.reserve(total);
     while (out.results.size() < total) {
@@ -350,7 +589,9 @@ Execution execute(const DeletionPlan& plan, TrashBackend& backend, std::stop_tok
             out.results.push_back(std::move(result));
         }
     }
-    const bool cancelled = std::any_of(out.results.begin(), out.results.end(), [](const DeleteResult& r) { return r.outcome == DeleteOutcome::Cancelled; });
+    out.kept = backend.kept();
+    // A sidecar that stayed for a file doesn't mean that somebody stopped the operation.
+    const bool cancelled = std::count_if(out.results.begin(), out.results.end(), [](const DeleteResult& r) { return r.outcome == DeleteOutcome::Cancelled; }) > std::ptrdiff_t(out.kept.size());
     recording.finish(cancelled ? journal::State::Cancelled : journal::State::Completed);
     return out;
 }
@@ -459,7 +700,6 @@ quint64 FileOperationService::planScoped(const QStringList& paths, const QString
     std::vector<fs::path> requested;
     requested.reserve(std::size_t(paths.size()));
     for (const auto& path : paths) requested.push_back(nativePath(path));
-    const assets::Scope assetScope = assets::detail::scopeFromName(scope);
     auto* watcher = new QFutureWatcher<ScopedPlan>(this);
     connect(watcher, &QFutureWatcher<ScopedPlan>::finished, this, [this, watcher, id, origin] {
         auto scoped = watcher->result(); watcher->deleteLater();
@@ -470,13 +710,14 @@ quint64 FileOperationService::planScoped(const QStringList& paths, const QString
         QVariantMap summary = d->summary(id, origin, *d->ready);
         summary.insert(scoped.companions);
         scoped.left.describe(summary);
+        describeKept(summary, scoped.kept);
         mutation_journal::markUnrecorded(summary, scoped.unrecorded);
         d->readySummary = summary;
         emit planReady(id, summary);
     });
-    watcher->setFuture(QtConcurrent::run(d->pool, [requested = std::move(requested), assetScope, expected = SeenFiles::from(seen), cancel = d->planStop.get_token(), id] {
+    watcher->setFuture(QtConcurrent::run(d->pool, [requested = std::move(requested), scope, expected = SeenFiles::from(seen), cancel = d->planStop.get_token(), id] {
         glancelot::perf::ScopedSpan timing(glancelot::perf::Stage::Mutation,id);
-        ScopedPlan result = buildPlan(requested, assetScope, expected, cancel);
+        ScopedPlan result = buildPlan(requested, scope, expected, cancel);
         timing.setBytes(result.plan.targets.size());
         if (result.plan.cancelled) timing.setFlags(glancelot::perf::Cancelled);
         else result.unrecorded = mutation_journal::cannotRecord();
@@ -499,7 +740,7 @@ bool FileOperationService::confirm(quint64 id) {
         if (id == d->executingId) emit progress(id, done, total);
     });
     connect(watcher, &QFutureWatcher<Execution>::finished, this, [this, watcher, id, plan, summary] {
-        auto [results, notRecorded] = watcher->result(); watcher->deleteLater();
+        auto [results, notRecorded, kept] = watcher->result(); watcher->deleteLater();
         const bool newer = d->planningId || d->readyId;
         if (!notRecorded.isEmpty() && newer) { // something newer was asked for meanwhile, so this one is over
             const std::string why = mutation_journal::unrecordedText(notRecorded).toStdString();
@@ -520,7 +761,9 @@ bool FileOperationService::confirm(quint64 id) {
         QVariantList list; QStringList removed;
         for (const auto& r : results) {
             const QString path = displayPath(r.path);
-            list.append(QVariantMap{{"path", path}, {"name", leafName(r.path)}, {"outcome", outcomeName(r.outcome)}, {"message", QString::fromStdString(r.message)}});
+            QVariantMap row{{"path", path}, {"name", leafName(r.path)}, {"outcome", outcomeName(r.outcome)}, {"message", QString::fromStdString(r.message)}};
+            if (const auto reason = kept.find(r.path.native()); reason != kept.end()) row.insert("kept", reason->second); // no failure: a file needs it
+            list.append(row);
             if (r.outcome == DeleteOutcome::Trashed) removed << path;
         }
         d->executingId = 0;

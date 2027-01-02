@@ -8,8 +8,24 @@ import subprocess
 from pathlib import Path
 from artifacts import MARKER, MAX_MANIFEST, archive, digest_file, encoded, read_limited, require, seal, verify_tree
 from collect_build import cache_values, collect, tiff_sources
+from check_hardening import Malformed, imported_libraries
 import notices
 import qt_sbom
+
+
+def libraries_of(root, path):
+    try:
+        return imported_libraries((root / path).read_bytes())
+    except Malformed as error:
+        raise ValueError(f"{path} is damaged: {error}") from None
+
+
+def check_runtime(root):
+    """A build machine has the C++ runtime in System32 and hides a missing file. A clean Windows doesn't."""
+    needed = {name for path in notices.program_files(root) for name in libraries_of(root, path)
+              if re.match(r"(concrt|msvcp|vccorlib|vcomp|vcruntime)\d", name)}
+    missing = sorted(name for name in needed if not (root / "bin" / name).is_file())
+    require(needed and not missing, "C++ runtime absent, so a clean Windows could not start the program: " + (", ".join(missing) or "no file uses it"))
 
 
 def stage(repo, build, qt, deployed, output, epoch, source_identity=None):
@@ -39,14 +55,13 @@ def stage(repo, build, qt, deployed, output, epoch, source_identity=None):
     subprocess.run([cmake, "--install", str(build), "--prefix", str(root)], env=env, check=True, timeout=300)
     for name in ("glancelot.exe", "glancelot-decoder.exe"):
         require(digest_file(build / name) == digest_file(root / "bin" / name), "fresh deployment executable differs from this build")
-    for name in ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"):
-        require((root / "bin" / name).is_file(), "C++ runtime absent: a clean Windows could not start the program")
+    check_runtime(root)
     for name in ("LICENSE", "README.md", "THIRD_PARTY_NOTICES.md"):
         shutil.copy2(repo / name, root / name)
     shutil.copy2(repo / "assets/fonts/geist/OFL.txt", root / "Geist-OFL.txt")
     qt_sbom.write(qt / "sbom", root / "plugins/imageformats/qtiff.dll", tiff_sources(build), root / "qt-sbom")
     require(any((root / "qt-sbom").glob("*.spdx.json")), "Qt SBOM absent")
-    notices.write(root, complete=cache_values(build / "CMakeCache.txt").get("GLANCELOT_BUILD_KIND") == "release")
+    notices.write(root, complete=notices.for_people(cache_values(build / "CMakeCache.txt")))
     (root / MARKER).write_bytes(b"1\n")
     (output / "build-info.json").write_bytes(encoded(info))
     manifest = seal(root, None if identity else repo, info, "windows-x86_64", epoch,

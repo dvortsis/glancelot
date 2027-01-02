@@ -32,10 +32,21 @@ class RestoreUiTests final : public QObject, private CullingWindow {
         return reason.toString();
     }
     void look(QSize size, qreal scale) const { h->viewer.setTextScale(scale); h->window->resize(size); QTRY_COMPARE_WITH_TIMEOUT(h->window->size(), size, kWait); }
-    bool openBroken() const {
+    // Empty once the damaged photo has failed and "Try again" is offered, else what is missing. isCurrentImage() is never true for it.
+    QString openBroken() const {
         const QString path = other.filePath("broken/bad.png");
+        const auto missing = [&] {
+            QStringList still;
+            if (QFileInfo(h->viewer.filePath()) != QFileInfo(path)) still << "another photo is open: " + h->viewer.filePath();
+            if (h->viewer.imageReady()) still << "a picture is shown";
+            if (h->viewer.loading()) still << "it is loading";
+            if (h->viewer.navigating()) still << "the folder is being read";
+            if (!shown("recoveryRetry")) still << "nothing offers to try again; the preview's state is '" + h->window->property("previewState").toString() + "'";
+            return still.join("; ");
+        };
         h->viewer.open(path);
-        return QTest::qWaitFor([&] { return h->viewer.isCurrentImage(path) && !h->viewer.loading() && !h->viewer.navigating() && shown("recoveryRetry"); }, kWait);
+        (void)QTest::qWaitFor([&] { return missing().isEmpty(); }, kWait);
+        return missing();
     }
     // Empty if the notice can be read and pressed, and lies over nothing that somebody needs.
     QString problem(bool hasToShow) const {
@@ -173,7 +184,7 @@ private slots:
         };
         recover({{other.filePath("Holiday in the mountains with everybody, second week"), {}}}, 0);
         check("photo", true); if (QTest::currentTestFailed()) return;
-        QVERIFY(openBroken()); check("failed", roomy); if (QTest::currentTestFailed()) return;
+        QCOMPARE(openBroken(), QString()); check("failed", roomy); if (QTest::currentTestFailed()) return;
         h->viewer.navigateDirectory(other.filePath("empty")); QTRY_VERIFY_WITH_TIMEOUT(shown("emptyState") && !h->viewer.navigating(), kWait);
         check("empty", roomy); if (QTest::currentTestFailed()) return;
         h->viewer.trigger("view-grid"); QTRY_VERIFY_WITH_TIMEOUT(shown("gridState") && !h->fileGrid.loading(), kWait); check("grid", roomy);
@@ -195,7 +206,7 @@ private slots:
         QTRY_VERIFY2_WITH_TIMEOUT(problem(hasToShow).isEmpty(), qPrintable(problem(hasToShow)), kWait);
         h->viewer.trigger("view-preview"); QTRY_VERIFY2_WITH_TIMEOUT(problem(true).isEmpty(), qPrintable(problem(true)), kWait); // it has only waited
     }
-    // With the photo below the grid, its pane says that the filter hides everything. That is lower than what the grid says.
+    // With the photo below the grid, its pane says that nothing matches the filter. That is lower than what the grid says.
     void itStaysOffWhatThePreviewSaysOfTheFilter() {
         look(kLarge, 2); if (QTest::currentTestFailed()) return;
         recover({{other.filePath(kLongName), {}}}, 0); QTRY_VERIFY_WITH_TIMEOUT(shown("deleteNotice"), kWait);
@@ -212,7 +223,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(stacked(), kWait);
         h->fileGrid.setFilter("nothing has this name", false);
         QTRY_VERIFY_WITH_TIMEOUT(shown("gridStateClearFilter") && shown("previewStateDetail"), kWait);
-        QCOMPARE(part("previewStateDetail")->property("text").toString(), QString("The filter hides everything in this folder."));
+        QCOMPARE(part("previewStateDetail")->property("text").toString(), QString("Nothing here matches the filter."));
         QVERIFY(place(part("previewStateDetail")).top() > place(part("gridState")).bottom());
         h->window->grabWindow();
         QTRY_VERIFY2_WITH_TIMEOUT(problem(false).isEmpty(), qPrintable(problem(false)), kWait);
@@ -220,7 +231,7 @@ private slots:
     }
     // Where it would cover the buttons of a failed photo, it waits, and it lets go of the keyboard. What went wrong doesn't wait.
     void itWaitsUntilThereIsRoom() {
-        QVERIFY(openBroken()); recover({at(*there)}, 0);
+        QCOMPARE(openBroken(), QString()); recover({at(*there)}, 0);
         QTRY_VERIFY_WITH_TIMEOUT(shown("deleteNotice"), kWait);
         QMetaObject::invokeMethod(flow, "focusNotice", Q_ARG(QVariant, int(Qt::TabFocusReason))); QVERIFY(keysIn("deleteNotice"));
         look(kSmall, 2); if (QTest::currentTestFailed()) return;

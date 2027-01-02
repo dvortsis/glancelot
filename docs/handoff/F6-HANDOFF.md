@@ -1,6 +1,6 @@
 # F6: packages, installer and notices
 
-Branch `claude/f6-packaging`, draft pull request 187, based on `lead/integrate-24` at `bfbc80384285be11da441cc126ea12e97a600d55`. The code that the runs test is `a68ad2dd60e239c8b7f1275fa1ccf4aaa1885fdf`; later commits change only this file.
+Branch `claude/f6-packaging`, draft pull request 187, based on `lead/integrate-24` at `bfbc80384285be11da441cc126ea12e97a600d55`. Reviewed at `699a1211a4e21a48cadc1ab53550e7d9d036d5a0`. The fix round is everything after that.
 
 **Nothing has been released, published, downloaded or built.** The installer script, the staging and the release job have never run. About 1,000 changed lines without documents, fixtures and licence texts, so there is no split.
 
@@ -19,12 +19,39 @@ Branch `claude/f6-packaging`, draft pull request 187, based on `lead/integrate-2
 | 2 | Persisted-format fixtures, `tests/persisted_format_tests.cpp`, the rule for new keys in `docs/RELEASING.md` | no |
 | 3 | C++ runtime, build kind and commit in both packages, `SHA256SUMS` | no |
 | 4 | `notices.py`, `THIRD_PARTY_NOTICES.md` | no |
-| 5 | Package smoke test: `--version` against the provenance, and another Qt's plugin folder. `assume-unchanged` and `skip-worktree` files, and a failing `git ls-files` | no |
+| 5 | Package smoke test: `--version` against the provenance. (A step with another Qt's plugin folder went in the fix round.) `assume-unchanged` and `skip-worktree` files, and a failing `git ls-files` | no |
 | 6 | Installer, runbook, release steps, [job proposal](F6-RELEASE-JOB.md) | the tool |
 | 7 | `--file-associations add`, `update` and `remove`, and the installer's calls | both |
 | 8 | The archive tests run with the suite. Nothing ran them before | no |
+| Fix round | The review's points, see below | no |
 
 **How commit 7 is joined.** B8A's `shell_associations.hpp` is in this base. The commit adds `apply()` beside its calls, one option in `startup_intent.cpp`, and three entries in `installer.iss`. Commit 6 should not land without it: the app's own switch can add the entry, and only commit 7 removes it at an uninstall.
+
+## Fix round after the review
+
+The review is `docs/verification/F6-REVIEW.md` on `claude/review-f6`. A re-review covers `git diff 699a1211` to the tip.
+
+| Point | What changed |
+| --- | --- |
+| B-1 | The parameter is now `$Condition`. `test_assert` runs the script's own function in PowerShell: it passes for true and throws for false |
+| B-2 | `Glancelot\cache` alone no longer stops the installer's check. Any other file there, an entry under "Open with", a file type or a shortcut does. At the end the script deletes the one settings file that it wrote, and no folder |
+| B-3 | The quotes are in every place. `windows_package.ps1` refuses a suffix that isn't `-rc.N` or `-dev.N` before it does anything |
+| 1 | `stage_windows.py` reads the imports of every program file in the package, and each DLL of the C++ runtime that one of them names has to be in `bin` |
+| 2 | The smoke test starts the package in safe mode. It fails unless the report says that the picture is drawn without the graphics card |
+| 3 | The step with a foreign plugin folder is gone. `own_plugins` covers the rule |
+| 4 | `docs/INSTALLING.md` and the runbook say that an update deletes files that you put into the installer's folders |
+| 8 | A release candidate stops for a missing or unconfirmed licence too. To try the packages before that, build `-Suffix '-dev.1'` |
+| 9, 10 | `SECURITY.md` says "I try to answer", and links to the new `docs/INSTALLING.md`, a page for people on checking a download |
+| 12, 13 | `persisted_format` checks `nearest`, `selectedPreset` and `outputsByDisplay`. Most checks that had not been shown to fail are now in the faults |
+
+**Safe mode without `opengl32sw.dll`.** Safe mode sets `QT_OPENGL=software`, but it draws with Direct3D. Qt's `qwindows.dll` also holds the message "Software OpenGL failed. Falling back to system OpenGL." So it should work, and the new smoke step decides. If that step is red, the file has to come back into the package.
+
+**Left from the review:**
+
+- 5: an upgrade that breaks off halfway leaves no working program until the installer runs again. To be tried once on the virtual machine.
+- 6: the uninstaller can't remove the entries when `glancelot.exe` is missing.
+- 7: files that are already in a folder `Programs\Glancelot` that isn't ours stay there.
+- 11: the fixtures come from a script. Compare them with the files of the first release candidate.
 
 ## Installer tool: Inno Setup
 
@@ -51,7 +78,7 @@ The sentences for the download page are in `docs/RELEASING.md`, "Packages and th
 
 ## What can't be proved about licences
 
-A release build stops until the first two are settled.
+A release and a release candidate stop until the first two are settled. Nobody publishes a candidate before that (the lead's decision).
 
 1. **Texts that are missing** for parts inside Qt: Apache-2.0, BSD-2-Clause, CC0-1.0, FTL, HPND, IJG, Imlib2, Libpng, libpng-2.0, MIT, MIT-open-group, MPL-2.0, Unicode-3.0, X11, Zlib. The list comes from Qt's own documents for the usual Windows files; the first staging run names the final one. The texts are in `qtbase-everywhere-src-6.8.3.tar.xz` (46 MB, <https://download.qt.io/archive/qt/6.8/6.8.3/submodules/>). Qt publishes only MD5 sums there. The download needs the user's yes.
 2. **Two files that Qt's documents don't describe:** Microsoft's C++ runtime, and ICU in the Linux package. `notices.py` has them as `NOASSERTION`. ICU's text is in its source archive.
@@ -60,18 +87,25 @@ A release build stops until the first two are settled.
 
 ## Tests
 
-One Linux run and one run with faults are queued. I have no result of either yet.
+The first Linux run of the fix round, on `ecc59134`, compiled everything and passed 13 of 15 tests. Two were red, both through mistakes in my tests, not in the app:
 
-- **Green** (`f6-packaging`, tag `final`): `persisted_format`, `shell_associations`, `recovery_startup`, `file_opening_ui`, `single_instance`, `about_page_ui`, `build_info`, `path_writes`, `handed_paths`, `open_filter_ui`, `provenance_configure`, `docker_build_args`, `packaging_checks`, `build_hardening`.
-- **Red** (tag `faults`): `persisted_format` in all its functions except `everySettingIsInTheFile`, `shell_associations` in `theInstallersSteps`, `recovery_startup` in the rows `association-image`, `association-safe`, `provenance_configure`, `docker_build_args`, `packaging_checks`. The patch renames one key in each format, for reading and writing alike: the settings, the layouts, the displays, the window slots, the checkpoint and the journal.
+- `persisted_format`: `thePreferencesAreRead` left out the entry `none`, the plain wheel, which `wheelModifiers()` returns too. Lesson: read what the function returns before you write down the value.
+- `docker_build_args`: one new test needs Git, which the Linux test machine's container doesn't have. It is skipped there now, like the tests beside it. Lesson: a test that starts a program says what happens without it.
 
-**Not shown to fail:** `everySettingIsInTheFile`, `earlyParserTakesTheInstallersSteps`, and the rows `association-step`, `association-none`, `association-help` and `association-maintenance` of `recovery_startup`. The patch with the faults doesn't reach what they check.
+Both runs are queued again on the tip. I have no result of these yet.
+
+- **Green** (`f6-packaging`, tag `final`): `persisted_format`, `shell_associations`, `recovery_startup`, `file_opening_ui`, `single_instance`, `about_page_ui`, `build_info`, `path_writes`, `handed_paths`, `open_filter_ui`, `provenance_configure`, `docker_build_args`, `packaging_checks`, `build_hardening`, `build_hardening_tool`.
+- **Red** (tag `faults`): `persisted_format` in every function, `shell_associations` in `theInstallersSteps`, `recovery_startup` in `earlyParserTakesTheInstallersSteps` and the rows `association-step`, `association-image`, `association-safe`, `association-help` and `association-maintenance`, `packaging_checks`. On Windows also `provenance_configure` and `docker_build_args`: their new cases need Git, so on Linux both stay green. The patch renames at least one key in each format, for reading and writing alike: the settings, the layouts, the displays, the window slots, the checkpoint and the journal.
+
+**Not shown to fail:** the row `association-none` of `recovery_startup`. Qt itself refuses an option without its value.
+
+The PowerShell tests in `packaging_checks` need PowerShell 7, so they are skipped on Linux.
 
 The small Python tests ran on the PC, which the brief allows:
 
 ```text
-test_packaging_checks.py   Ran 23 tests in 5.971s   OK
-docker_build_args_test.py  Ran 13 tests in 12.569s  OK
+test_packaging_checks.py   Ran 30 tests in 12.400s  OK
+test_check_hardening.py    Ran 13 tests in 8.736s   OK
 ```
 
 With the same faults, in a copy outside the repository:
@@ -79,13 +113,21 @@ With the same faults, in a copy outside the repository:
 ```text
 FAIL: test_checksum_list
 FAIL: test_names_agree
-FAIL: test_a_missing_text_stops_only_a_release
+FAIL: test_a_missing_text_stops_a_package_for_people
 FAIL: test_a_program_file_without_an_entry_stops_the_package
 FAIL: test_every_file_and_the_parts_inside_it
-Ran 23 tests in 6.379s     FAILED (failures=5)
-FAIL: test_files_that_git_was_told_not_to_check_are_refused
-Ran 13 tests in 10.996s    FAILED (failures=1)
+FAIL: test_what_is_for_people
+FAIL: test_assert
+FAIL: test_version_suffix
+FAIL: test_what_counts_as_a_person_s_settings
+FAIL: test_a_file_that_only_a_plugin_needs_is_missing
+FAIL: test_no_file_needs_it
+Ran 30 tests in 10.004s    FAILED (failures=11)
 ```
+
+`docker_build_args_test.py`: 13 tests OK on the PC, where Git is, and 1 of them fails with the fault.
+
+The import reader, tried on Qt's real files: `Qt6Gui.dll` and `Qt6Quick.dll` need `msvcp140.dll`, `msvcp140_1.dll`, `msvcp140_2.dll`, `vcruntime140.dll` and `vcruntime140_1.dll`.
 
 `notices.py` also ran on empty stand-ins named like the real files, with Qt's own Windows documents. It found every one.
 
@@ -94,7 +136,7 @@ Ran 13 tests in 10.996s    FAILED (failures=1)
 ## Not verified
 
 - Everything that needs Windows: the staging with the C++ runtime, without `opengl32sw.dll` and Direct3D's compiler files; the installer; `windows_installer_check.ps1`. In the order to run them, on the Windows machine or a hosted one:
-  1. `windows_package.ps1 -Output <new> -Epoch <epoch> -Suffix -rc.1`
+  1. `windows_package.ps1 -Output <new> -Epoch <epoch> -Suffix '-dev.1'`
   2. `package_smoke.py <extracted zip> <new>`
   3. `windows_installer.ps1`, after the user's yes to Inno Setup
   4. `windows_installer_check.ps1`, only on a machine without Glancelot
@@ -125,6 +167,7 @@ Ran 13 tests in 10.996s    FAILED (failures=1)
 | `cmake/PersistedFormatTests.cmake` and its line in `CMakeLists.txt` | The brief's rule for new tests |
 | `.gitattributes` | The fixtures have a checksum per line, so their line ends must stay |
 | `SECURITY.md`, `CONTRIBUTING.md`, `docs/runbooks/*` | The row asks for them |
+| `docs/INSTALLING.md` | The review asks for it |
 
 `tests/recovery_startup_tests.cpp` and `tests/shell_associations_tests.cpp` got new rows, because the options and calls that they test live there.
 

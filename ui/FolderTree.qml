@@ -92,8 +92,10 @@ Rectangle {
         const info = folderTree.rowInfo(list.currentIndex)
         if (info && info.path) activate(list.currentIndex, info.depth, info.expandable, info.isCurrent, info.path)
     }
+    // The list has the keys, or had them until the row menu opened. Not in the favourites and the address, which are in the tree as well.
+    readonly property bool listHasKeys: (list.focus && list.visible) || rowMenu.visible
     function cursorIsRoot() {
-        if (list.currentIndex < 0) return false
+        if (!listHasKeys || list.currentIndex < 0) return false
         const info = folderTree.rowInfo(list.currentIndex)
         return !!info && info.depth === 0
     }
@@ -110,7 +112,7 @@ Rectangle {
     function currentSelectedFolder() {
         // The row menu opens on the cursor row and holds focus while a command from it runs. In a window of its own the list keeps
         // `focus` while another window is active, but not `activeFocus`; whether the tree is meant is the caller's question.
-        if (!((list.focus && list.visible) || rowMenu.visible) || list.currentIndex < 0 || !folderTree) return ""
+        if (!listHasKeys || list.currentIndex < 0 || !folderTree) return ""
         const info = folderTree.rowInfo(list.currentIndex)
         return (info && info.depth > 0 && info.path) ? info.path : ""
     }

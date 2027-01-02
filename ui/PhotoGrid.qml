@@ -499,14 +499,16 @@ Rectangle {
         searchQuery = ""
         preSearchPath = ""
         searchTimer.stop()
-        if (visible) { fileGrid.setActive(true); Qt.callLater(enter) }
+        if (visible) { wake(); Qt.callLater(enter) }
         else { noticeText = ""; Qt.callLater(rest) }
     }
     // Hidden: no listing, no rows, no thumbnail requests. A moment later, because between two views that both have the grid it can
     // be hidden and shown again in one go, and then it keeps its rows.
-    function rest() { if (!visible) fileGrid.setActive(false) }
+    property bool awake: false // the tiles go and come with the rows, not with `visible`
+    function wake() { fileGrid.setActive(true); awake = true }
+    function rest() { if (!visible) { awake = false; fileGrid.setActive(false) } }
     // A grid restored as visible at start-up (a saved grid or combined mode) never sees a visibility change.
-    Component.onCompleted: if (visible) { fileGrid.setActive(true); Qt.callLater(enter) }
+    Component.onCompleted: if (visible) { wake(); Qt.callLater(enter) }
     onSelectedPathChanged: if (visible) viewer.culling.wentOn(selectedPath) // C2B
     onDirectoryErrorChanged: if (visible && directoryError.length) showNotice(directoryError)
     onInputEnabledChanged: forgetPresses() // a press on a dialog is not the first of two on the grid
@@ -834,15 +836,16 @@ Rectangle {
                 focusPolicy: Qt.NoFocus
                 Accessible.checkable: true
                 Accessible.checked: selected
-                // Again closes the line, if nothing is typed in it.
-                onClicked: { if (filterBar.visible && fileGrid.filterPattern.length === 0) { panel.filterExpanded = false; panel.focusGrid() } else panel.openFilter() }
+                // Again closes the line, if no filter keeps it there. Else every click ends in the field.
+                onClicked: { if (filterBar.visible && !filterBar.kept) { panel.filterExpanded = false; panel.focusGrid() } else panel.openFilter() }
             }
         }
         // FILTER-01: the filter's line, below the other. A type chip doesn't open it, unless the chips have no room.
         Rectangle {
             id: filterBar
             objectName: "gridFilterBar"
-            visible: fileGrid.filterPattern.length > 0 || filterInput.activeFocus || panel.filterExpanded || (fileGrid.hasFilter && !kindChips.visible) || viewer.culling.filter.length > 0
+            readonly property bool kept: fileGrid.filterPattern.length > 0 || (fileGrid.hasFilter && !kindChips.visible) || viewer.culling.filter.length > 0
+            visible: kept || filterInput.activeFocus || panel.filterExpanded
             anchors.left: parent.left // mirrored like the line above it
             y: header.lineHeight
             height: Theme.controlHeight - Theme.gapXs
@@ -887,6 +890,8 @@ Rectangle {
                     font.pixelSize: Theme.textSmall
                     selectByMouse: true
                     clip: true
+                    Accessible.role: Accessible.EditableText
+                    Accessible.name: qsTr("Filter by name")
                     onTextEdited: fileGrid.setFilter(text, fileGrid.filterPersistent)
                     Keys.onEscapePressed: {
                         if (panel.host.stopWaiting()) return // E4: a folder that is waited for goes first
@@ -990,7 +995,7 @@ Rectangle {
         anchors.leftMargin: Theme.gapMd; anchors.rightMargin: Theme.gapMd; anchors.bottomMargin: Theme.gapMd
         anchors.topMargin: truncatedBanner.visible ? Theme.gapSm : 0
         clip: true
-        model: panel.visible ? fileGrid : null
+        model: panel.awake ? fileGrid : null
         cellWidth: width / panel.columns
         // Bound rows as well as columns, including cache/partially visible rows. A very tall
         // viewport grows the cells instead of submitting hundreds of simultaneous previews.
@@ -1217,6 +1222,7 @@ Rectangle {
             required property var modified
             required property bool isCurrent
             required property var rating // -1 to 5; undefined until it is known, and for a photo without one
+            required property var ownRating // the same, inside the photo
             readonly property bool selected: isSelected
             readonly property bool image: kind === "image"
             property bool pictureShown: false // set like the next one
@@ -1230,8 +1236,10 @@ Rectangle {
             readonly property string extension: panel.fileExtension(name)
             // C2A: what the user marked shows here before it is written, and before the row's rating is read again.
             readonly property var marks: image ? (viewer.culling.revision, viewer.culling.marksOf(path)) : null
-            readonly property var knownRating: marks && marks.rating !== undefined && !(marks.onlyInside && rating !== undefined) ? marks.rating
-                                              : rating < 0 && marks && marks.rejectionEnds ? undefined : rating
+            // The row's rating may still be a sidecar's that has changed or gone since. Once it is known that none has a say, only the photo's counts.
+            readonly property var rowRating: marks && marks.noneInSidecars ? ownRating : rating
+            readonly property var knownRating: marks && marks.rating !== undefined && !(marks.onlyInside && rowRating !== undefined) ? marks.rating
+                                              : rowRating < 0 && marks && marks.rejectionEnds ? undefined : rowRating
             readonly property string markText: panel.markText(marks)
             // 0: nothing to show. Another program's file can hold any number, and only -1 to 5 mean something.
             readonly property int stars: image && knownRating >= -1 && knownRating <= 5 ? knownRating : 0

@@ -289,7 +289,7 @@ struct DirectoryEntryModel::Private {
             std::size_t to = from + 1;
             while (to < changed.size() && to - from < std::size_t(kMetaRowsPerSignal) && changed[to] == changed[to - 1] + 1) ++to;
             emit q->dataChanged(q->index(changed[from]), q->index(changed[to - 1]),
-                {CaptureTimeRole, PixelWidthRole, PixelHeightRole, RatingRole, MetaStateRole});
+                {CaptureTimeRole, PixelWidthRole, PixelHeightRole, RatingRole, MetaStateRole, OwnRatingRole});
             from = to;
         }
     }
@@ -892,9 +892,10 @@ QVariant DirectoryEntryModel::data(const QModelIndex& index, int role) const {
     case CursorRole: return row.key == d->cursorKey;
     case CurrentRole: return !d->currentKey.isEmpty() && row.key == d->currentKey;
     case MetaStateRole: return d->metaState(row);
-    case CaptureTimeRole: case PixelWidthRole: case PixelHeightRole: case RatingRole: {
+    case CaptureTimeRole: case PixelWidthRole: case PixelHeightRole: case RatingRole: case OwnRatingRole: {
         const auto keys = Private::metadataOf(row);
         if (!keys) return {};
+        if (role == OwnRatingRole) return keys->ownRating ? QVariant(int(*keys->ownRating)) : QVariant{};
         if (role == RatingRole) return keys->rating && glancelot::hasRating(*keys) ? QVariant(int(*keys->rating)) : QVariant{};
         if (role != CaptureTimeRole) { const auto size = role == PixelWidthRole ? keys->pixelWidth : keys->pixelHeight; return size ? QVariant(int(size)) : QVariant{}; }
         if (!keys->captureTime) return {};
@@ -908,7 +909,7 @@ QHash<int, QByteArray> DirectoryEntryModel::roleNames() const {
     return {{NameRole, "name"}, {PathRole, "path"}, {KindRole, "kind"}, {LinkRole, "isLink"}, {HiddenRole, "isHidden"},
             {SizeRole, "size"}, {ModifiedRole, "modified"}, {SelectedRole, "isSelected"}, {CursorRole, "isCursor"},
             {CurrentRole, "isCurrent"}, {CaptureTimeRole, "captureTime"}, {PixelWidthRole, "pixelWidth"},
-            {PixelHeightRole, "pixelHeight"}, {RatingRole, "rating"}, {MetaStateRole, "metaState"}};
+            {PixelHeightRole, "pixelHeight"}, {RatingRole, "rating"}, {MetaStateRole, "metaState"}, {OwnRatingRole, "ownRating"}};
 }
 QString DirectoryEntryModel::directory() const { return d->directory; }
 int DirectoryEntryModel::count() const { return int(d->rows.size()); }

@@ -1,6 +1,8 @@
 // GRID-HEADER-STATES through the shipped ui/Main.qml: what the grid says when a filter hides everything, that no control of its
-// header moves with a selection or a filter, that the header fits its pane, and that every icon in ui/ exists.
+// header moves with a selection or a filter, that the header fits its pane, that the filter's button leads into its field, and that
+// every icon in ui/ exists.
 #include "ui_test_support.hpp"
+#include <QAccessible>
 #include <QQmlComponent>
 #include <QRegularExpression>
 
@@ -62,7 +64,9 @@ class GridHeaderUiTests final : public QObject {
     }
     bool showing(bool both) const {
         h->viewer.trigger(both ? "view-combined" : "view-grid");
-        return QTest::qWaitFor([&] { return flag(*h, both ? "combinedMode" : "gridMode") && part("photoGrid")->isVisible(); }, kWait);
+        if (!QTest::qWaitFor([&] { return flag(*h, both ? "combinedMode" : "gridMode") && part("photoGrid")->isVisible(); }, kWait)) return false;
+        QCoreApplication::processEvents(); // the command gives the keys to the pane a moment later, also when it shows already
+        return true;
     }
     bool listed(int count) const { return QTest::qWaitFor([&] { return !h->fileGrid.loading() && h->fileGrid.count() == count; }, kWait); }
     void pick(int count) const {
@@ -72,6 +76,7 @@ class GridHeaderUiTests final : public QObject {
     bool focused(const char* name) const { auto* item = part(name); return item && item->hasActiveFocus(); }
     void plain() const { // as after opening the folder
         h->fileGrid.clearFilter();
+        h->viewer.culling()->setProperty("filter", QString()); // the filter by marks isn't the model's
         part("photoGrid")->setProperty("filterExpanded", false);
         QMetaObject::invokeMethod(part("photoGrid"), "focusGrid");
         h->fileGrid.clearSelection();
@@ -111,11 +116,17 @@ private slots:
     void aFilterThatHidesEverythingSaysSo() {
         QFETCH(QString, typed); QFETCH(QString, kind); QFETCH(bool, both); QFETCH(QString, says);
         QVERIFY(sized(1180, 780)); QVERIFY(showing(both));
+        if (both) { // the photo that the folder opened stays in the preview until somebody moves the cursor; here to a folder, which opens none
+            QMetaObject::invokeMethod(part("photoGrid"), "focusGrid"); QTRY_VERIFY_WITH_TIMEOUT(focused("photoGridView"), kWait);
+            QTest::keyClick(h->window, Qt::Key_Home); QTRY_COMPARE_WITH_TIMEOUT(h->fileGrid.cursorRow(), 0, kWait);
+            QCOMPARE(h->window->property("previewSource").toString(), QString("cursor"));
+        }
         h->fileGrid.setKindFilter(kind);
         QMetaObject::invokeMethod(part("photoGrid"), "openFilter");
         QTRY_VERIFY_WITH_TIMEOUT(focused("gridFilterInput"), kWait);
         for (const QChar c : typed) QTest::keyClick(h->window, c.toLatin1());
         QTRY_COMPARE_WITH_TIMEOUT(h->fileGrid.filterPattern(), typed, kWait);
+        QVERIFY(focused("gridFilterInput")); // the keys stay there when nothing matches any more, which is so from the first "z" on
         QVERIFY(listed(0));
         auto* state = part("gridState"); QVERIFY(state);
         QTRY_VERIFY_WITH_TIMEOUT(state->isVisible(), kWait);
@@ -133,6 +144,53 @@ private slots:
         QVERIFY(!h->fileGrid.hasFilter() && !state->isVisible());
         QCOMPARE(part("gridFilterInput")->property("text").toString(), QString()); // or opening the filter again would show it
         QVERIFY(!part("gridFilterBar")->isVisible());
+    }
+
+    void theFilterButtonLeadsIntoTheField_data() {
+        QTest::addColumn<bool>("both"); QTest::addColumn<int>("width"); QTest::addColumn<QString>("marks"); QTest::addColumn<QString>("kind"); QTest::addColumn<bool>("kept");
+        QTest::newRow("no filter") << false << 1180 << "" << "" << false;
+        QTest::newRow("a filter by marks") << false << 1180 << "picked" << "" << true;
+        QTest::newRow("a type, where the chips have no room") << true << 800 << "" << "image" << true;
+    }
+    // A filter that isn't a name keeps the line open. The button then has nothing to close, and a click must not go to the tiles.
+    void theFilterButtonLeadsIntoTheField() {
+        QFETCH(bool, both); QFETCH(int, width); QFETCH(QString, marks); QFETCH(QString, kind); QFETCH(bool, kept);
+        QVERIFY(showing(both)); QVERIFY(sized(width, 800));
+        h->viewer.culling()->setProperty("filter", marks); h->fileGrid.setKindFilter(kind);
+        QCOMPARE(h->viewer.culling()->property("filter").toString(), marks);
+        if (!kind.isEmpty()) QTRY_VERIFY_WITH_TIMEOUT(!part("gridKindChips")->isVisible(), kWait);
+        auto* bar = part("gridFilterBar"); auto* button = part("gridOpenFilterButton"); QVERIFY(bar && button);
+        QTRY_COMPARE_WITH_TIMEOUT(bar->isVisible(), kept, kWait);
+        QVERIFY(!focused("gridFilterInput"));
+        const auto click = [&] { laidOut(); QTest::mouseClick(h->window, Qt::LeftButton, {}, sceneCenter(button)); };
+        click();
+        QTRY_VERIFY_WITH_TIMEOUT(bar->isVisible() && focused("gridFilterInput"), kWait);
+        click();
+        if (kept) { QTRY_VERIFY_WITH_TIMEOUT(bar->isVisible() && focused("gridFilterInput"), kWait); return; }
+        QTRY_VERIFY_WITH_TIMEOUT(!bar->isVisible() && focused("photoGridView"), kWait);
+    }
+    void theFilterFieldHasAName() {
+        auto* field = QAccessible::queryAccessibleInterface(part("gridFilterInput")); QVERIFY(field);
+        QCOMPARE(field->text(QAccessible::Name), QString("Filter by name"));
+        QCOMPARE(field->role(), QAccessible::EditableText);
+    }
+    // A pinned filter comes along into the next folder. In one that is empty, it hides nothing.
+    void anEmptyFolderIsNotSaidToBeFiltered() {
+        QVERIFY(sized(1180, 780)); QVERIFY(showing(true));
+        const QString empty = folder.path + "/day one";
+        const auto back = qScopeGuard([&] { // the next test begins in the full folder, with the cursor in its place
+            h->fileGrid.setFilter("", false); h->viewer.navigateDirectory(folder.path);
+            if (!listed(kItems) || !QTest::qWaitFor([&] { return !h->viewer.navigating() && h->fileGrid.cursorRow() >= 0; }, kWait)) qWarning("the full folder didn't come back");
+        });
+        h->fileGrid.setFilter("zzz", true); QVERIFY(listed(0));
+        h->viewer.navigateDirectory(empty);
+        QTRY_VERIFY_WITH_TIMEOUT(QDir(h->fileGrid.directory()) == QDir(empty) && !h->fileGrid.loading() && !h->viewer.navigating(), kWait);
+        QCOMPARE(h->fileGrid.filterPattern(), QString("zzz"));
+        QTRY_VERIFY_WITH_TIMEOUT(part("previewState")->isVisible() && part("gridStateClearFilter")->isVisible(), kWait);
+        laidOut();
+        const QString says = textsIn(part("previewState"));
+        QVERIFY2(!says.contains("hides"), qPrintable(says));
+        QVERIFY2(says.contains("Nothing here matches the filter."), qPrintable(says));
     }
 
     void noControlMoves_data() {

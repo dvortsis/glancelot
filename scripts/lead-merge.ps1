@@ -4,6 +4,8 @@
 #   fresh-review       commit status on the head: a fresh Opus reviewer found nothing blocking
 #   local-gate         commit status on the head: full Windows gate, plus Docker where scripts/ci/gate_scope.py asks for it
 #   linux-viewer       green on the head, unless the local-gate description says "Docker passed"
+# Refuses while an open PR has this PR's branch as its base: the branch is deleted after the merge, and GitHub then
+# closes that PR. Warns when ci-ok is missing and the head commit says [skip ci], because then it never comes.
 # Needs local-gate unless the PR is only docs or CI tooling, and then main must hold no code the head lacks, so the
 # tree that lands is the tree that was gated. Lead bookkeeping (a lead/ branch that only touches the queue, handoffs,
 # decisions or evidence) needs ci-ok only. -Auto hands the wait for ci-ok to GitHub auto-merge; refused when the PR
@@ -94,6 +96,17 @@ if ($needsGate) {
     if ($LASTEXITCODE) { throw 'Could not compare the head with main.' }
     $drift = @(Select-Code $diff)
     if ($drift.Count) { $problems.Add("main has code this head lacks ($($drift.Count) files): merge main in and gate the new head.") }
+}
+$stacked = gh pr list --repo $Repo --base $headRef --state open --limit 100 --json number,headRefName
+if ($LASTEXITCODE) { throw "Could not list the PRs that are based on $headRef." }
+@($stacked | ConvertFrom-Json) | ForEach-Object {
+    $problems.Add("PR $($_.number) ($($_.headRefName)) is based on $headRef, which is deleted after the merge: give it another base first, gh pr edit $($_.number) --base main.")
+}
+if (-not $ciOk) {
+    $message = (gh api "repos/$Repo/commits/$sha" --jq .commit.message) -join "`n"
+    if ($message -match '\[(skip ci|ci skip|no ci|skip actions|actions skip)\]') {
+        Write-Warning "The head commit says $($Matches[0]), so GitHub starts no checks on ${sha}: push a commit without it."
+    }
 }
 if ($headRef -like 'claude/*' -and @($pull.labels.name) -notcontains 'lead-grant') {
     # pr_guard.py cannot be trusted for this: a pull request runs its own copy of it.

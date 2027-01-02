@@ -149,6 +149,8 @@ public:
 
 private:
     bool current(const QProcess* candidate) const { return owns(candidate)&&request.generation==currentGeneration(); }
+    void launch(bool takeWaiting);
+    bool replaceWaiting(const QProcess* candidate);
     void fail(DecodeFailure failure,const QString& detail={});
     void readOutput(QProcess* candidate);
     void deliver(Result result);
@@ -161,6 +163,9 @@ private:
     // Shared so a handler that starts the next request never destroys the handler that is running.
     std::shared_ptr<const Handlers> handlers=std::make_shared<Handlers>();
     QProcess* process{};
+    // DECODER-AHEAD. What became of the decoder that waited: this session has it and has heard nothing from it yet, or has its
+    // answers, or it ended without one and a fresh decoder has its request.
+    enum class Waited { None, Silent, Answered, Replaced } waited{Waited::None};
     std::shared_ptr<IoJobLease> lease;
     std::shared_ptr<TransferSegment> transfer;
     quint64 session{};                 // names one start(): a copy that ends after its session is dropped

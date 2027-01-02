@@ -17,7 +17,8 @@ struct Bin {
     std::mutex mutex;
     QString allowed;
     QStringList names;
-    void allow(const QString& folder) { const std::lock_guard lock(mutex); allowed = QDir(folder).canonicalPath(); names.clear(); }
+    QString refused;                // a file that another program has open
+    void allow(const QString& folder, const QString& except = {}) { const std::lock_guard lock(mutex); allowed = QDir(folder).canonicalPath(); refused = except; names.clear(); }
     QStringList taken() { const std::lock_guard lock(mutex); QStringList sorted = names; sorted.sort(); return sorted; }
 };
 struct TestBin final : TrashBackend {
@@ -27,6 +28,7 @@ struct TestBin final : TrashBackend {
         const std::lock_guard lock(bin->mutex);
         const QFileInfo file(assets::detail::displayPath(target.path));
         if (bin->allowed.isEmpty() || file.canonicalPath() != bin->allowed) return {target.path, DeleteOutcome::Denied, "not a file of this test"};
+        if (file.fileName() == bin->refused) return {target.path, DeleteOutcome::InUse, {}};
         bin->names << file.fileName();
         const bool moved = QFile::rename(file.filePath(), bin->dir.filePath(QString("%1-%2").arg(bin->names.size()).arg(file.fileName())));
         return {target.path, moved ? DeleteOutcome::Trashed : DeleteOutcome::Failed, {}};
@@ -58,12 +60,18 @@ class MarkFilterUiTests : public QObject, private CullingWindow {
     }
     std::shared_ptr<Bin> bin = std::make_shared<Bin>();
     QObject* deletion() const { return h->object("deleteFlow"); }
-    QStringList planned() const {
+    QStringList targets() const {
         QStringList names;
-        for (const QVariant& target : plain(deletion()->property("summary")).toMap()["targets"].toList()) names << QFileInfo(target.toMap()["name"].toString()).completeBaseName();
+        for (const QVariant& target : plain(deletion()->property("summary")).toMap()["targets"].toList()) names << target.toMap()["name"].toString();
         names.sort();
         return names;
     }
+    QStringList planned() const { // the photos
+        QStringList names;
+        for (const QString& name : targets()) if (!name.endsWith(".xmp")) names << QFileInfo(name).completeBaseName();
+        return names;
+    }
+    QString question() const { return h->object("deleteConfirmation")->property("title").toString(); }
     // The list on screen is complete, and can be agreed to.
     bool asks() const {
         return QTest::qWaitFor([&] { return h->object("deleteConfirmation")->property("opened").toBool() && deletion()->property("phase").toString() == "confirm" && !deletion()->property("replanning").toBool(); }, kWait);
@@ -216,7 +224,13 @@ private slots:
         QVERIFY(asks());
         QCOMPARE(culling->filter(), QString("rejected"));
         QCOMPARE(showing(), QStringList({"p2", "p3", "p5", "p6"}));    // the grid behind it has them
-        QCOMPARE(planned(), QStringList({"p2", "p5", "p6"}));
+        QCOMPARE(targets(), QStringList({"p2.png", "p2.xmp", "p5.png", "p5.xmp", "p6.png", "p6.xmp"}));
+        // The question says what they are, where they are, and that their sidecars go as well.
+        const QString folder = QFileInfo(media.dir.path()).fileName();
+        QVERIFY2(question().startsWith("Move 3 rejected photos in “" + folder + "” to the "), qPrintable(question()));
+        QCOMPARE(seenPart("deleteScope")->property("text").toString(), QString("3 photos and 3 .xmp files"));
+        QVERIFY(seenPart("deleteNote")->property("text").toString().contains("Each .xmp file goes with its photo"));
+        QVERIFY(!seenPart("assetScopeFile") && !seenPart("assetScopeAsset")); // both would mean the same
         QVERIFY(seenPart("deleteWithStars")->property("text").toString().contains("1 rejected photo that has stars"));
         clickSeen("deleteWithStars");
         QTRY_COMPARE_WITH_TIMEOUT(planned(), QStringList({"p2", "p3", "p5", "p6"}), kWait);
@@ -231,11 +245,128 @@ private slots:
         QVERIFY(seenPart("deleteLeftOut")->property("text").toString().contains("doesn't match"));
         QCOMPARE(bin->taken(), QStringList());
         clickSeen("deleteConfirm");
-        QTRY_COMPARE_WITH_TIMEOUT(bin->taken(), QStringList({"p2.png", "p3.png", "p6.png"}), kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(bin->taken(), QStringList({"p2.png", "p2.xmp", "p3.png", "p3.xmp", "p6.png", "p6.xmp"}), kWait);
         QTRY_VERIFY_WITH_TIMEOUT(!h->fileOperations.busy() && !h->object("deleteConfirmation")->property("visible").toBool(), kWait);
         for (const int i : {0, 3, 4}) QCOMPARE(contentOf(media.path(i)), media.bytes[media.path(i)]);
+        QVERIFY(QFile::exists(media.dir.filePath("p4.xmp")) && QFile::exists(media.dir.filePath("p5.xmp")));
         mark(media.path(0), "rate-2");                                 // nothing holds marks back afterwards
         QVERIFY(allWritten(media));
+    }
+    // A photo that can't be moved keeps its marks, and the list of what stayed says why its sidecar did.
+    void aPhotoThatStaysKeepsItsSidecar() {
+        Photos media(3); QVERIFY(openGrid(media, 3));
+        bin->allow(media.dir.path(), "p2.png");
+        for (const int i : {1, 2}) mark(media.path(i), "flag-reject");
+        if (QTest::currentTestFailed()) return;
+        QVERIFY(allWritten(media));
+        QVERIFY(choose("rejected"));
+        QTRY_VERIFY_WITH_TIMEOUT(!culling->filling() && showing() == QStringList({"p2", "p3"}), kWait);
+        h->viewer.trigger("delete-rejected");
+        QVERIFY(asks());
+        clickSeen("deleteConfirm"); if (QTest::currentTestFailed()) return;
+        const auto closed = qScopeGuard([this] { QMetaObject::invokeMethod(h->object("deleteResults"), "close"); });
+        QTRY_VERIFY_WITH_TIMEOUT(h->object("deleteResults")->property("opened").toBool(), kWait);
+        QCOMPARE(bin->taken(), QStringList({"p3.png", "p3.xmp"}));
+        QVERIFY(QFile::exists(media.path(1)) && QFile::exists(media.dir.filePath("p2.xmp")));
+        QStringList reasons;
+        for (auto* reason : namedAll(h->window, "deleteFailureReason")) reasons << reason->property("text").toString();
+        QCOMPARE(reasons.size(), 2);
+        QVERIFY2(reasons.contains(QStringLiteral("It stays in place, because “p2.png” is still there and may need it.")), qPrintable(reasons.join(" | ")));
+    }
+    // The switch is pressed with the keyboard, which stays there while the list is made again, and the next press goes back.
+    void theSwitchKeepsTheKeyboard() {
+        Photos media(3); QVERIFY(openGrid(media, 3));
+        bin->allow(media.dir.path());
+        mark(media.path(1), "rate-4");
+        for (const int i : {1, 2}) mark(media.path(i), "flag-reject");
+        if (QTest::currentTestFailed()) return;
+        QVERIFY(allWritten(media));
+        QVERIFY(choose("rejected"));
+        QTRY_VERIFY_WITH_TIMEOUT(!culling->filling() && showing() == QStringList({"p2", "p3"}), kWait);
+        h->viewer.trigger("delete-rejected");
+        QVERIFY(asks());
+        QCOMPARE(planned(), QStringList("p3"));
+        const QPointer<QQuickItem> both = seenPart("deleteWithStars"); QVERIFY(both);
+        both->forceActiveFocus(Qt::TabFocusReason);
+        QTRY_VERIFY_WITH_TIMEOUT(both->hasActiveFocus(), kWait);
+        QSignalSpy focus(both, &QQuickItem::activeFocusChanged), seen(both, &QQuickItem::visibleChanged);
+        press(Qt::Key_Space);
+        QTRY_COMPARE_WITH_TIMEOUT(planned(), QStringList({"p2", "p3"}), kWait); QVERIFY(asks());
+        press(Qt::Key_Space);
+        QTRY_COMPARE_WITH_TIMEOUT(planned(), QStringList("p3"), kWait); QVERIFY(asks());
+        QVERIFY(both && both->hasActiveFocus() && !both->property("checked").toBool());
+        QCOMPARE(focus.size(), 0); QCOMPARE(seen.size(), 0);
+        // With nothing left to switch it goes, and the keyboard is at Cancel, not nowhere.
+        QVERIFY(QFile::remove(media.dir.filePath("p2.xmp")));
+        press(Qt::Key_Space); QTRY_VERIFY_WITH_TIMEOUT(deletion()->property("withStars").toBool(), kWait); QVERIFY(asks());
+        press(Qt::Key_Space); QTRY_VERIFY_WITH_TIMEOUT(!deletion()->property("withStars").toBool(), kWait); QVERIFY(asks());
+        QVERIFY(!seenPart("deleteWithStars"));
+        QVERIFY(seenPart("deleteCancel")->hasActiveFocus());
+        closeDialog("deleteConfirmation");
+        QCOMPARE(bin->taken(), QStringList());
+    }
+    // The person took a rejection back, and it couldn't be saved. The photo stays, and the question says why.
+    void aPhotoWhoseMarkWasLostStays() {
+        Photos media(3); QVERIFY(openGrid(media, 3));
+        bin->allow(media.dir.path());
+        for (const int i : {1, 2}) mark(media.path(i), "flag-reject");
+        if (QTest::currentTestFailed()) return;
+        QVERIFY(allWritten(media));
+        QVERIFY(choose("rejected"));
+        QTRY_VERIFY_WITH_TIMEOUT(!culling->filling() && showing() == QStringList({"p2", "p3"}), kWait);
+        {
+            mutation_journal::install(nullptr);
+            const auto again = qScopeGuard([this] { installJournal(); });
+            mark(media.path(1), "flag-none"); if (QTest::currentTestFailed()) return;
+            QTRY_VERIFY2_WITH_TIMEOUT(canvasNotice().contains("p2.png wasn't saved"), qPrintable(canvasNotice()), kWait);
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(showing(), QStringList({"p2", "p3"}), kWait); // its file still says it
+        h->viewer.trigger("delete-rejected");
+        QVERIFY(asks());
+        QCOMPARE(planned(), QStringList("p3"));
+        QVERIFY2(seenPart("deleteLeftOut")->property("text").toString().contains("1 photo stays, because its last mark wasn't saved"), qPrintable(seenPart("deleteLeftOut")->property("text").toString()));
+        QVERIFY2(question().startsWith("Move 1 rejected photo in "), qPrintable(question()));
+        closeDialog("deleteConfirmation");
+        clearNotices();                                                // closed by the person
+        h->viewer.trigger("delete-rejected");
+        QVERIFY(asks());
+        QCOMPARE(planned(), QStringList({"p2", "p3"}));
+        closeDialog("deleteConfirmation");
+        QCOMPARE(bin->taken(), QStringList());
+    }
+    // Another program takes the sidecar away while the folder shows. The tile and the filter follow what the photo itself says.
+    void aSidecarThatGoesTakesItsRejectionAlong() {
+        Photos media(3);
+        QVERIFY(writeAll(media.dir.filePath("p2.xmp"), contentOf(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/tests/fuzz/corpus/xmp/darktable-list-handwritten.xmp"))));
+        QVERIFY(openGrid(media, 3));
+        QTRY_COMPARE_WITH_TIMEOUT(tileStars(media.path(1)), -1, kWait);
+        const auto role = [&](int which) { return h->fileGrid.data(h->fileGrid.index(h->fileGrid.rowOf(media.path(1))), which); };
+        QTRY_COMPARE_WITH_TIMEOUT(role(DirectoryEntryModel::RatingRole), QVariant(-1), kWait); // the row has it from the sidecar
+        QVERIFY(!role(DirectoryEntryModel::OwnRatingRole).isValid());
+        QVERIFY(choose("rejected"));
+        QTRY_VERIFY_WITH_TIMEOUT(!culling->filling() && showing() == QStringList("p2"), kWait);
+        QVERIFY(QFile::remove(media.dir.filePath("p2.xmp")));
+        QTRY_COMPARE_WITH_TIMEOUT(showing(), QStringList(), kWait);
+        QVERIFY(choose("all"));
+        QTRY_VERIFY_WITH_TIMEOUT(tile(media.path(1)), kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(tileStars(media.path(1)), 0, kWait);
+        QVERIFY(!spoken(tile(media.path(1))).contains("Rejected"));
+        QVERIFY(media.untouched());
+    }
+    // The photo is in a window of its own, which the question in the main window doesn't cover.
+    void theBarOfADetachedPhotoWaitsForTheQuestion() {
+        Photos media(2); QVERIFY(openPhotos(media));
+        bin->allow(media.dir.path());
+        auto* bar = part("cullingBar"); QVERIFY(bar && bar->isEnabled());
+        h->monitor.setControllerWindow(h->window);
+        QVERIFY(h->monitor.detachPane("preview", h->viewer.displayManager()->displays().first().id));
+        const auto back = qScopeGuard([&] { h->monitor.redockPane("preview"); QTRY_VERIFY_WITH_TIMEOUT(h->canvas()->window() == h->window, kWait); });
+        QTRY_VERIFY_WITH_TIMEOUT(h->canvas()->window() && h->canvas()->window() != h->window && bar->property("detached").toBool(), kWait);
+        h->viewer.trigger("delete-current-file");
+        QVERIFY(asks());
+        QVERIFY(!bar->isEnabled());
+        closeDialog("deleteConfirmation"); if (QTest::currentTestFailed()) return;
+        QTRY_VERIFY_WITH_TIMEOUT(bar->isEnabled(), kWait);
     }
     // IMG.jpg is rejected, and IMG.CR2 isn't. The set of both is offered, and then neither goes.
     void aPairIsNotTakenForOneHalf() {
@@ -252,7 +383,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!culling->filling() && showing() == QStringList("IMG"), kWait);
         h->viewer.trigger("delete-rejected");
         QVERIFY(asks());
-        QCOMPARE(planned(), QStringList("IMG"));
+        QCOMPARE(targets(), QStringList({"IMG.jpg", "IMG.jpg.xmp"}));
         clickSeen("assetScopeAsset"); if (QTest::currentTestFailed()) return;
         QTRY_COMPARE_WITH_TIMEOUT(planned(), QStringList(), kWait);
         QVERIFY(seenPart("deleteLeftOut")->property("text").toString().contains("pair"));

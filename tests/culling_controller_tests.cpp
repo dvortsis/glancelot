@@ -766,7 +766,8 @@ private slots:
         const auto release = qScopeGuard([&] { held = false; reads.release(1000); });
         held = true;
         rig.start(); rig.open(photo);
-        QTRY_VERIFY_WITH_TIMEOUT(rig.culling->marksOf(photo).value("rejected").toBool(), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.culling->marksOf(photo).contains("rating"), kWait); // what is inside the photo has been read, and that is no rejection
+        QVERIFY(!rig.culling->marksOf(photo).value("rejected").toBool() && !rig.culling->marksOf(photo).value("noneInSidecars").toBool());
         QVERIFY(rig.culling->markShown(key));
         QVERIFY(!rig.culling->marksOf(photo).value("rejected").toBool());  // at once
         QVERIFY(rig.culling->marksOf(photo).value("rejectionEnds").toBool()); // so the grid's own -1 counts no more
