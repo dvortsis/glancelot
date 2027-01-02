@@ -199,6 +199,8 @@ void CapabilityService::publishColour() {
         if (!colour.contains(QStringLiteral("tagged"))) add("colour.source", Support::Unknown, Evidence::None, label);
         else if (colour.value(QStringLiteral("tagged")).toBool())
             add("colour.source", Support::Supported, Evidence::RuntimeProbe, label, QCoreApplication::translate("Capabilities", "Converted from its colour profile"), QStringLiteral("profile"));
+        else if (colour.value(QStringLiteral("description")).toString() == QLatin1String(detail::kAdobeRgbByExif))
+            add("colour.source", Support::Supported, Evidence::RuntimeProbe, label, QCoreApplication::translate("Capabilities", "Converted from Adobe RGB, which the photo's details name"), QStringLiteral("Adobe RGB"));
         else if (colour.value(QStringLiteral("description")).toString() == QLatin1String(detail::kPlainInk))
             add("colour.source", Support::Supported, Evidence::Assumed, label, QCoreApplication::translate("Capabilities", "CMYK without a colour profile; colours may differ"), QStringLiteral("CMYK"));
         else add("colour.source", Support::Supported, Evidence::Assumed, label, QCoreApplication::translate("Capabilities", "It has no colour profile, so sRGB is assumed"), QStringLiteral("sRGB"));

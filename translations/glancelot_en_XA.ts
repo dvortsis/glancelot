@@ -6412,6 +6412,10 @@
         <source>Only uncompressed colour files of version 2.</source>
         <translation>[Õñlý ûñçõmprésséd çõlõûr fîlés õf vérsîõñ 2.]</translation>
     </message>
+    <message>
+        <source>Converted from Adobe RGB, which the photo&apos;s details name</source>
+        <translation>[Çõñvértéd frõm Àdõbé RGB, whîçh thé phõtõ&apos;s détàîls ñàmé]</translation>
+    </message>
 </context>
 <context>
     <name>CapabilityPage</name>

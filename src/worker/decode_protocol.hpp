@@ -25,6 +25,9 @@ inline constexpr qint64 kMaxHeldBytes = 5 * kMaxPictureBytes;
 // other texts say what is usual.
 inline constexpr char kPlainInk[] = "CMYK without a colour profile; colours may differ";
 
+// The same for a JPEG file without a profile whose EXIF data names Adobe RGB (1998). The information panel says it.
+inline constexpr char kAdobeRgbByExif[] = "Adobe RGB by the EXIF data, converted to sRGB";
+
 // The long edges a Fit decode may ask for: the powers of two from kFitBucketMinEdge to kFitBucketMaxEdge.
 constexpr bool isFitBucket(int edge) {
     return edge >= kFitBucketMinEdge && edge <= kFitBucketMaxEdge && (edge & (edge - 1)) == 0;

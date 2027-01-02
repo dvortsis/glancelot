@@ -185,7 +185,7 @@ QImage makeThumbnail(qint64 id, const QString& path, int edge, bool alone, qint6
         const double factor = (std::min)(1.0, double(edge) / (std::max)(stored.width(), stored.height()));
         if (factor < 1.0)
             reader.setScaledSize(QSize((std::max)(1, int(std::lround(stored.width() * factor))), (std::max)(1, int(std::lround(stored.height() * factor)))));
-        QImage image = reader.read();
+        QImage image = glancelot::detail::readPage(reader);
         if (image.isNull()) { error = "Preview decode failed: " + reader.errorString(); return {}; }
         if ((std::max)(image.width(), image.height()) > edge)
             image = image.scaled(edge, edge, Qt::KeepAspectRatio, Qt::SmoothTransformation);
@@ -410,12 +410,13 @@ int decodePhoto(const PhotoRequest& requested) {
     glancelot::detail::TransferSegment transfer(configuration.value("key").toString());
     if (!transfer.attach() || transfer.size() < capacity) return fail("Cannot attach admitted pixel transfer buffer.");
     if (target != stored) reader.setScaledSize(target); // in the stored orientation; the reader turns the result
-    bool plainInk = false;
-    QImage image = raw ? reader.read() : glancelot::detail::withPlainClearPixels(reader, glancelot::detail::readImage(reader, &plainInk));
+    using glancelot::detail::ColourNote;
+    auto note = ColourNote::None;
+    QImage image = raw ? glancelot::detail::readPage(reader, &note) : glancelot::detail::withPlainClearPixels(reader, glancelot::detail::readImage(reader, &note));
     source.close();
     if (image.isNull()) return failDecode(path, initialRevision, (raw ? "RAW preview decode failed: " : "Image decode failed: ") + reader.errorString());
     if (!raw && (!initial.file || glancelot::detail::fileStamp(path) != initial)) return fail("File changed while decoding; retry when the writer finishes.");
-    const bool tagged = glancelot::detail::toSrgb(image);
+    const bool tagged = glancelot::detail::toSrgb(image) && note != ColourNote::AdobeRgb;
     if (image.isNull() || image.format() != QImage::Format_RGBA8888) return failDecode(path, initialRevision, "Cannot convert source pixels to the SDR working format.");
     if (scales && target != stored) {
         const QSizeF excess = scaledExcess(stored, target);
@@ -431,7 +432,8 @@ int decodePhoto(const PhotoRequest& requested) {
         return fail("Source revision changed while decoding; retry when the writer finishes.");
     const auto verifiedToken=initialRevision==finalRevision?initialToken:QString{};
     reply(describe({{"phase", "decoded"}, {"stride", image.width()*4}, {"tagged", tagged},
-        {"color", tagged ? "Embedded profile converted to sRGB" : raw ? "RAW embedded preview sRGB" : plainInk ? glancelot::detail::kPlainInk : "Untagged source assumed sRGB"},
+        {"color", tagged ? "Embedded profile converted to sRGB" : note == ColourNote::AdobeRgb ? glancelot::detail::kAdobeRgbByExif
+            : raw ? "RAW embedded preview sRGB" : note == ColourNote::PlainInk ? glancelot::detail::kPlainInk : "Untagged source assumed sRGB"},
         {"sourceToken",verifiedToken},
         {"seen",initialRevision==finalRevision?fs_watch::seenMessage(finalRevision):QJsonObject{}},
         {"fileStamp", QStringLiteral("%1:%2").arg(initial.size).arg(initial.modified.toMSecsSinceEpoch())}}, image.size()));
