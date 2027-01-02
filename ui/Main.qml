@@ -685,12 +685,16 @@ ApplicationWindow {
     property bool treeHadKeys: false // when the dialog opened; closing it first gives the focus to this window's own pane
     readonly property var scopeRank: ({ tree: 0, grid: 1, compare: 1, canvas: 2, workspace: 3, global: 4 })
     function scopeOf(id) { return commandInfo[id] ? commandInfo[id].scope : "global" }
-    readonly property bool heldBack: leftOutPhoto.waiting // D3: no command acts on the file of a photo that nobody sees
+    readonly property bool heldBack: leftOutPhoto.waiting // D3: then no command acts on its file
     readonly property string heldBackText: qsTr("Wait until the photo is shown again.")
     function sayHeldBack() { compareFlow.say(heldBackText) } // where the person is. In the photo view too, where there is no status bar
-    function holdsBack(id) {
-        return heldBack && (["delete-current-file", "copy-image", "copy-path", "copy-file"].indexOf(id) >= 0
-            || (!gridScope && focusRegion !== "tree" && (["delete-selection", "rename", "cut-selection", "copy-selection"].indexOf(id) >= 0 || viewer.culling.isMark(id))))
+    function holdsBack(id) { // not what is for files that were picked in the grid, in its menu or in the tree
+        if (!heldBack) return false
+        if (id === "delete-current-file" || id === "copy-image") return true // for the open photo, wherever the keys are
+        if (viewer.culling.isMark(id)) return !gridScope
+        if (photoGrid.menuChoice) return false
+        if (id === "copy-path" || id === "copy-file") return namingPane() === "preview"
+        return ["delete-selection", "rename", "cut-selection", "copy-selection"].indexOf(id) >= 0 && actionPane === "preview"
     }
     function commandBlockedReason(id) {
         if(id.indexOf("pane-") === 0 && app.monitor) {

@@ -285,6 +285,41 @@ private slots:
         press(Qt::Key_2); QTRY_COMPARE_WITH_TIMEOUT(shownStars(), 2, kWait);
         QTRY_VERIFY_WITH_TIMEOUT(!culling->saving(), kWait); QCOMPARE(inFile(files.path(4)), 2);
     }
+    // Only what acts on that photo waits. Files that were picked in the grid, or the folder in the tree, are in sight.
+    void onlyCommandsForThePhotoThatIsHeldBackWait() {
+        const auto over = qScopeGuard([&] { (void)showAgain(); h->viewer.setTreeVisible(false); });
+        holdBack(4); if (QTest::currentTestFailed()) return;
+        const QStringList always{"delete-current-file", "copy-image"}, picked{"copy-path", "copy-file", "delete-selection", "rename", "cut-selection", "copy-selection"};
+        const auto waiting = [&] {
+            QStringList ids;
+            for (const QString& id : always + picked + QStringList{"rate-2"}) {
+                QVariant held; QMetaObject::invokeMethod(h->window, "holdsBack", Q_RETURN_ARG(QVariant, held), Q_ARG(QVariant, id));
+                if (held.toBool()) ids << id;
+            }
+            return ids;
+        };
+        const auto inPane = [&](const char* pane) {
+            QMetaObject::invokeMethod(h->window, "focusPane", Q_ARG(QVariant, QVariant(pane)));
+            return QTest::qWaitFor([&] { return flag(*h, "gridScope") == (qstrcmp(pane, "grid") == 0) && h->window->property("actionPane").toString() == pane; }, kWait);
+        };
+        QCOMPARE(waiting(), always + picked + QStringList{"rate-2"}); // the photo view
+        h->viewer.trigger("view-combined");
+        auto* grid = part("photoGrid"); QVERIFY(grid);
+        QTRY_VERIFY_WITH_TIMEOUT(flag(*h, "combinedMode") && !h->fileGrid.loading() && !grid->property("placeCursor").toBool() && h->fileGrid.pathAt(h->fileGrid.cursorRow()) == files.path(4), kWait);
+        QVERIFY(inPane("grid")); QCOMPARE(waiting(), always);
+        for (const QString& id : picked) QVERIFY2(allowed(*h, id), qPrintable(id));
+        clearNotices(); QGuiApplication::clipboard()->setText("untouched");
+        press(Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_COMPARE_WITH_TIMEOUT(QGuiApplication::clipboard()->text(), QDir::toNativeSeparators(files.path(4)), kWait);
+        QVERIFY2(canvasNotice() != heldBackText(), qPrintable(canvasNotice()));
+        QVERIFY(inPane("preview")); QCOMPARE(waiting(), always + picked + QStringList{"rate-2"});
+        h->viewer.setTreeVisible(true);
+        auto* tree = part("folderTree"); QVERIFY(tree); QTRY_VERIFY_WITH_TIMEOUT(tree->isVisible(), kWait);
+        QVERIFY(QMetaObject::invokeMethod(tree, "focusList"));
+        QTRY_COMPARE_WITH_TIMEOUT(h->window->property("actionPane").toString(), QString("tree"), kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(waiting(), always + QStringList{"rate-2"}, kWait); // the folder under its cursor
+        QVERIFY(h->canvas()->photoHeldBack());       // until now
+    }
     // A key that is pressed in the window of a panel gets its answer there, and not in the main window.
     void aPanelsOwnWindowSaysThatAPhotoIsHeldBack() {
         const auto over = qScopeGuard([&] { (void)showAgain(); });
