@@ -417,6 +417,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/MenuTargetTests.cmake) # MENU-TARGET
   include(cmake/OpenFasterTests.cmake) # NO-NEEDLESS-RESTART, OPEN-BEFORE-THUMBNAILS, GRID-KEEPS-LIST, DECODER-AHEAD
   include(cmake/B9Tests.cmake) # B9 (F057)
+  include(cmake/KeptMarksTests.cmake) # MARKS-AT-FORCED-EXIT
   include(cmake/PersistedFormatTests.cmake) # F6
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

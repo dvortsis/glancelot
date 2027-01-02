@@ -182,6 +182,7 @@ Physical accuracy of all of the above (real monitors, calibration, hotplug) is *
 | Settings backup, preview and restore | `--settings-backup <new-dir>`, `--settings-diff <package>`, `--settings-restore <package> --settings-preview <sf1 fingerprint>`, optionally limited by `--settings-scope` and `--settings-slot` | `app/startup_intent.cpp`; SAFE-MODE-01, state `done` |
 | Atomic settings writes with a last-good copy | Automatic | SYS-03; `docs/verification/SAFE-MODE-01.md` |
 | Crash recovery of each window's tabs, with their folders and photos | Automatic on next start. If that start opens a photo or a folder instead, a notice offers to bring the tabs back beside it. Until you close the window, the command "Restore tabs after an interruption" does the same. | SAFE-MODE-01 recovery engine; `src/app/restore_offer.hpp`; tests `restore_offer` and `restore_ui` |
+| Marks (ratings, flags, labels) that couldn't be saved when the app had to close | Kept in the settings folder, up to 100,000. The next start offers to save them; a sidecar that was changed since keeps what it says. Until they are saved or discarded, the command "Marks that weren't saved" asks again. | `src/app/kept_marks.hpp`; tests `kept_marks` and `kept_marks_ui` |
 
 Hardware power-loss and sanitizer runs for recovery are **unverified**.
 

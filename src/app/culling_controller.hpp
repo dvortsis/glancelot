@@ -2,6 +2,7 @@
 // C2A: rating and sorting photos (META-05). It says which photo a key marks, what the grid and the canvas show, which photo comes next
 // and how far the folder is. SidecarService does the writing; no file is touched on the GUI thread.
 #include "mark_filter.hpp"
+#include "glancelot/seen_files.hpp"
 #include "sidecar_service.hpp"
 #include <QHash>
 #include <QObject>
@@ -36,6 +37,13 @@ class CullingController final : public QObject {
     Q_PROPERTY(int unsaved READ unsaved NOTIFY unsavedChanged)              // the photos of those marks
     // Nothing has been finished for a minute, not even a portion of a large selection: the drive is very slow, or gone.
     Q_PROPERTY(bool stalled READ stalled NOTIFY stalledChanged)
+    // MARKS-AT-FORCED-EXIT: whether the marks that aren't saved yet are kept on the disk, for the next start.
+    Q_PROPERTY(bool unsavedKept READ unsavedKept NOTIFY unsavedChanged)
+    // Marks that an earlier run kept, and that nobody has decided about; a text that says so; and the names of files with such marks that are
+    // damaged and were set aside in the settings folder.
+    Q_PROPERTY(bool keptOffered READ keptOffered NOTIFY keptChanged)
+    Q_PROPERTY(QString keptText READ keptText NOTIFY keptChanged)
+    Q_PROPERTY(QString keptDamaged READ keptDamaged NOTIFY keptChanged)
     // C2B: which photos of the folder show: "" for all, "tagged", "picked", "rejected", "unmarked" (no stars, pick or rejection, which the
     // texts call unreviewed), or "stars-1" to "stars-5" for at least so many. One at a time, so that "the rejected photos" are never others
     // too. It ends with the folder, unless the name filter's pin keeps it (NAV-05).
@@ -141,6 +149,16 @@ public:
     // reliably whether the person chose to stay. A second question is answered like the first. If marks fail after a no, the answer stays
     // no, until the person has closed the notice about them or they are made up for.
     Q_INVOKABLE bool holdSessionEnd();
+    // MARKS-AT-FORCED-EXIT. Without the first one, nothing is kept and nothing offered. When the app closes, all marks that aren't saved go to
+    // a file in this folder before the last writes begin, and what those have saved is taken out again. It reads what is there at once.
+    void keepIn(const QString& folder);
+    void setSeen(std::function<SeenFiles()> seen);  // which files the person sees now, by path; asked at each mark
+    Q_INVOKABLE void keepUnsaved();                 // now, and not only when the app closes
+    // Saves the marks that an earlier run kept, as if the keys were pressed now. One is left out if its sidecar has been changed since. One
+    // stays kept if its photo isn't there, may be another one, or can't be read. notice() says so.
+    Q_INVOKABLE void saveKept();
+    Q_INVOKABLE void discardKept();                 // for good
+    bool unsavedKept() const; bool keptOffered() const; QString keptText() const; QString keptDamaged() const;
     // For the notices of told(). Whether marks are still lost that were told of with this id or later, and not closed; and the person has
     // closed the notice, up to this id.
     Q_INVOKABLE bool stillLost(int id) const;
@@ -165,6 +183,7 @@ signals:
     void savingChanged();               // when it ends: after notice() of a failure
     void unsavedChanged();
     void stalledChanged();
+    void keptChanged();
     void ratingsStale();                // some rows of the grid need their rating read again
     // Something was marked: "3 stars", the first photo and how many there are.
     void marked(const QString& text, const QString& path, int count);

@@ -1,6 +1,7 @@
 # C2A: rating and sorting. The controller is part of the app, so it is added outside BUILD_TESTING. It uses the settings, so a program
 # that creates one compiles src/app/settings_file.cpp, as every user of GLANCELOT_VIEWER_SOURCES does.
-target_sources(glancelot_platform PRIVATE src/app/culling_controller.cpp src/app/culling_controller.hpp)
+target_sources(glancelot_platform PRIVATE src/app/culling_controller.cpp src/app/culling_controller.hpp
+  src/app/kept_marks.cpp src/app/kept_marks.hpp) # MARKS-AT-FORCED-EXIT
 if(BUILD_TESTING)
   # On a real journal, with the real decoder and a stand-in for the viewer.
   qt_add_executable(culling_controller_tests tests/culling_controller_tests.cpp tests/meta_roles_test_support.hpp

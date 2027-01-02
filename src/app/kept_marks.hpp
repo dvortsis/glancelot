@@ -1,0 +1,83 @@
+#pragma once
+// MARKS-AT-FORCED-EXIT: marks that couldn't be written before the app had to close. They are kept in a file of their own in the settings
+// folder, beside the recovery record, and the next start offers to save them. CullingController decides when; this has the file, and the
+// question whether such a mark may still be written. No GUI thread code: everything here reads or writes files.
+//
+// Each window that keeps marks has one file, marks-to-save-<number>.json, and holds the lock beside it for as long as it runs. The
+// system gives the lock back when a window ends in whatever way, and the next start takes over what is left. The file is written as a
+// whole or not at all, and it is never in an export of the settings or in a report, because it names photos.
+#include "glancelot/file_operations.hpp" // SeenFile
+#include "sidecar_service.hpp"
+#include <QByteArray>
+#include <QString>
+#include <QStringList>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <stop_token>
+#include <vector>
+
+class FileLock;
+
+namespace glancelot::kept_marks {
+inline constexpr std::size_t kMost = 100000;        // marks in one file. The newest ones stay, and the offer says how many had no room
+
+struct Mark {
+    QString photo;
+    xmp::Edit edit{};
+    qint64 at{};                                    // when it was given, in ms since 1970
+    SeenFile seen{};                                // which file the person saw under this name
+    std::optional<xmp::Marks> before{};             // what its sidecars said then; nothing if that wasn't known for certain
+};
+struct Found {
+    std::vector<Mark> marks{};                      // in the order in which they were given
+    int left{};                                     // for which there was no room
+    QStringList damaged{};                          // what files that can't be used are called now
+};
+
+QByteArray encode(const Found& kept);
+// Nothing if it isn't exactly what encode() writes, or if it names something that can't be a photo's full path. `newer`: a later version
+// of the app has written it, so it is left alone.
+std::optional<Found> decode(const QByteArray& bytes, bool* newer = nullptr);
+
+// One thread at a time.
+class Store {
+public:
+    explicit Store(QString folder);
+    ~Store();
+    Store(const Store&) = delete;
+    Store& operator=(const Store&) = delete;
+    // What windows that are closed now have left. They are this one's from now on.
+    Found load();
+    // Keeps these: what was kept before and is still to be answered (null for all that load() found), and then `now`. With nothing to keep,
+    // the file goes. False if the drive refused; then the file has what it had.
+    bool save(const Found* before, const std::vector<Mark>& now);
+private:
+    QString pathOf(int number) const;
+    std::unique_ptr<FileLock> lockOf(int number) const;
+    const QString folder_;
+    std::map<int, std::unique_ptr<FileLock>> mine_; // files that this window answers for. All but the first go when that one has everything
+    Found loaded_;
+};
+
+enum class Verdict {
+    Write,
+    Saved,     // the sidecar says so already
+    Overruled, // the sidecar has been changed since, and that counts
+    Another,   // the name belongs to another photo now, or nobody can tell
+    Gone,      // the photo isn't there, and its folder is
+    Later,     // the folder or a sidecar can't be read now
+};
+struct Checked {
+    Mark mark;                                      // with Write, its edit has only what may still be written
+    Verdict verdict{};
+    bool partly{};                                  // some of it is overruled
+};
+struct Answer {
+    std::vector<Checked> marks{};                   // in the order of the question
+    std::vector<sidecar::PhotoMarks> said{};        // what the sidecars of those photos say now
+};
+// Looks at the photos and their sidecars. `stemOf` gives the same text for photos that can share a sidecar.
+Answer check(const std::vector<Mark>& marks, const SidecarService::Reader& read, const std::function<QString(const QString&)>& stemOf, std::stop_token stop);
+}
