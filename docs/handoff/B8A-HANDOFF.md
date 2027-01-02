@@ -101,7 +101,7 @@ Pending. Nothing was built or run on the PC.
 
 - Linux, queued on `b246ed4e`: the main run, one build with 42 faults, each of which must turn its test red, and controls that must pass (that is the fail-before evidence), and the pictures of the settings section.
 - Windows, planned: a measurement, the same tests, and 40 faults (45 in all; eight belong to one system). The pipe, the access list and the registry compile nowhere else. None of them needs the desktop.
-- `aHundredFilesAtOnce` writes the number of windows and the time into its log. With much patience it must be one window; with the app's own times it only must lose no file. **Both numbers come here when the log is there (N20).**
+- `aHundredFilesAtOnce` writes the number of windows and the time into its log. With much patience it must be one window; with the app's own times it must lose no file, and the processes must find each other. **Both numbers come here when the log is there (N20).**
 - The measurement starts 20 and then 100 real app processes at once, offscreen and without Explorer: twice as usual and once with a window for each opening. It writes the longest gaps between two arrivals, the number of windows, the time and the memory, and decides nothing. Only its very first round can be near a cold start; a truly cold one needs a restart of the machine before it.
 - `realWindows` uses the app's own 10 s for a window that is starting. On a machine where a start takes longer than that, it would rightly open a second window and the test would fail.
 

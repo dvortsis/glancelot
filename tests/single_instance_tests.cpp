@@ -144,6 +144,11 @@ struct Child { // ended by its own handle
     bool finished() { return QTest::qWaitFor([&] { return process.state() == QProcess::NotRunning; }, kWait) && process.exitStatus() == QProcess::NormalExit; }
     bool ended() { return finished() && process.exitCode() == 0; }
     bool running() const { return process.state() == QProcess::Running; }
+    QString story() { // for the message of a failed test: what it does, and what it has said that no test has read yet
+        text += QString::fromUtf8(process.readAllStandardOutput()).remove('\r');
+        const QString does = running() ? QString("runs") : QStringLiteral("ended with %1%2").arg(process.exitCode()).arg(QString(process.exitStatus() == QProcess::CrashExit ? " (crashed)" : ""));
+        return does + (text.isEmpty() ? QString(" and said nothing") : QStringLiteral(" and said \"%1\"").arg(text.trimmed().split('\n').join(", ")));
+    }
 };
 
 constexpr int kFileClockMs = 30; // two file times that are further apart than this differ
@@ -410,7 +415,12 @@ private slots:
             return winner != nullptr;
         }, kWait));
         QVERIFY(winner->says("own"));
-        for (Child& child : children) if (&child != winner) QVERIFY(child.running() && child.process.bytesAvailable() == 0);
+        QStringList others; // those that don't wait for it
+        for (int i = 0; i < kCount; ++i) {
+            Child& child = children[i];
+            if (&child != winner && (!child.running() || child.process.bytesAvailable() > 0)) others << QStringLiteral("child %1 %2").arg(i).arg(child.story());
+        }
+        QVERIFY2(others.isEmpty(), qPrintable(QStringLiteral("child %1 has the window, but ").arg(winner - children) + others.join("; ")));
         winner->go(); // its interface is there
         for (Child& child : children) {
             if (&child == winner) continue;
@@ -534,9 +544,11 @@ private slots:
             }
             return windows + handed == kCount && arrived.size() == kCount; // none is lost
         }, 120000), qPrintable(QStringLiteral("%1 windows, %2 handed over, %3 files").arg(windows).arg(handed).arg(arrived.size())));
-        qInfo("%d files in %d window(s), after %lld ms", kCount, windows, static_cast<long long>(timer.elapsed()));
+        qInfo("%d files in %d window(s), %d handed over, after %lld ms", kCount, windows, handed, static_cast<long long>(timer.elapsed()));
         QCOMPARE(arrived, QSet<QString>(files.begin(), files.end()));
         if (mode == "used") QCOMPARE(windows, 1);
+        // The app's own waits are short, so a busy machine may need a second window. But they must find each other.
+        QVERIFY2(handed > 0, qPrintable(QStringLiteral("none of the %1 processes found another one: each opened a window of its own").arg(kCount)));
     }
 
     // Acceptance: a recipient that died is detected and the sender opens its own window.
