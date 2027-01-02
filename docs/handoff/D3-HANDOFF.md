@@ -64,7 +64,7 @@ Reading found nothing that wakes a still window for ever. The bars hide once aft
 
 A left-out photo stays left out for as long as the app runs, until "Try again" or until the file changes. Another photo is shown at once. Frames of an animation count as their photo.
 
-**While a photo is held back,** commands on its file (copy, cut, rename, delete) don't act: "Wait until the photo is shown again." If another photo is tried first, which takes longer than 3 seconds, one quiet line says that this one comes back in a moment. A left-out photo is named on screen, so the commands work there.
+**While a photo is held back,** commands on its file (marks, copy, cut, rename, delete) don't act: "Wait until the photo is shown again." The same commands work for files that were picked in the grid or in the folder tree. If another photo is tried first, which takes longer than 3 seconds, one quiet line says that this one comes back in a moment. A left-out photo is named on screen, so the commands work there.
 
 **Windows without a device.** Every Qt Quick window is watched before its first frame, whether or not it has a canvas, so Qt never ends the program for lack of a listener.
 

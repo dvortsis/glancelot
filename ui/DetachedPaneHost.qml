@@ -79,7 +79,7 @@ Window {
             }
         }
         FocusScope { id: body; Layout.fillWidth: true; Layout.fillHeight: true; clip: true }
-        Label { textFormat: Text.PlainText; Layout.fillWidth: true; Layout.margins: Theme.gapSm; text: customization.feedback || appHost.splitMessage; visible: text.length > 0; color: Theme.muted; wrapMode: Text.Wrap }
+        Label { textFormat: Text.PlainText; Layout.fillWidth: true; Layout.margins: Theme.gapSm; text: appHost.splitMessage || customization.feedback; visible: text.length > 0; color: Theme.muted; wrapMode: Text.Wrap }
     }
     MouseArea {
         LayoutMirroring.enabled: false // the drag grows width and height from the bottom-right corner in every direction

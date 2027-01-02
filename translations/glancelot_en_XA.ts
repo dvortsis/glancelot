@@ -347,8 +347,8 @@
         <translation>[Ît stàýs îñ plàçé, béçàûsé “%1” wàs gõñé béfõré ît çõûld bé mõvéd.]</translation>
     </message>
     <message>
-        <source>it is only online, and the Recycle Bin takes only files that are on this computer. Open it first, or delete it with the app or website that syncs it</source>
-        <translation>[ît îs õñlý õñlîñé, àñd thé Réçýçlé Bîñ tàkés õñlý fîlés thàt àré õñ thîs çõmpûtér. Õpéñ ît fîrst, õr délété ît wîth thé àpp õr wébsîté thàt sýñçs ît]</translation>
+        <source>it is only online, and the Recycle Bin takes only files that are on this computer. Download it first, or delete it with the app or website that syncs it</source>
+        <translation>[ît îs õñlý õñlîñé, àñd thé Réçýçlé Bîñ tàkés õñlý fîlés thàt àré õñ thîs çõmpûtér. Dõwñlõàd ît fîrst, õr délété ît wîth thé àpp õr wébsîté thàt sýñçs ît]</translation>
     </message>
     <message>
         <source>“%1” in it is only online, and the Recycle Bin takes only files that are on this computer. Download such files first, or delete the folder with the app or website that syncs it</source>
@@ -2866,6 +2866,10 @@
     <message>
         <source>Renaming a whole set of files together isn&apos;t available yet. If one file failed partway, the others couldn&apos;t be put back automatically.</source>
         <translation>[Réñàmîñg à whõlé sét õf fîlés tõgéthér îsñ&apos;t àvàîlàblé ýét. Îf õñé fîlé fàîléd pàrtwàý, thé õthérs çõûldñ&apos;t bé pût bàçk àûtõmàtîçàllý.]</translation>
+    </message>
+    <message>
+        <source>The folder couldn&apos;t be read, so the ratings in “%1” may belong to another file as well. This one then needs a copy of them, and “%1” is only online. Download it, then try again.</source>
+        <translation>[Thé fõldér çõûldñ&apos;t bé réàd, sõ thé ràtîñgs îñ “%1” màý bélõñg tõ àñõthér fîlé às wéll. Thîs õñé théñ ñééds à çõpý õf thém, àñd “%1” îs õñlý õñlîñé. Dõwñlõàd ît, théñ trý àgàîñ.]</translation>
     </message>
     <message>
         <source>The ratings in “%1” also belong to another file, so this one needs a copy of them, and “%1” is only online. Download it, then try again.</source>

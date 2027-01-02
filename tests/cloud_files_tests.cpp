@@ -694,6 +694,7 @@ private slots:
         const auto target = snapshotTarget(file, error); QVERIFY(target.has_value() && !error);
         const auto result = platform_trash::make()->moveToTrash(*target);
         QVERIFY(result.outcome != DeleteOutcome::Trashed); QVERIFY(QString::fromStdString(result.message).contains("only online"));
+        QVERIFY(QString::fromStdString(result.message).contains("Download it first")); // an .xmp file can't be opened
         QVERIFY(QFileInfo::exists(synced->path("trash.png"))); QVERIFY(synced->fetched("trash.png").isEmpty());
         if (!QFileInfo::exists(synced->path("Album/inside.png"))) QSKIP(qPrintable("The folder with such a file couldn't be made: " + synced->said.filter("Album: ").join(", ")));
         std::atomic<int> calls{0}; Bin bin(calls);

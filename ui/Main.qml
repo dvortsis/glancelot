@@ -96,6 +96,12 @@ ApplicationWindow {
     // CLOUD-FILES: the photo whose content is being downloaded. Escape stops that before anything else.
     property string fetchPath: ""
     readonly property bool fetching: viewer.loading && fetchPath.length > 0 && fetchPath === viewer.filePath
+    // CLOUD-FILES: a person picks a photo in the grid or in the filmstrip. One that shows, or that is being downloaded, goes on. One that
+    // is only offered is downloaded at once, and one that failed is read again.
+    function openPicked(path) {
+        if (!viewer.isOpenPhoto(path) || (viewer.loading && !fetching)) viewer.open(path)
+        else if (!viewer.loading && !viewer.imageReady) viewer.preview(path, true)
+    }
     // Where this window shows the download. Messages with a place at the bottom stay above it. Null: nowhere here.
     readonly property var downloadRect: progressBox.downloading && !isDetached("preview") ? Qt.rect(progressBox.boxX, progressBox.boxY, progressBox.width, progressBox.height) : null
     function stopDownload() {
@@ -644,7 +650,7 @@ ApplicationWindow {
     function invokeTarget(id,value) { commandTarget={id:id,value:value}; try { invoke(id) } finally { commandTarget=null } }
     function invoke(id) {
         if (comparing && compareFlow.takes(id)) return
-        if (holdsBack(id)) { deleteFlow.showNotice(heldBackText, "info"); return } // in the photo view too, where there is no status bar
+        if (holdsBack(id)) { sayHeldBack(); return }
         if (!routeAllows(id)) { const reason=commandBlockedReason(id); if(reason.length)showSplitMessage(reason); return }
         if (slideshowOn && ["next", "previous", "next-folder", "previous-folder"].indexOf(id) >= 0) stopSlideshow()
         viewer.trigger(id); wakeHud(); if(modalOpen)app.requestActivate()
@@ -679,11 +685,16 @@ ApplicationWindow {
     property bool treeHadKeys: false // when the dialog opened; closing it first gives the focus to this window's own pane
     readonly property var scopeRank: ({ tree: 0, grid: 1, compare: 1, canvas: 2, workspace: 3, global: 4 })
     function scopeOf(id) { return commandInfo[id] ? commandInfo[id].scope : "global" }
-    readonly property bool heldBack: leftOutPhoto.waiting // D3: no command acts on the file of a photo that nobody sees
+    readonly property bool heldBack: leftOutPhoto.waiting // D3: then no command acts on its file
     readonly property string heldBackText: qsTr("Wait until the photo is shown again.")
-    function holdsBack(id) {
-        return heldBack && (["delete-current-file", "copy-image", "copy-path", "copy-file"].indexOf(id) >= 0
-            || (!gridScope && focusRegion !== "tree" && (["delete-selection", "rename", "cut-selection", "copy-selection"].indexOf(id) >= 0 || viewer.culling.isMark(id))))
+    function sayHeldBack() { compareFlow.say(heldBackText) } // where the person is. In the photo view too, where there is no status bar
+    function holdsBack(id) { // not what is for files that were picked in the grid, in its menu or in the tree
+        if (!heldBack) return false
+        if (id === "delete-current-file" || id === "copy-image") return true // for the open photo, wherever the keys are
+        if (viewer.culling.isMark(id)) return !gridScope
+        if (photoGrid.menuChoice) return false
+        if (id === "copy-path" || id === "copy-file") return namingPane() === "preview"
+        return ["delete-selection", "rename", "cut-selection", "copy-selection"].indexOf(id) >= 0 && actionPane === "preview"
     }
     function commandBlockedReason(id) {
         if(id.indexOf("pane-") === 0 && app.monitor) {
@@ -2641,6 +2652,7 @@ ApplicationWindow {
         id: filmstripPanel
         objectName: "filmstrip"
         pathKey: app.pathKey
+        openPicked: app.openPicked
         compact: app.height < 480
         x: app.paneRect("filmstrip").x; y: app.paneRect("filmstrip").y
         width: app.paneRect("filmstrip").width; height: app.paneRect("filmstrip").height
