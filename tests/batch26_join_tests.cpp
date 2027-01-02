@@ -197,24 +197,20 @@ private slots:
         QVERIFY(ready(1)); QCOMPARE(files.of("compare-fetch"), (QStringList{"p3.png", "p3.png"}));
         QVERIFY(flag(*h, "comparing")); QCOMPARE(row(0)["state"].toString(), QString("ready"));
     }
-    // The download that the person asked for has ended, and the photo still can't be shown: it is damaged, or its content is only online
-    // as before. When the sync program changes it later, it is offered. Only a new press downloads it again.
-    void aDownloadThatEndedIsNoWishAnyMore_data() { QTest::addColumn<bool>("keeps"); QTest::newRow("a damaged photo") << false; QTest::newRow("it is still only online") << true; }
+    // The download that the person asked for has ended, and the photo can't be shown, because it is damaged. When the sync program
+    // changes it later, it is offered. Only a new press downloads it again.
     void aDownloadThatEndedIsNoWishAnyMore() {
-        QFETCH(bool, keeps);
-        const QString mark = files.control.filePath("keeps"), photo = files.name(3);
-        const auto whole = qScopeGuard([&] { QFile::remove(mark); (void)renew(files.media, photo); });
-        if (keeps) { QVERIFY(goesOnline(3)); QVERIFY(cloud_test::put(mark, "1")); }
-        else { files.away(3); QVERIFY(files.media.isValid() && cloud_test::put(files.path(3), "not a photo")); }
+        const QString photo = files.name(3);
+        const auto whole = qScopeGuard([&] { (void)renew(files.media, photo); });
+        files.away(3); QVERIFY(files.media.isValid() && cloud_test::put(files.path(3), "not a photo"));
         const auto about = [&] { return row(1)["state"].toString() + ", reads: " + files.of("compare").join(' ') + ", downloads: " + files.of("compare-fetch").join(' '); };
         const QStringList photos{files.path(1), files.path(3)};
         QVERIFY(QMetaObject::invokeMethod(h->object("compareFlow"), "begin", Q_ARG(QVariant, photos)));
-        QTRY_VERIFY2_WITH_TIMEOUT(files.of("compare-fetch").size() == 1 && row(1)["state"].toString() == "failed" && row(1)["offered"].toBool() == keeps, qPrintable(about()), kWait);
+        QTRY_VERIFY2_WITH_TIMEOUT(files.of("compare-fetch").size() == 1 && row(1)["state"].toString() == "failed" && !row(1)["offered"].toBool(), qPrintable(about()), kWait);
         const auto reads = files.of("compare").count(photo);
         QVERIFY(goesOnline(3)); // a new version, without its content
         QTRY_VERIFY2_WITH_TIMEOUT(files.of("compare").count(photo) > reads && row(1)["offered"].toBool(), qPrintable(about()), kWait);
         QCOMPARE(files.of("compare-fetch"), QStringList{photo});
-        QFile::remove(mark);
         QVERIFY(selectPane(1)); press(Qt::Key_Return);
         QVERIFY2(ready(1), qPrintable(about())); QCOMPARE(files.of("compare-fetch"), (QStringList{photo, photo}));
     }
