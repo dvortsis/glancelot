@@ -6,7 +6,7 @@ Some things can't be proved by an automated test: how sharp a pixel is on your s
 
 The checks are sorted into three lists:
 
-- **List A: you, before 1.0.** What can lose photos, or needs a real graphics card, monitor, drive, ear or your own account. **About 2¾ hours** with all the hardware, about 2 hours without a second monitor, a colour profile, a screen reader and OneDrive.
+- **List A: you, before 1.0.** What can lose photos, or needs a real graphics card, monitor, drive, ear or your own account. **About 3 hours** (173 minutes) with all the hardware, about 2 hours without a second monitor, a colour profile, a screen reader and OneDrive.
 - **List B: an agent, before 1.0,** on the desktop of the Windows test machine, with the release candidate. Nothing for you to do except start that machine. The steps are in [BY-AGENT.md](BY-AGENT.md).
 - **List C: good to have.** About 2 hours more, whenever you like.
 
@@ -19,17 +19,17 @@ Do it top to bottom. Stop at any row; the next time go on there. A row that says
 | # | Check | You need | Time | Pass | Fail | I don't have that |
 | --- | --- | --- | --- | --- | --- | --- |
 | A1 | Install the release candidate, "Prepare once" below, and "Clean up" at the very end | Any PC | 15 min | ☐ | ☐ | ☐ |
-| A2 | One sitting with your graphics card: [exact pixels](pixels-and-scaling.md) check 1 at your own scale, [photos and speed](photo-quality.md) checks 1 to 3, [smoothness](frame-pacing.md) | Your graphics card | 30 min | ☐ | ☐ | ☐ |
+| A2 | One sitting with your graphics card: [exact pixels](pixels-and-scaling.md) check 1 at your own scale, [photos and speed](photo-quality.md) checks 1 to 3, [smoothness](frame-pacing.md) | Your graphics card | 33 min | ☐ | ☐ | ☐ |
 | A3 | [Photos from your own camera](decoding.md), check 1 | Copies of a few | 5 min | ☐ | ☐ | ☐ |
 | A4 | [Graphics driver restart, comparison, sleep and lock](graphics-driver.md), checks 1 to 3 (save your work first) | Your graphics card | 20 min | ☐ | ☐ | ☐ |
 | A5 | One sitting with a stick: [storage](storage.md) checks 1, 2, 6 and 7: pulled drive, move and delete, marks | A USB stick you can spare | 30 min | ☐ | ☐ | ☐ |
-| A6 | [Second monitor](second-monitor.md), part A | Two monitors (if you have them) | 12 min | ☐ | ☐ | ☐ |
+| A6 | [Second monitor](second-monitor.md), part A | Two monitors (if you have them) | 15 min | ☐ | ☐ | ☐ |
 | A7 | [Colours of each monitor](monitor-colours.md) (arrives with packet D4) | A monitor with a colour profile (if you have one) | 15 min | ☐ | ☐ | ☐ |
 | A8 | [Screen reader](screen-reader.md), checks 1, 2 and 7: what you hear | NVDA, free (if you have it) | 10 min | ☐ | ☐ | ☐ |
 | A9 | [Final try-out](F7-UX-RETEST.md), your ten tasks by keyboard | Any PC | 20 min | ☐ | ☐ | ☐ |
 | A10 | [Photos that are only in OneDrive](ONEDRIVE.md) | OneDrive (if you have it) | 10 min | ☐ | ☐ | ☐ |
 
-Together 167 minutes.
+Together 173 minutes.
 
 ### List B: an agent on the test machine
 
@@ -37,7 +37,7 @@ Together 167 minutes.
 | --- | --- | --- |
 | B1 | [Install, upgrade and uninstall](INSTALL.md), on a clean Windows | 20 min |
 | B2 | [Exact pixels](pixels-and-scaling.md) checks 2 to 4, [sharp or smooth pixels](photo-quality.md) check 4 | 12 min |
-| B3 | [No helper program stays behind](decoding.md), check 2 | 2 min |
+| B3 | [No helper program stays behind](decoding.md), check 2, and a photo replaced while it's open | 5 min |
 | B4 | [Explorer, clipboard and Recycle Bin](windows-integration.md), checks 1 to 8 and 10 | 28 min |
 | B5 | [Opening photos from Explorer](opening-from-explorer.md) | 15 min |
 | B6 | [Keyboard layouts, input method, held keys](keyboards.md) | 20 min |
@@ -48,7 +48,7 @@ Together 167 minutes.
 | B11 | [Sign out while marks are saved](windows-integration.md#9-sign-out-while-marks-are-being-saved), check 9 | 10 min |
 | B12 | [Final try-out](F7-UX-RETEST.md), every task | 45 min |
 
-Together 205 minutes by a person's estimate. How long an agent takes isn't known.
+Together 208 minutes by a person's estimate. How long an agent takes isn't known.
 
 ### List C: good to have
 
@@ -64,13 +64,13 @@ Together 205 minutes by a person's estimate. How long an agent takes isn't known
 
 Together 120 minutes.
 
-All of them also count towards SYS-05, which asks for checks on physical hardware. A virtual machine is not physical hardware, so list B doesn't count there. The requirements are in [REQUIREMENTS.md](../REQUIREMENTS.md).
+Lists A and C also count towards SYS-05, which asks for checks on physical hardware. A virtual machine is not physical hardware, so list B doesn't count there. The requirements are in [REQUIREMENTS.md](../REQUIREMENTS.md).
 
 **No such hardware?** Write `not runnable without <hardware>` in the result column of the runbook, for example `not runnable without a second monitor`. That is a complete answer, and it is what **I don't have that** means above.
 
 ## Which build
 
-Use the release candidate. The lead gives you its installer, as in [Install, upgrade and uninstall](INSTALL.md); install it on your PC too, and start it from the Start menu. Write the text beside **Commit** (**Ctrl+,**, **About**) in every result table. No building is needed. The portable version keeps its settings in the same place as the installed one.
+Use the release candidate. The lead gives you its installer, as in [Install, upgrade and uninstall](INSTALL.md); install it on your PC too, and start it from the Start menu. The installer isn't signed: if Windows shows "Windows protected your PC", select **More info** and then **Run anyway**. Write the text beside **Commit** (**Ctrl+,**, **About**) in every result table. No building is needed. The portable version keeps its settings in the same place as the installed one.
 
 ## Prepare once (10 minutes)
 

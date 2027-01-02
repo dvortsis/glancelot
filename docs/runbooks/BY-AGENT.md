@@ -39,15 +39,16 @@ Keep the screenshots out of the repository. Commit a short summary under `docs/v
 ## B2. Pixels at other scales
 
 - **Set up:** [pixels-and-scaling.md](pixels-and-scaling.md). Write down the Scale.
-- **Do:** checks 2 to 4 there, and check 4 of [photo-quality.md](photo-quality.md) with `photo-01.jpg`.
+- **Do:** checks 2 to 4 there. Then check 4 of [photo-quality.md](photo-quality.md), without `Test-Speed`: drag `photo-01.jpg` onto Glancelot instead, and close and start Glancelot normally where it says to run it again.
 - **Look at:** in a screenshot of the screen, single black and white dots and a red edge.
 - **Proof:** for each scale, the pixel columns of the left and right red edge, read from the screenshot (difference 799).
 - **Put back:** the Scale.
 
-## B3. No helper stays behind
+## B3. No helper stays behind, and a replaced photo
 
 - **Do:** check 2 of [decoding.md](decoding.md), after opening a few photos.
 - **Proof:** `Get-Process glancelot*` lists nothing ten seconds after the last window closed.
+- **Replaced photo:** make `C:\GlancelotTest\swap` with a copy of `photo-01.jpg` named `current.jpg`. Open it, then copy `photo-05.jpg` over it in Explorer (**Replace the file in the destination**). The number 5 must show within a few seconds, without a key. Then copy a text file named `current.jpg` over it: the number 5 stays, with a message that starts "This photo changed on disk, and the new version can't be shown." Delete `swap`.
 
 ## B4. Explorer, clipboard and Recycle Bin
 
@@ -93,7 +94,7 @@ Keep the screenshots out of the repository. Commit a short summary under `docs/v
 
 ## B10. FAT32 and exFAT on a virtual disk
 
-Check 5 of [storage.md](storage.md), with a virtual disk in place of the stick. It needs an elevated PowerShell. The block makes the disk file in its own new folder and formats only that disk:
+Check 5 of [storage.md](storage.md), with a virtual disk in place of the stick. **Skip its step 1** (Explorer's Format), and in step 10 use the second block below in place of formatting by hand. It needs an elevated PowerShell. The block makes the disk file in its own new folder and formats only that disk:
 
 ```powershell
 $ErrorActionPreference = 'Stop'
@@ -112,7 +113,7 @@ if (Test-Path $dir) { Write-Host "$dir already exists. Stop." } else {
 }
 ```
 
-The new drive has the label `GLTEST`. Use it where the check says "stick". For step 10 (exFAT):
+The new drive has the label `GLTEST`. Use it where the check says "stick". In step 10 (exFAT):
 
 ```powershell
 $ErrorActionPreference = 'Stop'
