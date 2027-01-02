@@ -46,6 +46,7 @@ const Reasoned kReasoned[] = {
     {"src/app/copy_move_service.cpp", "const HANDLE file = CreateFileW(winPath(path).c_str(), DELETE |", 1, "removeLeftover, whose caller removeStaleTemporaries asks about the folder"},
     {"src/app/copy_move_service.cpp", "SetFileInformationByHandle(file, FileDispositionInfo,", 1, "through the handle that was checked"},
     {"src/app/copy_move_service.cpp", "::unlink(name.constData()) == 0", 1, "not on Windows"},
+    {"src/app/culling_controller.cpp", "store->save(", 1, "kept_marks::Store writes only its own files in the settings folder"},
     {"src/app/diagnostics.cpp", "", 17, kOwnFolder},
     {"src/app/file_lock.hpp", "", 2, "a lock file beside the settings, a window's state or a journal record"},
     {"src/app/file_operation_service.cpp", "DeleteItem(item.p, sink)", 1, "isTarget has just compared the item with what was checked"},

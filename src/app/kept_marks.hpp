@@ -9,6 +9,7 @@
 #include "glancelot/file_operations.hpp" // SeenFile
 #include "sidecar_service.hpp"
 #include <QByteArray>
+#include <QHash>
 #include <QString>
 #include <QStringList>
 #include <functional>
@@ -23,18 +24,32 @@ class FileLock;
 namespace glancelot::kept_marks {
 inline constexpr std::size_t kMost = 100000;        // marks in one file. The newest ones stay, and the offer says how many had no room
 
+// What a photo's sidecars say. Nothing where that isn't known for certain. `stars` are also those that a rejection hides.
+struct Before {
+    std::optional<int> stars{};
+    std::optional<xmp::Flag> flag{};
+    std::optional<QString> label{};
+    bool operator==(const Before&) const = default;
+};
 struct Mark {
     QString photo;
-    xmp::Edit edit{};
-    qint64 at{};                                    // when it was given, in ms since 1970
+    xmp::Edit edit{};                               // only what was asked for
+    qint64 at{};                                    // when it was given, in ms since 1970. Never earlier than a mark given before it
     SeenFile seen{};                                // which file the person saw under this name
-    std::optional<xmp::Marks> before{};             // what its sidecars said then; nothing if that wasn't known for certain
+    Before before{};                                // when the mark was given, and since then only what this app itself has made of it
 };
 struct Found {
-    std::vector<Mark> marks{};                      // in the order in which they were given
+    std::vector<Mark> marks{};                      // in the order in which they were given, by `at`
     int left{};                                     // for which there was no room
     QStringList damaged{};                          // what files that can't be used are called now
 };
+
+// The last mark that a person gave a photo wins. What `newer` leaves of an older edit: stars, flag and label each stand for themselves, but
+// stars end a rejection, and stars from before a rejection would end that.
+xmp::Edit leftOf(xmp::Edit older, const xmp::Edit& newer);
+// The same for kept marks: takes out what this mark ends, and what isn't newer than `at`. For the same photo only, and not for the same name.
+// Without asking the drive, so it can be said at the key: where only the drive could tell, and check() may find the same photo, it ends them.
+bool endOlder(std::vector<Mark>& kept, const QHash<QString, SeenFile>& photos, const xmp::Edit& newer, qint64 at); // by keyFor(). True if it took anything
 
 QByteArray encode(const Found& kept);
 // Nothing if it isn't exactly what encode() writes, or if it names something that can't be a photo's full path. `newer`: a later version
@@ -50,8 +65,9 @@ public:
     Store& operator=(const Store&) = delete;
     // What windows that are closed now have left. They are this one's from now on.
     Found load();
+    const Found& found() const { return loaded_; }
     // Keeps these: what was kept before and is still to be answered (null for all that load() found), and then `now`. With nothing to keep,
-    // the file goes. False if the drive refused; then the file has what it had.
+    // the file goes. False if the drive refused. Then the file has what it had, or nobody knows which of the two it has after a power cut.
     bool save(const Found* before, const std::vector<Mark>& now);
 private:
     QString pathOf(int number) const;
@@ -65,6 +81,7 @@ enum class Verdict {
     Write,
     Saved,     // the sidecar says so already
     Overruled, // the sidecar has been changed since, and that counts
+    Unsure,    // nobody can tell whether something newer is there. Nothing is written then
     Another,   // the name belongs to another photo now, or nobody can tell
     Gone,      // the photo isn't there, and its folder is
     Later,     // the folder or a sidecar can't be read now
@@ -73,6 +90,7 @@ struct Checked {
     Mark mark;                                      // with Write, its edit has only what may still be written
     Verdict verdict{};
     bool partly{};                                  // some of it is overruled
+    xmp::Edit unsure{};                             // and this much is unsure, so it stays kept
 };
 struct Answer {
     std::vector<Checked> marks{};                   // in the order of the question

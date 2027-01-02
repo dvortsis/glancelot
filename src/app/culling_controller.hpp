@@ -42,7 +42,8 @@ class CullingController final : public QObject {
     // Marks that an earlier run kept, and that nobody has decided about; a text that says so; and the names of files with such marks that are
     // damaged and were set aside in the settings folder.
     Q_PROPERTY(bool keptOffered READ keptOffered NOTIFY keptChanged)
-    Q_PROPERTY(QString keptText READ keptText NOTIFY keptChanged)
+    Q_PROPERTY(QString keptText READ keptText NOTIFY keptChanged)           // while there is an offer
+    Q_PROPERTY(bool keptOne READ keptOne NOTIFY keptChanged)                // it is about a single mark
     Q_PROPERTY(QString keptDamaged READ keptDamaged NOTIFY keptChanged)
     // C2B: which photos of the folder show: "" for all, "tagged", "picked", "rejected", "unmarked" (no stars, pick or rejection, which the
     // texts call unreviewed), or "stars-1" to "stars-5" for at least so many. One at a time, so that "the rejected photos" are never others
@@ -154,11 +155,12 @@ public:
     void keepIn(const QString& folder);
     void setSeen(std::function<SeenFiles()> seen);  // which files the person sees now, by path; asked at each mark
     Q_INVOKABLE void keepUnsaved();                 // now, and not only when the app closes
-    // Saves the marks that an earlier run kept, as if the keys were pressed now. One is left out if its sidecar has been changed since. One
-    // stays kept if its photo isn't there, may be another one, or can't be read. notice() says so.
+    // Saves the marks that an earlier run kept. The last mark that a photo got wins, so one is left out if its sidecar has been changed since.
+    // One stays kept if nobody can tell that, or if its photo isn't there, may be another one, or can't be read. notice() says so. And a mark
+    // that is given in this run ends the older kept one of its photo at once.
     Q_INVOKABLE void saveKept();
     Q_INVOKABLE void discardKept();                 // for good
-    bool unsavedKept() const; bool keptOffered() const; QString keptText() const; QString keptDamaged() const;
+    bool unsavedKept() const; bool keptOffered() const; QString keptText() const; bool keptOne() const; QString keptDamaged() const;
     // For the notices of told(). Whether marks are still lost that were told of with this id or later, and not closed; and the person has
     // closed the notice, up to this id.
     Q_INVOKABLE bool stillLost(int id) const;

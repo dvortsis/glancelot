@@ -88,7 +88,7 @@ struct Options {
     int listMs{30000};           // for listing a folder
     int settleMs{150};           // how long a new edit waits for the next key press
     int idleMs{30000};           // how long an idle worker process stays
-    int closeMs{5000};           // what queued writes get when the app closes
+    int closeMs{5000};           // what queued writes get when the app closes, with what finishing() takes
     int momentMs{2000};          // what the empty sidecars of one write get, all together, for the program that may be saving them
     int maxQueuedPhotos{100000}; // in all writes that wait or run, and as many in reads. A single request is always taken
     std::function<void()> beforeReadForTesting{}; // on the reading thread, before each read

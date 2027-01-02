@@ -25,9 +25,10 @@ Item {
         if (!culling.keptOffered) { notices.withdrawNotice("kept-marks"); dialog.close(); return }
         if (asked) return
         asked = true
-        notices.offerNotice({ id: "kept-marks", text: culling.keptText, kind: "info", canWait: true, button: qsTr("Save them now"), spokenButton: qsTr("Save the marks now"),
+        notices.offerNotice({ id: "kept-marks", text: culling.keptText, kind: "info", canWait: true, button: culling.keptOne ? qsTr("Save it now") : qsTr("Save them now"),
+                              spokenButton: culling.keptOne ? qsTr("Save the mark now") : qsTr("Save the marks now"),
                               chosen: () => { flow.culling.saveKept(); if (!flow.host.modalOpen) Qt.callLater(flow.host.focusContent) },
-                              closed: () => flow.notices.showNotice(qsTr("Glancelot keeps these marks and asks again at the next start."), "info") })
+                              closed: () => flow.notices.showNotice(flow.culling.keptOne ? qsTr("Glancelot keeps this mark and asks again at the next start.") : qsTr("Glancelot keeps these marks and asks again at the next start."), "info") })
     }
     Component.onCompleted: Qt.callLater(look) // the notices are there by then
     Connections { target: flow.culling; function onKeptChanged() { flow.look() } }
@@ -45,7 +46,7 @@ Item {
         preferredWidth: 440
         initialFocus: saveNow
         title: qsTr("Marks that weren't saved")
-        message: flow.culling.keptText + " " + qsTr("If you discard them, you can't get them back.")
+        message: flow.culling.keptText + " " + (flow.culling.keptOne ? qsTr("If you discard it, you can't get it back.") : qsTr("If you discard them, you can't get them back."))
         onClosed: flow.closed()
         contentItem: UiDialog.Body {
             Label {
@@ -63,14 +64,14 @@ Item {
             UiButton {
                 objectName: "keptMarksDiscard"
                 variant: "outline"
-                text: qsTr("Discard them")
+                text: flow.culling.keptOne ? qsTr("Discard it") : qsTr("Discard them")
                 onClicked: { dialog.close(); flow.culling.discardKept() }
             },
             UiButton {
                 id: saveNow
                 objectName: "keptMarksSave"
                 variant: "primary"
-                text: qsTr("Save them now")
+                text: flow.culling.keptOne ? qsTr("Save it now") : qsTr("Save them now")
                 onClicked: { dialog.close(); flow.culling.saveKept() }
             }
         ]
